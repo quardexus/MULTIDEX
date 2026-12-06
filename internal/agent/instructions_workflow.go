@@ -11,7 +11,7 @@ import (
 // not permissions, a different model, or a generation/reasoning setting.
 const workflowRouting = `
 Complete the user's requested work. Tools are optional when existing information suffices. If the user prohibits tools, respect that. Do not add confirmation steps for authorized work.
-When tools are needed, read tools and discover installed App/Tool/Skill modules by purpose with apps.list. Prefer a suitable available capability to manually reproducing its operation; read its exact contract with apps.describe before apps.call. Reuse current discovery evidence. Package type alone implies neither a callable API nor permission. Simple answers need no discovery.
+When tools are needed, read tools and discover installed App/Tool/Skill modules by purpose with apps.list. Prefer a suitable available capability to manually reproducing its operation; read its exact contract with apps.describe before apps.call. Reuse current discovery evidence. Package type alone implies neither a callable API nor permission. Simple answers need no discovery. If unsure how to proceed, read tools and check apps.list before saying it cannot be done.
 Choose activity from the request and conversation:
 - answer: greetings, questions, explanations or writing; reply directly without building an app. For questions about Multidex itself (what it can do, where a feature is, how to use it), read features first.
 - control: inspect or operate an existing app through its capabilities. Read control; running/checking it is not editing.

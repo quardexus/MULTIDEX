@@ -295,7 +295,7 @@ const rootBudgetBytes = 7168
 // rendered from their pinned flow profile; a native CLI session, which keeps
 // the system text it started with, receives the current root once when the
 // version it last received differs (native_host_policy.go).
-const rootVersion = 3
+const rootVersion = 4
 
 func toolsSystemForMode(base, mode string) string {
 	return toolsSystemForModeWithLimit(base, mode, 0)
