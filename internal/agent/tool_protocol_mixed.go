@@ -103,17 +103,47 @@ func projectMixedToolCommentary(text string) (string, bool) {
 		return "", false
 	}
 	out.WriteString(text[cursor:])
-	return strings.TrimSpace(out.String()), true
+	commentary := strings.TrimSpace(out.String())
+	if onlyCodeFences(commentary) {
+		commentary = ""
+	}
+	return commentary, true
 }
 
-// A malformed control object may have extra closing braces attached to its
-// end. Hide that syntax residue only when it finishes the same physical line.
-// Separated braces, prose and quoted/code examples retain their own meaning.
-// This is display-only: the scanner and strict executable parser are unchanged.
+// Fence lines left alone once the control object is removed would render as
+// an empty code block.
+func onlyCodeFences(text string) bool {
+	if text == "" {
+		return false
+	}
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		info := strings.TrimLeft(line, "`")
+		if info == line {
+			info = strings.TrimLeft(line, "~")
+		}
+		if len(line)-len(info) < 3 || strings.ContainsAny(info, " \t`~") {
+			return false
+		}
+	}
+	return true
+}
+
+// A malformed control object may have extra closing braces or a code fence
+// attached to its end. Hide that syntax residue only when it finishes the same
+// physical line. Separated braces, prose and quoted/code examples retain their
+// own meaning. This is display-only: the scanner and strict executable parser
+// are unchanged.
 func mixedToolCommentaryEnd(text string, end int) int {
 	closing := end
 	for closing < len(text) && text[closing] == '}' {
 		closing++
+	}
+	if closing < len(text) && (text[closing] == '`' || text[closing] == '~') {
+		closing += repeatedToolDelimiter(text[closing:])
 	}
 	if closing == end {
 		return end
