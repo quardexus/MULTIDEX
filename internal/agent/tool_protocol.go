@@ -117,7 +117,7 @@ func parseToolReplyForMode(reply, mode string) (*ToolRequest, error) {
 		// partial object can enter format recovery, but execution still requires
 		// the unique parse, EOF and object arguments below. Quoted alias examples
 		// remain ordinary text; the original args-fence rejection is unchanged.
-		if !implicit || (fenced && argumentKey != "args") {
+		if !implicit || (fenced && (argumentKey != "args" || toolNameKey(object) != "tool")) {
 			return nil, nil
 		}
 	}
@@ -130,10 +130,12 @@ func parseToolReplyForMode(reply, mode string) (*ToolRequest, error) {
 	if fenced {
 		return nil, fmt.Errorf("tool control must not be fenced")
 	}
+	nameKey := "tool"
 	if implicit {
 		if len(object) != 2 || argumentKey == "" {
 			return nil, fmt.Errorf("tool reply requires exactly one argument field; use args, not multiple aliases")
 		}
+		nameKey = toolNameKey(object)
 	} else {
 		if len(object) != 3 || object["type"] != "tool_call" {
 			return nil, fmt.Errorf("tool reply requires exactly type, tool and args")
@@ -143,7 +145,7 @@ func parseToolReplyForMode(reply, mode string) (*ToolRequest, error) {
 			return nil, fmt.Errorf("tool reply requires exactly type, tool and args")
 		}
 	}
-	name, ok := object["tool"].(string)
+	name, ok := object[nameKey].(string)
 	if !ok || name == "" {
 		return nil, fmt.Errorf("tool name is missing")
 	}
@@ -178,11 +180,29 @@ func toolArgumentKey(object map[string]interface{}) string {
 	return key
 }
 
+// An implicit envelope names its tool with tool, or with name as models trained
+// on function calls write it; never both.
+func toolNameKey(object map[string]interface{}) string {
+	_, tool := object["tool"]
+	_, name := object["name"]
+	switch {
+	case tool && !name:
+		return "tool"
+	case name && !tool:
+		return "name"
+	}
+	return ""
+}
+
 func implicitToolEnvelope(object map[string]interface{}, mode string) bool {
 	if len(object) < 2 {
 		return false
 	}
-	name, named := object["tool"].(string)
+	nameKey := toolNameKey(object)
+	if nameKey == "" {
+		return false
+	}
+	name, named := object[nameKey].(string)
 	if !named {
 		return false
 	}
@@ -191,7 +211,7 @@ func implicitToolEnvelope(object map[string]interface{}, mode string) bool {
 	}
 	for key := range object {
 		switch key {
-		case "tool", "args", "parameters", "arguments":
+		case nameKey, "args", "parameters", "arguments":
 		default:
 			return false
 		}
