@@ -239,14 +239,19 @@ export function createProfilePresentation({ request, onChange, onProfileChanged,
     selectionError: false, selectionBusy: false, reading: new Set(), loaded: false,
   });
   const metadata = () => Object.fromEntries(['appearance', 'inbox', 'history', 'invites'].map(kind => [kind, { at: null, failures: 0, retryAt: 0 }]));
-  let state = empty(), cache = metadata(), flights = { appearance: null, inbox: null, history: null, invites: null };
+  const unloaded = () => ({ appearance: false, inbox: false, history: false, invites: false });
+  let state = empty(), cache = metadata(), ready = unloaded(), flights = { appearance: null, inbox: null, history: null, invites: null };
   const inboxKind = () => state.inboxMode === 'history' ? 'history' : 'inbox';
   const emit = () => onChange?.({ ...state, pendingReadsCount: pendingReads.size });
   const endpoint = (path, extra = '') => `/api/v1/profile/${path}?profile_epoch=${encodeURIComponent(identity.epoch)}${extra}`;
   const belongs = account => identity && account === accountGeneration;
   const ttl = kind => state[kind]?.enabled === false || kind === 'appearance' ? 300000 : 60000;
   const fresh = kind => cache[kind].at !== null && now() - cache[kind].at < ttl(kind);
-  const success = kind => { cache[kind] = { at: now(), failures: 0, retryAt: 0 }; state[kind + 'Error'] = false; };
+  const success = kind => { cache[kind] = { at: now(), failures: 0, retryAt: 0 }; ready[kind] = true; state[kind + 'Error'] = false; };
+  // Everything a read of this kind can change on screen.
+  const shown = kind => JSON.stringify(kind === 'inbox' || kind === 'history'
+    ? [state.inbox, state.history, state.inboxError, state.historyError]
+    : [state[kind], state[kind + 'Error'], state.loaded]);
   function invalidate(kind) { flights[kind] = null; state[kind + 'Loading'] = false; cache[kind].at = null; }
   function savePendingReads() { if (identity?.key) savePendingReadsForKey(storage, identity.key, pendingReads); }
 
@@ -639,7 +644,10 @@ export function createProfilePresentation({ request, onChange, onProfileChanged,
     if (flights[kind]) return flights[kind].promise;
     if (!append && !force && (fresh(kind) || now() < cache[kind].retryAt)) return Promise.resolve();
     const flight = { account: accountGeneration, promise: null }, cursor = append ? state[kind].next_cursor : null;
-    flights[kind] = flight; state[kind + 'Loading'] = true; emit();
+    // Data already on screen refreshes silently and renders once, only if the answer changes it.
+    const quiet = !append && !force && ready[kind], before = quiet ? shown(kind) : '';
+    flights[kind] = flight;
+    if (!quiet) { state[kind + 'Loading'] = true; emit(); }
     const valid = () => belongs(flight.account) && flights[kind] === flight;
     flight.promise = (async () => {
       try {
@@ -699,13 +707,13 @@ export function createProfilePresentation({ request, onChange, onProfileChanged,
           const meta = cache[kind]; meta.failures++;
           meta.retryAt = now() + Math.min(300000, 15000 * 2 ** Math.min(meta.failures - 1, 5));
         }
-      } finally { if (valid()) { flights[kind] = null; state[kind + 'Loading'] = false; emit(); } }
+      } finally { if (valid()) { flights[kind] = null; state[kind + 'Loading'] = false; if (!quiet || shown(kind) !== before) emit(); } }
     })();
     return flight.promise;
   }
 
   return {
-    get state() { const kind = inboxKind(); return { ...state, inbox: state[kind], inboxLoading: state[kind + 'Loading'], inboxError: state[kind + 'Error'], pendingReadsCount: pendingReads.size }; },
+    get state() { const kind = inboxKind(); return { ...state, inbox: state[kind], inboxLoading: state[kind + 'Loading'], inboxReady: ready[kind], inboxError: state[kind + 'Error'], pendingReadsCount: pendingReads.size }; },
     sync(next) {
       if (identity?.key === next?.key && identity?.epoch === next?.epoch) return false;
       const sameAccount = Boolean(identity && next && identity.key === next.key);
@@ -716,6 +724,7 @@ export function createProfilePresentation({ request, onChange, onProfileChanged,
         accountGeneration++;
         state = empty();
         cache = metadata();
+        ready = unloaded();
         flights = { appearance: null, inbox: null, history: null, invites: null };
         packageCache = new Map();
         packageFlight = null;

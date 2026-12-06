@@ -2537,7 +2537,8 @@ function renderProfileNotifications() {
     el('button',{type:'button',className:'mdx-profile-link-btn','data-profile-focus':'refresh-inbox',disabled:blocked||details.inboxLoading,textContent:t('profile.refresh_notifications','Refresh'),onClick:()=>void presentation.refresh({force:true,invites:true})}),
   ])];
   if(details.inboxError) nodes.push(el('div',{className:'mdx-profile-presentation-error',role:'status',textContent:t('profile.notifications_unavailable','Notifications are currently unavailable.')}));
-  if (details.inboxLoading && !details.inbox.notifications.length) {
+  // Placeholders only before a view's first answer; later refreshes keep what is shown.
+  if (details.inboxLoading && !details.inboxReady && !details.inbox.notifications.length) {
     nodes.push(el('div', {
       className: 'mdx-profile-inbox-list is-loading',
       role: 'status',
