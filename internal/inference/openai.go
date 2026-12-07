@@ -265,6 +265,7 @@ func (p *openAIProvider) streamCompletionProfile(ctx context.Context, system str
 	finishReason := ""
 	seenDone := false
 	var terminalUsage *CompletionUsage
+	var native nativeToolCalls
 	completionTokens := 0
 	var decodeStarted time.Time
 	reportDeltaProgress := func(text string) {
@@ -336,6 +337,10 @@ func (p *openAIProvider) streamCompletionProfile(ctx context.Context, system str
 					// more reasoning.text/reasoning.summary records here instead
 					// of a plaintext reasoning field.
 					ReasoningDetails json.RawMessage `json:"reasoning_details"`
+					// A server may turn the model's own call syntax into native
+					// calls although Multidex declares no tools.
+					ToolCalls    []openAIToolCallDelta `json:"tool_calls"`
+					FunctionCall *openAIFunctionDelta  `json:"function_call"`
 				} `json:"delta"`
 			} `json:"choices"`
 		}
@@ -374,6 +379,14 @@ func (p *openAIProvider) streamCompletionProfile(ctx context.Context, system str
 				reportDeltaProgress(c.Delta.Content)
 				onDelta(c.Delta.Content)
 			}
+			for _, call := range c.Delta.ToolCalls {
+				reportDeltaProgress(native.add(call.Index, call.Function))
+				onDelta("")
+			}
+			if c.Delta.FunctionCall != nil {
+				reportDeltaProgress(native.add(nil, *c.Delta.FunctionCall))
+				onDelta("")
+			}
 		}
 	}
 	if err := scanner.Err(); err != nil {
@@ -398,7 +411,12 @@ func (p *openAIProvider) streamCompletionProfile(ctx context.Context, system str
 	if !seenDone {
 		terminalUsage = nil // Preserve legacy finish_reason-only text success.
 	}
-	return CompletionResult{ReportedModel: reportedModel, Text: full.String(), FinishReason: finishReason, Usage: terminalUsage}, nil
+	text := full.String()
+	if len(native.calls) > 0 {
+		// The tool protocol takes one tool_call object as the whole reply.
+		text = native.reply()
+	}
+	return CompletionResult{ReportedModel: reportedModel, Text: text, FinishReason: finishReason, Usage: terminalUsage}, nil
 }
 
 func lmStudioContextFact(metadata LMStudioNativeMetadata, observedAt, validUntil, now time.Time) *TokenFact {
@@ -570,6 +588,81 @@ func sseErrorMessage(raw json.RawMessage) string {
 		msg = msg[:300] + "…"
 	}
 	return msg
+}
+
+type openAIFunctionDelta struct {
+	Name      string          `json:"name"`
+	Arguments json.RawMessage `json:"arguments"`
+}
+
+type openAIToolCallDelta struct {
+	Index    *int                `json:"index"`
+	Function openAIFunctionDelta `json:"function"`
+}
+
+// nativeToolCalls assembles tool calls streamed in the OpenAI shape.
+type nativeToolCalls struct {
+	calls   []*nativeToolCall
+	byIndex map[int]*nativeToolCall
+}
+
+type nativeToolCall struct {
+	name string
+	args strings.Builder
+}
+
+// add appends one delta and returns its text for the progress counter.
+func (n *nativeToolCalls) add(index *int, fn openAIFunctionDelta) string {
+	var call *nativeToolCall
+	switch last := len(n.calls) - 1; {
+	case index != nil:
+		if n.byIndex == nil {
+			n.byIndex = map[int]*nativeToolCall{}
+		}
+		if call = n.byIndex[*index]; call == nil {
+			call = &nativeToolCall{}
+			n.byIndex[*index] = call
+			n.calls = append(n.calls, call)
+		}
+	case last >= 0 && (fn.Name == "" || fn.Name == n.calls[last].name):
+		call = n.calls[last]
+	default:
+		call = &nativeToolCall{}
+		n.calls = append(n.calls, call)
+	}
+	if call.name == "" {
+		call.name = fn.Name
+	}
+	piece := rawString(fn.Arguments)
+	if raw := strings.TrimSpace(string(fn.Arguments)); strings.HasPrefix(raw, "{") {
+		piece = raw // some servers send the arguments as an object
+	}
+	call.args.WriteString(piece)
+	return fn.Name + piece
+}
+
+// reply renders each call as a tool_call object on its own line; the agent
+// runs exactly one object and asks again when there are more.
+func (n *nativeToolCalls) reply() string {
+	lines := make([]string, 0, len(n.calls))
+	for _, call := range n.calls {
+		args := json.RawMessage(strings.TrimSpace(call.args.String()))
+		if len(args) == 0 {
+			args = json.RawMessage("{}")
+		} else if !json.Valid(args) {
+			args, _ = json.Marshal(call.args.String())
+		}
+		var line bytes.Buffer
+		enc := json.NewEncoder(&line)
+		enc.SetEscapeHTML(false)
+		_ = enc.Encode(struct {
+			Type string          `json:"type"`
+			Tool string          `json:"tool"`
+			Args json.RawMessage `json:"args"`
+		}{"tool_call", call.name, args})
+		lines = append(lines, strings.TrimSpace(line.String()))
+	}
+	return strings.Join(lines, "\n")
 }
 
 // rawPresent reports whether a raw JSON field carried a real value (not
