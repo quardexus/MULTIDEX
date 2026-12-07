@@ -1,0 +1,1145 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index ba95350..33fcbbf 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -103,6 +103,7 @@ set(LLAMA_SERVER_SRC llama.cpp/tools/server/server-context.cpp
+     llama.cpp/tools/server/server-task.cpp
+     llama.cpp/tools/server/server-chat.cpp
+     llama.cpp/tools/server/server-common.cpp
++    llama.cpp/tools/server/server-schema.cpp
+ )
+ 
+ set(WLLAMA_SRC ${LLAMA_COMMON_SRC} ${LLAMA_SERVER_SRC}
+diff --git a/cpp/glue.hpp b/cpp/glue.hpp
+index f1496a4..8883324 100644
+--- a/cpp/glue.hpp
++++ b/cpp/glue.hpp
+@@ -502,6 +502,7 @@ struct glue_msg_load_req
+   GLUE_FIELD(bool, use_mmap)
+   GLUE_FIELD(bool, use_mlock)
+   GLUE_FIELD(int, n_gpu_layers)
++  GLUE_FIELD_NULLABLE(bool, offload_token_embedding)
+   GLUE_FIELD(int, n_ctx)
+   GLUE_FIELD(int, n_threads)
+   GLUE_FIELD_NULLABLE(str, model_alias)
+diff --git a/cpp/wllama-context.h b/cpp/wllama-context.h
+index 0dafe6d..4782268 100644
+--- a/cpp/wllama-context.h
++++ b/cpp/wllama-context.h
+@@ -19,6 +19,7 @@
+ 
+ #include "server-context.h"
+ #include "server-queue.h"
++#include "server-schema.h"
+ 
+ #include "ggml-cpu.h"
+ #include "ggml-backend.h"
+@@ -263,7 +264,6 @@ struct wllama_context
+   // using unique_ptr to allow late initialization
+   std::unique_ptr<server_response_reader> rd;
+   std::unique_ptr<const server_context_meta> meta;
+-
+   struct console
+   {
+     struct spinner
+@@ -300,16 +300,28 @@ struct wllama_context
+       server_task task = server_task(SERVER_TASK_TYPE_COMPLETION);
+       task.id = rd->get_new_id();
+       task.index = 0;
+-      task.params = server_task::params_from_json_cmpl(
++      task.params = server_schema::eval_llama_cmpl_schema(
+           vocab,
+           params,
+           meta->slot_n_ctx,
+           meta->logit_bias_eog,
+           body);
+       task.params.res_type = res_type;
+-      task.cli_prompt = prompt;
+-      task.cli_files = files;
+-      task.cli = true;
++      if (prompt.is_array())
++      {
++        auto tokenized_prompts = tokenize_input_prompts(vocab, nullptr, prompt, true, true);
++        if (tokenized_prompts.size() != 1)
++        {
++          throw app_exception("wllama completion accepts exactly one token-id prompt");
++        }
++        task.tokens = std::move(tokenized_prompts[0]);
++      }
++      else
++      {
++        task.cli_prompt = prompt.get<std::string>();
++        task.cli_files = files;
++        task.cli = true;
++      }
+ 
+       rd->post_task({std::move(task)});
+     }
+@@ -415,6 +427,8 @@ struct wllama_context
+       params.embedding = req.embeddings.value;
+     if (req.n_batch.not_null())
+       params.n_batch = req.n_batch.value;
++    if (req.n_ubatch.not_null())
++      params.n_ubatch = req.n_ubatch.value;
+     if (req.n_parallel.not_null())
+       params.n_parallel = req.n_parallel.value;
+     if (req.pooling_type.not_null())
+@@ -568,6 +582,30 @@ struct wllama_context
+     // load model
+     llama_backend_init();
+     llama_numa_init(params.numa);
++    ctx_server.set_state_callback([](server_state state, json payload)
++    {
++      payload["state"] = server_state_to_str(state);
++      const std::string serialized = payload.dump();
++      fprintf(stderr, "@@MODEL_LOAD_PROGRESS@@%s\n", serialized.c_str());
++    });
++    if (req.offload_token_embedding.not_null() && req.offload_token_embedding.value)
++    {
++      auto *webgpu_dev = ggml_backend_dev_by_name("WebGPU");
++      if (webgpu_dev == nullptr)
++      {
++        throw app_exception("offload_token_embedding was requested, but the WebGPU device is unavailable");
++      }
++
++      auto *webgpu_buft = ggml_backend_dev_buffer_type(webgpu_dev);
++      if (webgpu_buft == nullptr)
++      {
++        throw app_exception("offload_token_embedding was requested, but the WebGPU buffer type is unavailable");
++      }
++
++      params.tensor_buft_overrides.push_back({"^token_embd\\.weight$", webgpu_buft});
++      params.tensor_buft_overrides.push_back({nullptr, nullptr});
++      fprintf(stderr, "@@INFO@@offload_token_embedding: token_embd.weight -> %s\n", ggml_backend_buft_name(webgpu_buft));
++    }
+     if (!ctx_server.load_model(params))
+     {
+       glue_msg_load_res res;
+diff --git a/scripts/build_worker.sh b/scripts/build_worker.sh
+index 2b4d480..425135d 100755
+--- a/scripts/build_worker.sh
++++ b/scripts/build_worker.sh
+@@ -7,7 +7,7 @@ CURRENT_PATH="$( cd "$( dirname "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )"
+ # change to the llama.cpp directory
+ cd $CURRENT_PATH
+ cd ../llama.cpp
+-BUILD_NUMBER="$(git rev-list --count HEAD)"
++BUILD_NUMBER="$(git rev-list --count HEAD 2>/dev/null || echo 1)"
+ SHORT_HASH="$(git rev-parse --short=7 HEAD)"
+ 
+ # change to the root of the project
+diff --git a/src/cache-manager.ts b/src/cache-manager.ts
+index ece0f4f..14248df 100644
+--- a/src/cache-manager.ts
++++ b/src/cache-manager.ts
+@@ -66,6 +66,10 @@ export interface CacheEntryMetadata {
+   sha256?: string | undefined;
+ }
+ 
++export interface CacheDeleteOptions {
++  sha256?: string;
++}
++
+ function hintFromMetadata(
+   metadata: CacheEntryMetadata | null
+ ): StorageFileHint | undefined {
+@@ -309,11 +313,25 @@ export class CacheManager {
+    *
+    * @param nameOrURL Can be either an URL or a name returned by `getNameFromURL()` or `list()`
+    */
+-  async delete(nameOrURL: string): Promise<void> {
+-    const name2 = await this.getNameFromURL(nameOrURL);
+-    await this.deleteMany(
+-      (entry) => entry.name === nameOrURL || entry.name === name2
+-    );
++  async delete(
++    nameOrURL: string,
++    options: CacheDeleteOptions = {}
++  ): Promise<boolean> {
++    const derivedName = await this.getNameFromURL(nameOrURL);
++    const directMetadata = await this.getMetadata(nameOrURL);
++    const name = directMetadata ? nameOrURL : derivedName;
++    const metadata = directMetadata || (await this.getMetadata(name));
++    const hint = options.sha256
++      ? { sha256: options.sha256 }
++      : hintFromMetadata(metadata);
++    const [dataSize, metadataSize] = await Promise.all([
++      this.sb.getSize(name, hint),
++      this.sb.getSize(`${PREFIX_METADATA}${name}`),
++    ]);
++
++    await this.sb.delete(name, hint);
++    await this.sb.delete(`${PREFIX_METADATA}${name}`);
++    return dataSize !== -1 || metadataSize !== -1;
+   }
+ 
+   /**
+diff --git a/src/glue/messages.ts b/src/glue/messages.ts
+index 08f0d87..901d182 100644
+--- a/src/glue/messages.ts
++++ b/src/glue/messages.ts
+@@ -8,8 +8,8 @@ export const GLUE_VERSION = 1;
+ export const GLUE_MESSAGE_PROTOTYPES: { [name: string]: GlueMessageProto } = {
+   "erro_evt": {
+     "name": "erro_evt",
+-    "structName": "glue_msg_error",
+-    "className": "GlueMsgError",
++    "structName": "glue_msg_error\r",
++    "className": "GlueMsgError\r",
+     "fields": [
+       {
+         "type": "str",
+@@ -20,8 +20,8 @@ export const GLUE_MESSAGE_PROTOTYPES: { [name: string]: GlueMessageProto } = {
+   },
+   "load_req": {
+     "name": "load_req",
+-    "structName": "glue_msg_load_req",
+-    "className": "GlueMsgLoadReq",
++    "structName": "glue_msg_load_req\r",
++    "className": "GlueMsgLoadReq\r",
+     "fields": [
+       {
+         "type": "arr_str",
+@@ -53,6 +53,11 @@ export const GLUE_MESSAGE_PROTOTYPES: { [name: string]: GlueMessageProto } = {
+         "name": "n_gpu_layers",
+         "isNullable": false
+       },
++      {
++        "type": "bool",
++        "name": "offload_token_embedding",
++        "isNullable": true
++      },
+       {
+         "type": "int",
+         "name": "n_ctx",
+@@ -342,8 +347,8 @@ export const GLUE_MESSAGE_PROTOTYPES: { [name: string]: GlueMessageProto } = {
+   },
+   "load_res": {
+     "name": "load_res",
+-    "structName": "glue_msg_load_res",
+-    "className": "GlueMsgLoadRes",
++    "structName": "glue_msg_load_res\r",
++    "className": "GlueMsgLoadRes\r",
+     "fields": [
+       {
+         "type": "bool",
+@@ -454,8 +459,8 @@ export const GLUE_MESSAGE_PROTOTYPES: { [name: string]: GlueMessageProto } = {
+   },
+   "cmpl_req": {
+     "name": "cmpl_req",
+-    "structName": "glue_msg_completion_req",
+-    "className": "GlueMsgCompletionReq",
++    "structName": "glue_msg_completion_req\r",
++    "className": "GlueMsgCompletionReq\r",
+     "fields": [
+       {
+         "type": "bool",
+@@ -476,8 +481,8 @@ export const GLUE_MESSAGE_PROTOTYPES: { [name: string]: GlueMessageProto } = {
+   },
+   "cmpl_res": {
+     "name": "cmpl_res",
+-    "structName": "glue_msg_completion_res",
+-    "className": "GlueMsgCompletionRes",
++    "structName": "glue_msg_completion_res\r",
++    "className": "GlueMsgCompletionRes\r",
+     "fields": [
+       {
+         "type": "bool",
+@@ -488,8 +493,8 @@ export const GLUE_MESSAGE_PROTOTYPES: { [name: string]: GlueMessageProto } = {
+   },
+   "embd_req": {
+     "name": "embd_req",
+-    "structName": "glue_msg_embedding_req",
+-    "className": "GlueMsgEmbeddingReq",
++    "structName": "glue_msg_embedding_req\r",
++    "className": "GlueMsgEmbeddingReq\r",
+     "fields": [
+       {
+         "type": "str",
+@@ -505,8 +510,8 @@ export const GLUE_MESSAGE_PROTOTYPES: { [name: string]: GlueMessageProto } = {
+   },
+   "embd_res": {
+     "name": "embd_res",
+-    "structName": "glue_msg_embedding_res",
+-    "className": "GlueMsgEmbeddingRes",
++    "structName": "glue_msg_embedding_res\r",
++    "className": "GlueMsgEmbeddingRes\r",
+     "fields": [
+       {
+         "type": "bool",
+@@ -517,8 +522,8 @@ export const GLUE_MESSAGE_PROTOTYPES: { [name: string]: GlueMessageProto } = {
+   },
+   "rrnk_req": {
+     "name": "rrnk_req",
+-    "structName": "glue_msg_rerank_req",
+-    "className": "GlueMsgRerankReq",
++    "structName": "glue_msg_rerank_req\r",
++    "className": "GlueMsgRerankReq\r",
+     "fields": [
+       {
+         "type": "str",
+@@ -529,8 +534,8 @@ export const GLUE_MESSAGE_PROTOTYPES: { [name: string]: GlueMessageProto } = {
+   },
+   "rrnk_res": {
+     "name": "rrnk_res",
+-    "structName": "glue_msg_rerank_res",
+-    "className": "GlueMsgRerankRes",
++    "structName": "glue_msg_rerank_res\r",
++    "className": "GlueMsgRerankRes\r",
+     "fields": [
+       {
+         "type": "bool",
+@@ -541,14 +546,14 @@ export const GLUE_MESSAGE_PROTOTYPES: { [name: string]: GlueMessageProto } = {
+   },
+   "gres_req": {
+     "name": "gres_req",
+-    "structName": "glue_msg_get_result_req",
+-    "className": "GlueMsgGetResultReq",
++    "structName": "glue_msg_get_result_req\r",
++    "className": "GlueMsgGetResultReq\r",
+     "fields": []
+   },
+   "gres_res": {
+     "name": "gres_res",
+-    "structName": "glue_msg_get_result_res",
+-    "className": "GlueMsgGetResultRes",
++    "structName": "glue_msg_get_result_res\r",
++    "className": "GlueMsgGetResultRes\r",
+     "fields": [
+       {
+         "type": "bool",
+@@ -574,8 +579,8 @@ export const GLUE_MESSAGE_PROTOTYPES: { [name: string]: GlueMessageProto } = {
+   },
+   "tbop_req": {
+     "name": "tbop_req",
+-    "structName": "glue_msg_test_backend_ops_req",
+-    "className": "GlueMsgTestBackendOpsReq",
++    "structName": "glue_msg_test_backend_ops_req\r",
++    "className": "GlueMsgTestBackendOpsReq\r",
+     "fields": [
+       {
+         "type": "arr_str",
+@@ -586,8 +591,8 @@ export const GLUE_MESSAGE_PROTOTYPES: { [name: string]: GlueMessageProto } = {
+   },
+   "tbop_res": {
+     "name": "tbop_res",
+-    "structName": "glue_msg_test_backend_ops_res",
+-    "className": "GlueMsgTestBackendOpsRes",
++    "structName": "glue_msg_test_backend_ops_res\r",
++    "className": "GlueMsgTestBackendOpsRes\r",
+     "fields": [
+       {
+         "type": "int",
+@@ -618,6 +623,7 @@ export interface GlueMsgLoadReq {
+   use_mmap: boolean;
+   use_mlock: boolean;
+   n_gpu_layers: number;
++  offload_token_embedding?: boolean | undefined;
+   n_ctx: number;
+   n_threads: number;
+   model_alias?: string | undefined;
+diff --git a/src/storage/cos.ts b/src/storage/cos.ts
+index 1214eaa..32dea3f 100644
+--- a/src/storage/cos.ts
++++ b/src/storage/cos.ts
+@@ -37,7 +37,10 @@ class COSInternalBackend implements StorageBackend {
+       const handle = await navigator.crossOriginStorage!.requestFileHandle(
+         makeHash(key)
+       );
+-      return handle.getFile();
++      const file = await handle.getFile();
++      // COS deletion is represented by a zero-byte tombstone because the
++      // draft API does not expose a remove operation.
++      return file.size === 0 ? null : file;
+     } catch {
+       return null;
+     }
+@@ -69,7 +72,7 @@ class COSInternalBackend implements StorageBackend {
+         makeHash(key)
+       );
+       const file = await handle.getFile();
+-      return file.size;
++      return file.size === 0 ? -1 : file.size;
+     } catch {
+       return -1;
+     }
+@@ -79,8 +82,25 @@ class COSInternalBackend implements StorageBackend {
+     throw new Error('not implemented');
+   }
+ 
+-  async delete(_key: string): Promise<void> {
+-    throw new Error('not implemented');
++  async delete(key: string): Promise<void> {
++    let handle: FileSystemFileHandle;
++    try {
++      handle = await navigator.crossOriginStorage!.requestFileHandle(
++        makeHash(key)
++      );
++    } catch {
++      return;
++    }
++
++    const file = await handle.getFile();
++    if (file.size === 0) return;
++
++    const writable = await (handle as any).createWritable();
++    try {
++      await writable.truncate(0);
++    } finally {
++      await writable.close();
++    }
+   }
+ }
+ 
+@@ -129,8 +149,11 @@ export class COSBackend implements StorageBackend {
+     return this.priv.list();
+   }
+ 
+-  async delete(key: string): Promise<void> {
+-    return this.priv.delete(key);
++  async delete(key: string, hint?: StorageFileHint): Promise<void> {
++    if (hint?.sha256 && this.cos.isSupported()) {
++      await this.cos.delete(hint.sha256);
++    }
++    await this.priv.delete(key);
+   }
+ }
+ 
+diff --git a/src/storage/index.ts b/src/storage/index.ts
+index cef16af..d20e349 100644
+--- a/src/storage/index.ts
++++ b/src/storage/index.ts
+@@ -36,5 +36,5 @@ export interface StorageBackend {
+   /**
+    * Delete a single entry by key. No-op if the key does not exist.
+    */
+-  delete(key: string): Promise<void>;
++  delete(key: string, hint?: StorageFileHint): Promise<void>;
+ }
+diff --git a/src/types/oai-compat.ts b/src/types/oai-compat.ts
+index dbeeaa2..e2f960e 100644
+--- a/src/types/oai-compat.ts
++++ b/src/types/oai-compat.ts
+@@ -128,6 +128,7 @@ export type ChatCompletionParams = {
+   // llama-server-specific
+   chat_template_kwargs?: Record<string, any>;
+   cache_prompt?: boolean;
++  return_progress?: boolean;
+   return_tokens?: boolean;
+   timings_per_token?: boolean;
+ } & SamplingParams;
+@@ -135,6 +136,7 @@ export type ChatCompletionParams = {
+ // Response types----------
+ 
+ export interface ChatCompletionLogprob {
++  id: number;
+   token: string;
+   logprob: number;
+   bytes: number[] | null;
+@@ -214,6 +216,13 @@ export interface ResultTimings {
+   predicted_per_second: number;
+ }
+ 
++export interface PromptProgress {
++  total: number;
++  cache: number;
++  processed: number;
++  time_ms: number;
++}
++
+ /** Response when stream=true — one chunk per SSE event */
+ export interface ChatCompletionChunk {
+   id: string;
+@@ -223,6 +232,7 @@ export interface ChatCompletionChunk {
+   choices: ChatCompletionChunkChoice[];
+   usage?: ChatCompletionUsage | null;
+   timings?: ResultTimings;
++  prompt_progress?: PromptProgress;
+ }
+ 
+ // Raw (text) completion
+diff --git a/src/types/types.ts b/src/types/types.ts
+index 2b3cca7..d3d14be 100644
+--- a/src/types/types.ts
++++ b/src/types/types.ts
+@@ -4,8 +4,12 @@ export interface LoadModelParams {
+   seed?: number;
+   n_ctx?: number;
+   n_batch?: number;
++  n_ubatch?: number;
+   // by default, all layers are offloaded if WebGPU is available
+   n_gpu_layers?: number;
++  // keeps token lookup on WebGPU, avoiding a CPU GET_ROWS graph split;
++  // defaults to true when n_gpu_layers is non-zero and a WebGPU adapter is available
++  offload_token_embedding?: boolean;
+   // by default, on multi-thread build, we take half number of available threads (hardwareConcurrency / 2)
+   n_threads?: number;
+   embeddings?: boolean;
+diff --git a/src/wllama.ts b/src/wllama.ts
+index ce74b2b..f75d80e 100644
+--- a/src/wllama.ts
++++ b/src/wllama.ts
+@@ -55,6 +55,13 @@ export interface WllamaLogger {
+ 
+ // TODO: bring back useCache
+ export interface WllamaConfig {
++  /**
++   * Always use the configured compat worker JS and WASM pair, even when the
++   * browser supports the default JSPI runtime.
++   *
++   * Default: forceCompat = false
++   */
++  forceCompat?: boolean;
+   /**
+    * If true, suppress all log messages from native CPP code
+    */
+@@ -238,13 +245,13 @@ export class Wllama {
+   /**
+    * Set compatibility options for Wllama.
+    * @param compat Set to null to disable compatibility, or 'default' to use the default compat resources from CDN.
+-   * @param mode 'safari' by default; If set to 'firefox_safari', the compat mode will **also** be enabled on Firefox, which will significantly degrade the performance but allow using WebGPU on Firefox.
++   * @param mode 'safari' by default; If set to 'firefox_safari', the compat mode will **also** be enabled on Firefox, which will significantly degrade the performance but allow using WebGPU on Firefox. Ignored when forceCompat is true.
+    */
+   setCompat(
+     compat: WllamaCompat | null | 'default',
+     mode: 'safari' | 'firefox_safari' = 'safari'
+   ) {
+-    if (mode === 'safari') {
++    if (mode === 'safari' && !this.config.forceCompat) {
+       if (isFirefox()) {
+         this.compat = null;
+         return;
+@@ -478,6 +485,34 @@ export class Wllama {
+     if (this.proxy) {
+       throw new WllamaError('Module is already initialized', 'load_error');
+     }
++    const nGpuLayers = params.n_gpu_layers ?? 99999;
++    const wantsTokenEmbeddingOffload =
++      params.offload_token_embedding === true ||
++      (params.offload_token_embedding === undefined && nGpuLayers !== 0);
++    const wantsWebGPU = nGpuLayers !== 0 || wantsTokenEmbeddingOffload;
++    let compatibleWebGPU = false;
++    let webGPUShaderF16 = false;
++    if (wantsWebGPU && isSupportWebGPU()) {
++      try {
++        const adapter = await (navigator as any).gpu.requestAdapter();
++        compatibleWebGPU = !!adapter;
++        webGPUShaderF16 = !!adapter?.features?.has('shader-f16');
++      } catch {
++        compatibleWebGPU = false;
++      }
++    }
++    if (params.offload_token_embedding === true && !compatibleWebGPU) {
++      throw new WllamaError(
++        'offload_token_embedding was requested, but WebGPU is unavailable',
++        'load_error'
++      );
++    }
++    const offloadTokenEmbedding =
++      params.offload_token_embedding ?? compatibleWebGPU;
++    const useF32WebGPUCompat =
++      compatibleWebGPU &&
++      !webGPUShaderF16 &&
++      (nGpuLayers !== 0 || offloadTokenEmbedding);
+     // detect if we can use multi-thread and webgpu
+     const supportMultiThread = await isSupportMultiThread();
+     const hwConccurency = Math.floor((navigator.hardwareConcurrency || 1) / 2);
+@@ -518,7 +553,8 @@ export class Wllama {
+       // if async read is not supported, use mmap; refer to README-dev.md for more details
+       use_mmap: !canUseAsyncFileRead(workerResources.compat),
+       use_mlock: false,
+-      n_gpu_layers: params.n_gpu_layers ?? 99999,
++      n_gpu_layers: nGpuLayers,
++      offload_token_embedding: offloadTokenEmbedding,
+       n_ctx: params.n_ctx ?? 1024,
+       n_threads: this.useMultiThread ? nbThreads : 1,
+       n_ctx_auto: false, // not supported for now
+@@ -529,6 +565,7 @@ export class Wllama {
+       embeddings: params.embeddings,
+       offload_kqv: params.offload_kqv,
+       n_batch: params.n_batch,
++      n_ubatch: params.n_ubatch,
+       pooling_type: params.pooling_type as string,
+       rope_scaling_type: params.rope_scaling_type as string,
+       rope_freq_base: params.rope_freq_base,
+@@ -538,11 +575,15 @@ export class Wllama {
+       yarn_beta_fast: params.yarn_beta_fast,
+       yarn_beta_slow: params.yarn_beta_slow,
+       yarn_orig_ctx: params.yarn_orig_ctx,
+-      cache_type_k: params.cache_type_k as string,
+-      cache_type_v: params.cache_type_v as string,
++      cache_type_k: useF32WebGPUCompat
++        ? 'f32'
++        : (params.cache_type_k as string),
++      cache_type_v: useF32WebGPUCompat
++        ? 'f32'
++        : (params.cache_type_v as string),
+       n_parallel: 1, // only support single sequence for now
+       kv_unified: false, // TODO: support kv unified cache
+-      flash_attn: params.flash_attn,
++      flash_attn: useF32WebGPUCompat ? false : params.flash_attn,
+       swa_full: params.swa_full,
+       chat_template: params.chat_template,
+       jinja: params.jinja,
+@@ -579,6 +620,10 @@ export class Wllama {
+       skip_chat_parsing: params.skip_chat_parsing,
+       prefill_assistant: params.prefill_assistant,
+     });
++    if (!loadResult.success) {
++      await this.exit();
++      throw new WllamaError('Failed to load model', 'load_error');
++    }
+     const loadedCtxInfo: LoadedContextInfo & GlueMsgLoadRes = {
+       ...loadResult,
+       metadata: {},
+@@ -1036,16 +1081,47 @@ export class Wllama {
+   ) {
+     let finalResult: any = null;
+ 
++    // Wake the JS consumer promptly on abort, but let the current native poll
++    // settle before rejecting. Otherwise the caller can start a replacement
++    // completion while get_result is still inside the same WASM runtime. The
++    // replacement then safely destroys the old response reader, whose
++    // destructor posts the native cancel task.
++    const abortRejection = options.abortSignal
++      ? new Promise<never>((_, reject) => {
++          const signal = options.abortSignal!;
++          if (signal.aborted) return reject(new WllamaAbortError());
++          signal.addEventListener(
++            'abort',
++            () => reject(new WllamaAbortError()),
++            { once: true }
++          );
++        })
++      : null;
++    // The rejection is consumed by Promise.race below. This handler prevents
++    // an unhandled rejection when generation finishes before a later abort.
++    if (abortRejection) abortRejection.catch(() => {});
++
+     while (true) {
+       if (options.abortSignal?.aborted) {
+         throw new WllamaAbortError();
+       }
+-      const result_chunk = await this.proxy.wllamaAction<GlueMsgGetResultRes>(
++      const resultPromise = this.proxy.wllamaAction<GlueMsgGetResultRes>(
+         'get_result',
+         {
+           _name: 'gres_req',
+         }
+       );
++      let result_chunk: GlueMsgGetResultRes;
++      if (abortRejection) {
++        try {
++          result_chunk = await Promise.race([resultPromise, abortRejection]);
++        } catch (error) {
++          await resultPromise.catch(() => {});
++          throw error;
++        }
++      } else {
++        result_chunk = await resultPromise;
++      }
+ 
+       const jsonString = result_chunk.data_json;
+       if (!jsonString || jsonString.length === 0) {
+@@ -1094,7 +1170,24 @@ export class Wllama {
+       wasmPath: absoluteUrl(this.pathConfig['default']),
+       compat: false,
+     };
+-    if (needCompat()) {
++    const forceCompat = this.config.forceCompat === true;
++    if (forceCompat || needCompat()) {
++      const compatWorker = this.compat?.worker;
++      const hasCompatWorker =
++        (typeof compatWorker === 'string' && compatWorker.trim().length > 0) ||
++        (typeof compatWorker === 'object' &&
++          compatWorker !== null &&
++          typeof compatWorker.code === 'string' &&
++          compatWorker.code.trim().length > 0);
++      const compatWasm = this.compat?.wasm;
++      const hasCompatWasm =
++        typeof compatWasm === 'string' && compatWasm.trim().length > 0;
++      if (forceCompat && (!hasCompatWorker || !hasCompatWasm)) {
++        throw new WllamaError(
++          'forceCompat requires both compat worker JS and compat WASM resources. Configure them with setCompat() before loading.',
++          'load_error'
++        );
++      }
+       if (!this.compat) {
+         this.logger().warn(
+           'Not using compat mode' +
+diff --git a/src/workers-code/llama-cpp.js b/src/workers-code/llama-cpp.js
+index be62030..86bfe49 100644
+--- a/src/workers-code/llama-cpp.js
++++ b/src/workers-code/llama-cpp.js
+@@ -100,7 +100,9 @@ const getWModuleConfig = (_argMainScriptBlob) => {
+     wasmMemory: hasMultithread ? getWasmMemory() : null,
+     onAbort: function (message) {
+       isAborted = true;
+-      msg({ verb: 'signal.abort', args: ['abort', message, lastStack, null] });
++      const abortStack = new Error(`WASM abort: ${message || 'empty'}`).stack || '';
++      msg({ verb: 'console.error', args: [`@@ABORT_STACK@@${abortStack}`] });
++      msg({ verb: 'signal.abort', args: ['abort', message, lastStack || abortStack, null] });
+     },
+     onExit: function (code) {
+       isAborted = true;
+@@ -414,7 +416,7 @@ onmessage = async (e) => {
+     const argAllocBuffer = args[2];
+     try {
+       // create blank file
+-      const emptyBuffer = new ArrayBuffer(0);
++      const emptyBuffer = new Uint8Array(0);
+       Module['FS_createDataFile'](
+         '/models',
+         argFilename,
+@@ -468,6 +470,9 @@ onmessage = async (e) => {
+       );
+       inputBuffer.set(argEncodedMsg, 0);
+       const outputPtr = await wllamaAction(argAction, inputPtr);
++      if (!outputPtr) {
++        throw new Error(`wllama_action("${argAction}") returned a null pointer`);
++      }
+       // length of output buffer is written at the first 4 bytes of input buffer
+       const outputLen = new Uint32Array(
+         getHeapU8().buffer,
+diff --git a/llama.cpp/ggml/src/ggml-webgpu/ggml-webgpu-fp32-compat.hpp b/llama.cpp/ggml/src/ggml-webgpu/ggml-webgpu-fp32-compat.hpp
+new file mode 100644
+index 0000000..ce1ef49
+--- /dev/null
++++ b/llama.cpp/ggml/src/ggml-webgpu/ggml-webgpu-fp32-compat.hpp
+@@ -0,0 +1,34 @@
++#ifndef GGML_WEBGPU_FP32_COMPAT_HPP
++#define GGML_WEBGPU_FP32_COMPAT_HPP
++
++#include <cctype>
++#include <string>
++#include <utility>
++
++inline bool ggml_webgpu_shader_identifier_char(char c) {
++    return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
++}
++
++inline std::string ggml_webgpu_shader_f32_compat(std::string shader_code) {
++    const std::string enable_f16 = "enable f16;";
++    for (size_t pos = shader_code.find(enable_f16); pos != std::string::npos;
++         pos = shader_code.find(enable_f16, pos)) {
++        shader_code.erase(pos, enable_f16.size());
++    }
++
++    for (size_t pos = shader_code.find("f16"); pos != std::string::npos;
++         pos = shader_code.find("f16", pos + 3)) {
++        const bool left_boundary =
++            pos == 0 || !ggml_webgpu_shader_identifier_char(shader_code[pos - 1]);
++        const size_t end = pos + 3;
++        const bool right_boundary =
++            end == shader_code.size() || !ggml_webgpu_shader_identifier_char(shader_code[end]);
++        if (left_boundary && right_boundary) {
++            shader_code.replace(pos, 3, "f32");
++        }
++    }
++
++    return shader_code;
++}
++
++#endif  // GGML_WEBGPU_FP32_COMPAT_HPP
+diff --git a/llama.cpp/ggml/src/ggml-webgpu/ggml-webgpu-shader-lib.hpp b/llama.cpp/ggml/src/ggml-webgpu/ggml-webgpu-shader-lib.hpp
+index d769236..9880321 100644
+--- a/llama.cpp/ggml/src/ggml-webgpu/ggml-webgpu-shader-lib.hpp
++++ b/llama.cpp/ggml/src/ggml-webgpu/ggml-webgpu-shader-lib.hpp
+@@ -2,6 +2,7 @@
+ #define GGML_WEBGPU_SHADER_LIB_HPP
+ 
+ #include "ggml-impl.h"
++#include "ggml-webgpu-fp32-compat.hpp"
+ #include "ggml-wgsl-shaders.hpp"
+ #include "ggml.h"
+ #include "pre_wgsl.hpp"
+@@ -50,6 +51,7 @@
+ 
+ // Matrix-vector multiplication parameters
+ #define WEBGPU_MUL_MAT_VEC_WG_SIZE 256
++#define WEBGPU_MUL_MAT_VEC_Q1_NO_SG_WG_SIZE 128
+ 
+ #define WEBGPU_MUL_MAT_VEC_FLOAT_OUTPUTS_PER_WG    4
+ #define WEBGPU_MUL_MAT_VEC_LEGACY_Q_OUTPUTS_PER_WG 4
+@@ -1137,6 +1139,7 @@ inline bool ggml_webgpu_can_use_mmvq(const ggml_tensor * src0,
+ 
+ class ggml_webgpu_shader_lib {
+     wgpu::Device           device;
++    bool                   supports_f16;
+     pre_wgsl::Preprocessor preprocessor;
+ 
+     std::unordered_map<int, webgpu_pipeline> sum_rows_pipelines;       // key is fixed, no variants yet
+@@ -1221,7 +1224,9 @@ class ggml_webgpu_shader_lib {
+         upscale_pipelines;
+ 
+   public:
+-    ggml_webgpu_shader_lib(wgpu::Device device) { this->device = device; }
++    ggml_webgpu_shader_lib(wgpu::Device device, bool supports_f16) :
++        device(device),
++        supports_f16(supports_f16) {}
+ 
+     webgpu_pipeline get_sum_rows_pipeline(const ggml_webgpu_shader_lib_context & context) {
+         auto it = sum_rows_pipelines.find(1);
+@@ -1550,6 +1555,7 @@ class ggml_webgpu_shader_lib {
+ 
+                     switch (key.src_type) {
+                         case GGML_TYPE_Q1_0:
++                        case GGML_TYPE_Q2_0:
+                         case GGML_TYPE_Q4_0:
+                         case GGML_TYPE_Q5_0:
+                         case GGML_TYPE_Q8_0:
+@@ -1591,6 +1597,8 @@ class ggml_webgpu_shader_lib {
+ 
+                     if (key.src_type == GGML_TYPE_Q1_0) {
+                         defines.push_back("BLOCK_SIZE=128u");
++                    } else if (key.src_type == GGML_TYPE_Q2_0) {
++                        defines.push_back("BLOCK_SIZE=64u");
+                     } else if ((key.src_type >= GGML_TYPE_Q4_0 && key.src_type <= GGML_TYPE_Q8_1) ||
+                                key.src_type == GGML_TYPE_IQ4_NL || key.src_type == GGML_TYPE_MXFP4) {
+                         defines.push_back("BLOCK_SIZE=32u");
+@@ -1993,8 +2001,12 @@ class ggml_webgpu_shader_lib {
+         uint32_t wg_size        = WEBGPU_MUL_MAT_VEC_WG_SIZE;
+         uint32_t outputs_per_wg = WEBGPU_MUL_MAT_VEC_FLOAT_OUTPUTS_PER_WG;
+ 
+-        if (key.src0_type == GGML_TYPE_Q1_0) {
++        if (key.src0_type == GGML_TYPE_Q1_0 || key.src0_type == GGML_TYPE_Q2_0) {
+             outputs_per_wg = WEBGPU_MUL_MAT_VEC_LEGACY_Q_OUTPUTS_PER_WG;
++            if (key.src0_type == GGML_TYPE_Q1_0 && !context.supports_subgroups) {
++                wg_size = WEBGPU_MUL_MAT_VEC_Q1_NO_SG_WG_SIZE;
++                variant += "_wg128";
++            }
+         } else if (key.src0_type >= GGML_TYPE_Q2_K) {
+             outputs_per_wg = WEBGPU_MUL_MAT_VEC_K_Q_OUTPUTS_PER_WG;
+         } else if (key.src0_type >= GGML_TYPE_Q4_0) {
+@@ -2416,7 +2428,7 @@ class ggml_webgpu_shader_lib {
+         uint32_t wg_size        = WEBGPU_MUL_MAT_VEC_WG_SIZE;
+         uint32_t outputs_per_wg = WEBGPU_MUL_MAT_VEC_FLOAT_OUTPUTS_PER_WG;
+ 
+-        if (key.src0_type == GGML_TYPE_Q1_0) {
++        if (key.src0_type == GGML_TYPE_Q1_0 || key.src0_type == GGML_TYPE_Q2_0) {
+             outputs_per_wg = WEBGPU_MUL_MAT_VEC_LEGACY_Q_OUTPUTS_PER_WG;
+         } else if (key.src0_type >= GGML_TYPE_Q2_K) {
+             outputs_per_wg = WEBGPU_MUL_MAT_VEC_K_Q_OUTPUTS_PER_WG;
+@@ -3277,9 +3289,14 @@ class ggml_webgpu_shader_lib {
+     }
+ 
+   private:
+-    static webgpu_pipeline ggml_webgpu_create_pipeline(wgpu::Device & device,
+-                                                       std::string    shader_code,
+-                                                       std::string    label) {
++    webgpu_pipeline ggml_webgpu_create_pipeline(wgpu::Device & device,
++                                                std::string    shader_code,
++                                                std::string    label) {
++        if (!supports_f16) {
++            shader_code = ggml_webgpu_shader_f32_compat(std::move(shader_code));
++            label += "_f32_compat";
++        }
++
+         wgpu::ShaderSourceWGSL shader_source;
+         shader_source.code = shader_code.c_str();
+ 
+diff --git a/llama.cpp/ggml/src/ggml-webgpu/ggml-webgpu.cpp b/llama.cpp/ggml/src/ggml-webgpu/ggml-webgpu.cpp
+index 29025e9..e763260 100644
+--- a/llama.cpp/ggml/src/ggml-webgpu/ggml-webgpu.cpp
++++ b/llama.cpp/ggml/src/ggml-webgpu/ggml-webgpu.cpp
+@@ -171,6 +171,7 @@ struct webgpu_dispatch_desc {
+ 
+ struct webgpu_capabilities {
+     wgpu::Limits limits;
++    bool         supports_f16            = false;
+     bool         supports_subgroups       = false;
+     bool         supports_subgroup_matrix = false;
+     bool         supports_dot_product     = false;
+@@ -3819,11 +3820,14 @@ static void create_webgpu_device(ggml_backend_webgpu_reg_context * ctx) {
+     GGML_ASSERT(ctx->webgpu_global_ctx->adapter != nullptr);
+ 
+     ctx->webgpu_global_ctx->adapter.GetLimits(&ctx->webgpu_global_ctx->capabilities.limits);
++    ctx->webgpu_global_ctx->capabilities.supports_f16 =
++        ctx->webgpu_global_ctx->adapter.HasFeature(wgpu::FeatureName::ShaderF16);
+ 
+     wgpu::AdapterInfo info{};
+ #ifndef __EMSCRIPTEN__
+     wgpu::AdapterPropertiesSubgroupMatrixConfigs subgroup_matrix_configs{};
+-    if (ctx->webgpu_global_ctx->adapter.HasFeature(wgpu::FeatureName::ChromiumExperimentalSubgroupMatrix)) {
++    if (ctx->webgpu_global_ctx->capabilities.supports_f16 &&
++        ctx->webgpu_global_ctx->adapter.HasFeature(wgpu::FeatureName::ChromiumExperimentalSubgroupMatrix)) {
+         info.nextInChain = &subgroup_matrix_configs;
+     }
+ #endif
+@@ -3834,8 +3838,10 @@ static void create_webgpu_device(ggml_backend_webgpu_reg_context * ctx) {
+     ctx->webgpu_global_ctx->capabilities.supports_subgroups =
+         ctx->webgpu_global_ctx->adapter.HasFeature(wgpu::FeatureName::Subgroups);
+     // for dot4I8packed
+-    ctx->webgpu_global_ctx->capabilities.supports_dot_product = ctx->webgpu_global_ctx->instance.HasWGSLLanguageFeature(
+-        wgpu::WGSLLanguageFeatureName::Packed4x8IntegerDotProduct);
++    ctx->webgpu_global_ctx->capabilities.supports_dot_product =
++        ctx->webgpu_global_ctx->capabilities.supports_f16 &&
++        ctx->webgpu_global_ctx->instance.HasWGSLLanguageFeature(
++            wgpu::WGSLLanguageFeatureName::Packed4x8IntegerDotProduct);
+ 
+     bool valid_subgroup_matrix_config = false;
+ #ifndef __EMSCRIPTEN__
+@@ -3843,7 +3849,8 @@ static void create_webgpu_device(ggml_backend_webgpu_reg_context * ctx) {
+     // NVIDIA GPUs typically report square configs (e.g. 16x16x16),
+     // while Intel Xe2 GPUs report non-square configs (e.g. 8x16x16).
+     // The shaders are already parameterized to handle any M/N/K dimensions.
+-    if (ctx->webgpu_global_ctx->adapter.HasFeature(wgpu::FeatureName::ChromiumExperimentalSubgroupMatrix)) {
++    if (ctx->webgpu_global_ctx->capabilities.supports_f16 &&
++        ctx->webgpu_global_ctx->adapter.HasFeature(wgpu::FeatureName::ChromiumExperimentalSubgroupMatrix)) {
+         for (size_t i = 0; i < subgroup_matrix_configs.configCount; i++) {
+             const wgpu::SubgroupMatrixConfig config = subgroup_matrix_configs.configs[i];
+             if (config.componentType == wgpu::SubgroupMatrixComponentType::F16 &&
+@@ -3864,7 +3871,10 @@ static void create_webgpu_device(ggml_backend_webgpu_reg_context * ctx) {
+     ctx->webgpu_global_ctx->capabilities.min_subgroup_size = info.subgroupMinSize;
+     ctx->webgpu_global_ctx->capabilities.max_subgroup_size = info.subgroupMaxSize;
+     // Initialize device
+-    std::vector<wgpu::FeatureName> required_features       = { wgpu::FeatureName::ShaderF16 };
++    std::vector<wgpu::FeatureName> required_features;
++    if (ctx->webgpu_global_ctx->capabilities.supports_f16) {
++        required_features.push_back(wgpu::FeatureName::ShaderF16);
++    }
+ 
+ #ifndef __EMSCRIPTEN__
+     required_features.push_back(wgpu::FeatureName::ImplicitDeviceSynchronization);
+@@ -3937,6 +3947,14 @@ static void create_webgpu_device(ggml_backend_webgpu_reg_context * ctx) {
+                               "memset_params_buf");
+     ctx->webgpu_global_ctx->queue = ctx->webgpu_global_ctx->device.GetQueue();
+ 
++    // Product/runtime handshake: this is the authoritative precision selected
++    // from the adapter that actually created the native WebGPU device.  The
++    // browser preflight performs its own adapter request and can observe a
++    // different GPU on multi-adapter systems, so callers must verify this
++    // marker before trusting precision-specific context/KV policy.
++    GGML_LOG_INFO("@@WEBGPU_PRECISION@@%s\n",
++                  ctx->webgpu_global_ctx->capabilities.supports_f16 ? "webgpu-f16" : "webgpu-f32");
++
+     GGML_LOG_INFO(
+         "ggml_webgpu: adapter_info: vendor_id: %u | vendor: %s | architecture: %s | device_id: %u | name: %s | "
+         "device_desc: %s\n",
+@@ -3948,7 +3966,8 @@ static webgpu_context initialize_webgpu_context(ggml_backend_dev_t dev) {
+     ggml_backend_webgpu_device_context * dev_ctx    = (ggml_backend_webgpu_device_context *) dev->context;
+     webgpu_context                       webgpu_ctx = std::make_shared<webgpu_context_struct>();
+     webgpu_ctx->global_ctx                          = dev_ctx->webgpu_global_ctx;
+-    webgpu_ctx->shader_lib = std::make_unique<ggml_webgpu_shader_lib>(dev_ctx->webgpu_global_ctx->device);
++    webgpu_ctx->shader_lib = std::make_unique<ggml_webgpu_shader_lib>(
++        dev_ctx->webgpu_global_ctx->device, dev_ctx->webgpu_global_ctx->capabilities.supports_f16);
+     webgpu_ctx->param_arena.init(
+         webgpu_ctx->global_ctx->device, WEBGPU_PARAMS_BUF_SIZE_BYTES,
+         webgpu_ctx->global_ctx->command_submit_batch_size + WEBGPU_NUM_PARAM_SLOT_SAFETY_MARGIN,
+@@ -4036,6 +4055,7 @@ static bool ggml_backend_webgpu_device_supports_buft(ggml_backend_dev_t dev, ggm
+ static bool ggml_webgpu_supported_qtype(ggml_type type) {
+     switch (type) {
+         case GGML_TYPE_Q1_0:
++        case GGML_TYPE_Q2_0:
+         case GGML_TYPE_Q4_0:
+         case GGML_TYPE_Q4_1:
+         case GGML_TYPE_Q5_0:
+@@ -4063,6 +4083,18 @@ static bool ggml_webgpu_supported_qtype(ggml_type type) {
+     }
+ }
+ 
++static bool ggml_webgpu_f32_compat_type_supported(ggml_type type) {
++    // The no-ShaderF16 path is intentionally scoped to the Bonsai model
++    // formats whose kernels are validated below. Do not treat every
++    // non-quantized type as safe: BF16/F16 and less common scalar formats can
++    // select shaders whose storage layout is not preserved by arithmetic
++    // widening. Bonsai weights are Q1_0/Q2_0/F32. Most graph indices are I32,
++    // while recurrent-cache SET_ROWS uses I64 indices that its dedicated
++    // shader already decodes without floating-point arithmetic.
++    return type == GGML_TYPE_F32 || type == GGML_TYPE_I32 || type == GGML_TYPE_I64 ||
++           type == GGML_TYPE_Q1_0 || type == GGML_TYPE_Q2_0;
++}
++
+ static bool ggml_backend_webgpu_device_supports_op(ggml_backend_dev_t dev, const ggml_tensor * op) {
+     ggml_backend_webgpu_device_context * ctx = static_cast<ggml_backend_webgpu_device_context *>(dev->context);
+ 
+@@ -4070,6 +4102,26 @@ static bool ggml_backend_webgpu_device_supports_op(ggml_backend_dev_t dev, const
+     ggml_tensor * src1 = op->src[1];
+     ggml_tensor * src2 = op->src[2];
+ 
++    if (!ctx->webgpu_global_ctx->capabilities.supports_f16) {
++        // These templates declare raw storage arrays as f16. Widening those
++        // declarations would change byte addressing, so they must never enter
++        // the generic arithmetic-only transform. Flash Attention is also
++        // disabled because the FP32 fallback uses an f32 KV cache.
++        if (op->op == GGML_OP_CONV_2D || op->op == GGML_OP_IM2COL ||
++            op->op == GGML_OP_FLASH_ATTN_EXT) {
++            return false;
++        }
++        if (op->type == GGML_TYPE_F16 || !ggml_webgpu_f32_compat_type_supported(op->type)) {
++            return false;
++        }
++        for (const ggml_tensor * src : op->src) {
++            if (src != nullptr &&
++                (src->type == GGML_TYPE_F16 || !ggml_webgpu_f32_compat_type_supported(src->type))) {
++                return false;
++            }
++        }
++    }
++
+     // on smaller devices (or CI), tensors may be larger than the max storage buffer size
+     if (ggml_nbytes(op) > ctx->webgpu_global_ctx->capabilities.limits.maxStorageBufferBindingSize ||
+         (src0 != nullptr &&
+@@ -4137,6 +4189,7 @@ static bool ggml_backend_webgpu_device_supports_op(ggml_backend_dev_t dev, const
+                             case GGML_TYPE_F32:
+                             case GGML_TYPE_F16:
+                             case GGML_TYPE_Q1_0:
++                            case GGML_TYPE_Q2_0:
+                             case GGML_TYPE_Q4_0:
+                             case GGML_TYPE_Q4_1:
+                             case GGML_TYPE_Q5_0:
+@@ -4178,6 +4231,7 @@ static bool ggml_backend_webgpu_device_supports_op(ggml_backend_dev_t dev, const
+                         case GGML_TYPE_F32:
+                         case GGML_TYPE_F16:
+                         case GGML_TYPE_Q1_0:
++                        case GGML_TYPE_Q2_0:
+                         case GGML_TYPE_Q4_0:
+                         case GGML_TYPE_Q4_1:
+                         case GGML_TYPE_Q5_0:
+@@ -4211,6 +4265,9 @@ static bool ggml_backend_webgpu_device_supports_op(ggml_backend_dev_t dev, const
+             break;
+         case GGML_OP_FLASH_ATTN_EXT:
+             {
++                if (!ctx->webgpu_global_ctx->capabilities.supports_f16) {
++                    break;
++                }
+                 // conservative support checks for whether the more resource-intensive shader paths
+                 // can be used, to avoid cases where flash_attn is assigned to the CPU later on
+                 supports_op = src0->type == GGML_TYPE_F32 &&
+@@ -4554,8 +4611,8 @@ ggml_backend_reg_t ggml_backend_webgpu_reg() {
+         ggml_backend_webgpu_request_adapter(ctx->webgpu_global_ctx->instance, adapter);
+     }
+ 
+-    // WebGPU backend requires f16 support and, on native, implicit device synchronization.
+-    if (adapter != nullptr && adapter.HasFeature(wgpu::FeatureName::ShaderF16)
++    // On native, the WebGPU backend requires implicit device synchronization.
++    if (adapter != nullptr
+ #ifndef __EMSCRIPTEN__
+         && adapter.HasFeature(wgpu::FeatureName::ImplicitDeviceSynchronization)
+ #endif
+diff --git a/llama.cpp/ggml/src/ggml-webgpu/wgsl-shaders/get_rows.wgsl b/llama.cpp/ggml/src/ggml-webgpu/wgsl-shaders/get_rows.wgsl
+index 487edb3..5041c8f 100644
+--- a/llama.cpp/ggml/src/ggml-webgpu/wgsl-shaders/get_rows.wgsl
++++ b/llama.cpp/ggml/src/ggml-webgpu/wgsl-shaders/get_rows.wgsl
+@@ -45,6 +45,24 @@ fn copy_elements(src_base: u32, dst_base: u32, offset: u32) {
+ }
+ #endif
+ 
++#ifdef Q2_0
++fn copy_elements(src_base: u32, dst_base: u32, offset: u32) {
++    let block_byte_base = (src_base + offset) * 18;
++    let d = load_f16_as_f32_at_src(block_byte_base);
++    for (var j: u32 = 0u; j < 4u; j++) {
++        let q_packed = load_u32_at_src(block_byte_base + 2u + j * 4u);
++        let dst_base64 = dst_base + offset * 64u + j * 16u;
++        for (var k: u32 = 0u; k < 4u; k++) {
++            let q_byte = get_byte(q_packed, k);
++            for (var lane: u32 = 0u; lane < 4u; lane++) {
++                let q = (q_byte >> (2u * lane)) & 3u;
++                dst[dst_base64 + k * 4u + lane] = (f32(q) - 1.0) * d;
++            }
++        }
++    }
++}
++#endif
++
+ #ifdef Q4_0
+ fn copy_elements(src_base: u32, dst_base: u32, offset: u32) {
+     let block_byte_base = (src_base + offset) * 18; // Block stride: 18 bytes
+diff --git a/llama.cpp/ggml/src/ggml-webgpu/wgsl-shaders/mul_mat_decls.tmpl b/llama.cpp/ggml/src/ggml-webgpu/wgsl-shaders/mul_mat_decls.tmpl
+index 13996ab..b9869b9 100644
+--- a/llama.cpp/ggml/src/ggml-webgpu/wgsl-shaders/mul_mat_decls.tmpl
++++ b/llama.cpp/ggml/src/ggml-webgpu/wgsl-shaders/mul_mat_decls.tmpl
+@@ -98,6 +98,40 @@ fn init_shmem_src0(thread_id: u32, batch_offset: u32, offset_m: u32, k_outer: u3
+ }
+ #endif // INIT_SRC0_SHMEM_Q1_0
+ 
++#ifdef INIT_SRC0_SHMEM_Q2_0
++const BLOCK_SIZE = 64u;
++const BLOCK_SIZE_BYTES = 18u;
++const NQ = 4u;
++
++fn init_shmem_src0(thread_id: u32, batch_offset: u32, offset_m: u32, k_outer: u32) {
++    for (var i = thread_id * NQ; i < TILE_SRC0_SHMEM; i += TOTAL_WORKGROUP_SIZE * NQ) {
++        let tile_m = i / TILE_K;
++        let tile_k_start = i % TILE_K;
++        let global_m = offset_m + tile_m;
++        let global_k_start = k_outer + tile_k_start;
++
++        if (global_m >= params.m) {
++            break;
++        }
++
++        let block_k = global_k_start / BLOCK_SIZE;
++        let byte_in_block = (global_k_start % BLOCK_SIZE) / NQ;
++        let src0_idx = batch_offset + global_m * params.stride_01 + block_k;
++        let block_byte_base = src0_idx * BLOCK_SIZE_BYTES;
++        let d = load_f16_at_src0(block_byte_base);
++        let q_byte = load_u32_at_src0(block_byte_base + 2u + byte_in_block) & 0xFFu;
++
++        for (var lane = 0u; lane < NQ; lane++) {
++            let global_k = global_k_start + lane;
++            if (global_k < params.k) {
++                let q = (q_byte >> (2u * lane)) & 3u;
++                shmem[i + lane] = (QUANT_OUT_TYPE(q) - QUANT_OUT_TYPE(1.0)) * QUANT_OUT_TYPE(d);
++            }
++        }
++    }
++}
++#endif // INIT_SRC0_SHMEM_Q2_0
++
+ // legacy-quants
+ #if defined(INIT_SRC0_SHMEM_Q4_0) || defined(INIT_SRC0_SHMEM_Q4_1) || defined(INIT_SRC0_SHMEM_Q5_0) || defined(INIT_SRC0_SHMEM_Q5_1) || defined(INIT_SRC0_SHMEM_Q8_0) || defined(INIT_SRC0_SHMEM_Q8_1) || defined(INIT_SRC0_SHMEM_MXFP4)
+ const BLOCK_SIZE = 32u;
+diff --git a/llama.cpp/ggml/src/ggml-webgpu/wgsl-shaders/mul_mat_vec_acc.tmpl b/llama.cpp/ggml/src/ggml-webgpu/wgsl-shaders/mul_mat_vec_acc.tmpl
+index 8fd0d19..24e9691 100644
+--- a/llama.cpp/ggml/src/ggml-webgpu/wgsl-shaders/mul_mat_vec_acc.tmpl
++++ b/llama.cpp/ggml/src/ggml-webgpu/wgsl-shaders/mul_mat_vec_acc.tmpl
+@@ -101,6 +101,47 @@ fn accumulate_vec_dot(thread_id: u32, row_base: u32, src0_batch_offset: u32, src
+ }
+ #endif
+ 
++#ifdef MUL_ACC_Q2_0
++#define BLOCK_SIZE 64
++#define BLOCK_SIZE_BYTES 18
++#define THREADS_PER_BLOCK 16
++#define ELEMS_PER_THREAD (BLOCK_SIZE/THREADS_PER_BLOCK)
++fn accumulate_vec_dot(thread_id: u32, row_base: u32, src0_batch_offset: u32, src1_idx_base: u32) -> array<array<f32, OUTPUTS_PER_WG>, NUM_COLS> {
++    var acc: array<array<f32, OUTPUTS_PER_WG>, NUM_COLS>;
++
++    let num_blocks = params.k / BLOCK_SIZE;
++    let thread_within_block = thread_id % THREADS_PER_BLOCK;
++    for (var block = thread_id / THREADS_PER_BLOCK; block < num_blocks; block += WG_SIZE / THREADS_PER_BLOCK) {
++        let x_base = src1_idx_base + block * BLOCK_SIZE + thread_within_block * ELEMS_PER_THREAD;
++        var x_block: array<array<f32, ELEMS_PER_THREAD>, NUM_COLS>;
++        for (var col = 0u; col < NUM_COLS; col += 1) {
++            for (var i = 0u; i < ELEMS_PER_THREAD; i++) {
++                x_block[col][i] = f32(src1[x_base + col * params.stride_11 + i]);
++            }
++        }
++        for (var row = 0u; row < OUTPUTS_PER_WG; row++) {
++            let output_row = row_base + row;
++            if (output_row < params.m) {
++                let block_byte_base = (src0_batch_offset + output_row * params.stride_01 + block) * BLOCK_SIZE_BYTES;
++                let d = f32(load_f16_at_src0(block_byte_base));
++                let q_byte = load_u32_at_src0(block_byte_base + 2u + thread_within_block) & 0xFFu;
++                for (var col = 0u; col < NUM_COLS; col += 1) {
++                    var row_sum = 0.0;
++                    for (var lane = 0u; lane < ELEMS_PER_THREAD; lane++) {
++                        let q = (q_byte >> (2u * lane)) & 3u;
++                        let w = (f32(q) - 1.0) * d;
++                        row_sum += w * x_block[col][lane];
++                    }
++                    acc[col][row] += row_sum;
++                }
++            }
++        }
++    }
++
++    return acc;
++}
++#endif
++
+ #ifdef MUL_ACC_Q4_0
+ #define BLOCK_SIZE 32
+ #define BLOCK_SIZE_BYTES 18

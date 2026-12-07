@@ -1,0 +1,175 @@
+--- a/src/engine/manifest.ts
++++ b/src/engine/manifest.ts
+@@ -1,4 +1,4 @@
+-export type ModelTierId = '27b' | '27b_q2';
++export type ModelTierId = '27b' | '27b_q2' | '27b_v2_pq2';
+
+ export interface ManifestSourceModel {
+   repo: string;
+@@ -55,7 +55,7 @@
+   models: ManifestModelV2[];
+ }
+
+-const MODEL_IDS = new Set<ModelTierId>(['27b', '27b_q2']);
++const MODEL_IDS = new Set<ModelTierId>(['27b', '27b_q2', '27b_v2_pq2']);
+ const CORE_MODEL_IDS: readonly ModelTierId[] = ['27b'];
+ const SHA256 = /^[0-9a-f]{64}$/;
+ const REVISION = /^[0-9a-f]{40}$/;
+--- a/src/engine/manifest.test.ts
++++ b/src/engine/manifest.test.ts
+@@ -133,12 +133,19 @@
+     expect(() => parseModelManifestV2(value)).toThrow(/core Bonsai 27B tier/);
+   });
+
+-  it('ships only the pinned Q1/Q2 27B tiers and forbids CPU fallback', () => {
++  it('ships pinned legacy Q1/Q2 and Bonsai 2 PQ2 tiers without CPU fallback', () => {
+     const manifest = parseModelManifestV2(shippedManifest);
+
+     expect(manifest.repository.revision).toBe('112ea7a1a6229bde132b176b9a72477a7ecfde64');
+-    expect(manifest.models.map((model) => model.id)).toEqual(['27b', '27b_q2']);
++    expect(manifest.models.map((model) => model.id)).toEqual(['27b', '27b_q2', '27b_v2_pq2']);
+     expect(findManifestModel(manifest, '27b').cpuFallback).toBe(false);
+     expect(findManifestModel(manifest, '27b_q2').cpuFallback).toBe(false);
++    const v2=findManifestModel(manifest,'27b_v2_pq2');
++    expect(v2.cpuFallback).toBe(false);
++    expect(v2.source.revision).toBe('6ed5e12bf84b7a63069882c91dd9e9218647d17b');
++    expect(v2.files[0]?.bytes).toBe(7206168928);
++    expect(v2.files[0]?.sha256).toBe('3907dc1658db1f78a9826bf8d5bcb8dc65db0d466388937af57f2294fae62ec1');
++    expect(v2.largestTensorBytes).toBe(337715200);
++    expect(orderedShardUrls(manifest,v2)).toEqual([`https://huggingface.co/${v2.source.repo}/resolve/${v2.source.revision}/${v2.source.file}`]);
+   });
+ });
+--- a/public/manifest/models.json
++++ b/public/manifest/models.json
+@@ -146,6 +146,56 @@
+         "tokenEmbeddingOnWebGPU": true,
+         "requireSingleWebGPUGraph": true
+       }
++    },
++    {
++      "id": "27b_v2_pq2",
++      "displayName": "Bonsai 2 27B PQ2",
++      "architecture": "qwen35",
++      "source": {
++        "repo": "prism-ml/Ternary-Bonsai-2-27B-gguf",
++        "revision": "6ed5e12bf84b7a63069882c91dd9e9218647d17b",
++        "file": "Ternary-Bonsai-2-27B-PQ2_0.gguf",
++        "bytes": 7206168928,
++        "sha256": "3907dc1658db1f78a9826bf8d5bcb8dc65db0d466388937af57f2294fae62ec1"
++      },
++      "files": [
++        {
++          "path": "Ternary-Bonsai-2-27B-PQ2_0.gguf",
++          "bytes": 7206168928,
++          "sha256": "3907dc1658db1f78a9826bf8d5bcb8dc65db0d466388937af57f2294fae62ec1",
++          "url": "https://huggingface.co/prism-ml/Ternary-Bonsai-2-27B-gguf/resolve/6ed5e12bf84b7a63069882c91dd9e9218647d17b/Ternary-Bonsai-2-27B-PQ2_0.gguf"
++        }
++      ],
++      "downloadBytes": 7206168928,
++      "contextLength": 262144,
++      "defaultContext": 163840,
++      "cpuFallback": false,
++      "largestTensorBytes": 337715200,
++      "requiredLimits": {
++        "maxStorageBufferBindingSize": 337715200
++      },
++      "chatTemplate": {
++        "bytes": 8952,
++        "sha256": "c3cf9e34abf4f9e36c2d72165aa9c132d3e2a725b6c2586aaa3a8af9d7a81041",
++        "markers": {
++          "think": true,
++          "toolCall": true,
++          "toolResponse": true
++        }
++      },
++      "hybridDimensions": {
++        "fullAttentionInterval": 4,
++        "ssmConvKernel": 4,
++        "ssmGroupCount": 16,
++        "ssmInnerSize": 6144,
++        "ssmStateSize": 128,
++        "ssmTimeStepRank": 48
++      },
++      "nextNTensorCount": 0,
++      "runtimePolicy": {
++        "tokenEmbeddingOnWebGPU": true,
++        "requireSingleWebGPUGraph": true
++      }
+     }
+   ]
+ }
+--- a/src/app/App.tsx
++++ b/src/app/App.tsx
+@@ -80,6 +80,13 @@
+     parameters: '27B',
+     descriptor: 'Ternary quality canopy',
+     capability: 'Quality',
++  },
++  '27b_v2_pq2': {
++    id: 'bonsai-27b-v2-pq2',
++    botanicalName: 'Sequoia nova',
++    parameters: '27B',
++    descriptor: 'Bonsai 2 ternary model',
++    capability: 'Bonsai 2',
+   },
+ };
+
+--- a/src/app/components/ModelRail.tsx
++++ b/src/app/components/ModelRail.tsx
+@@ -19,7 +19,8 @@
+ export function selectedQuantizationLabel(
+   models: readonly Pick<ModelOption, 'id' | 'manifestId'>[],
+   activeModelId: ModelId,
+-): 'Q1_0' | 'Q2_0' {
++): 'Q1_0' | 'Q2_0' | 'PQ2_0' {
++  if (models.find((model) => model.id === activeModelId)?.manifestId === '27b_v2_pq2') return 'PQ2_0';
+   return models.find((model) => model.id === activeModelId)?.manifestId === '27b_q2'
+     ? 'Q2_0'
+     : 'Q1_0';
+--- a/src/app/components/ModelRail.test.ts
++++ b/src/app/components/ModelRail.test.ts
+@@ -4,11 +4,13 @@
+ const models = [
+   { id: 'bonsai-27b', manifestId: '27b' },
+   { id: 'bonsai-27b-q2', manifestId: '27b_q2' },
++  { id: 'bonsai-27b-v2-pq2', manifestId: '27b_v2_pq2' },
+ ] as const;
+
+ describe('ModelRail quantization label', () => {
+   it('tracks the selected Q1 or Q2 manifest model', () => {
+     expect(selectedQuantizationLabel(models, 'bonsai-27b')).toBe('Q1_0');
+     expect(selectedQuantizationLabel(models, 'bonsai-27b-q2')).toBe('Q2_0');
++    expect(selectedQuantizationLabel(models, 'bonsai-27b-v2-pq2')).toBe('PQ2_0');
+   });
+ });
+--- a/src/lib/contracts.ts
++++ b/src/lib/contracts.ts
+@@ -1,7 +1,7 @@
+ import type { ModelTierId, RequestedBackend } from '../engine';
+ import type { ArtifactDocument } from './agent-tools';
+
+-export type ModelId = 'bonsai-27b' | 'bonsai-27b-q2';
++export type ModelId = 'bonsai-27b' | 'bonsai-27b-q2' | 'bonsai-27b-v2-pq2';
+
+ export type Availability = 'loaded' | 'cached' | 'remote' | 'limited' | 'loading';
+
+--- a/src/lib/conversations.ts
++++ b/src/lib/conversations.ts
+@@ -1,6 +1,6 @@
+ import type { ChatMessage, ChatSession, ModelId } from './contracts';
+
+-const MODEL_IDS: readonly ModelId[] = ['bonsai-27b', 'bonsai-27b-q2'];
++const MODEL_IDS: readonly ModelId[] = ['bonsai-27b', 'bonsai-27b-q2', 'bonsai-27b-v2-pq2'];
+
+ export function conversationTitle(messages: ChatMessage[]): string {
+   const firstPrompt = messages.find((message) => message.role === 'user' && message.content.trim())?.content.trim();
+--- a/src/lib/conversations.test.ts
++++ b/src/lib/conversations.test.ts
+@@ -20,6 +20,7 @@
+     expect(normalizeConversationModelId('bonsai-1-7b')).toBe('bonsai-27b');
+     expect(normalizeConversationModelId('bonsai-27b')).toBe('bonsai-27b');
+     expect(normalizeConversationModelId('bonsai-27b-q2')).toBe('bonsai-27b-q2');
++    expect(normalizeConversationModelId('bonsai-27b-v2-pq2')).toBe('bonsai-27b-v2-pq2');
+   });
+
+   it('falls back to the flagship model for removed and stale persisted model ids', () => {

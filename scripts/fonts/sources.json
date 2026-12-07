@@ -1,0 +1,134 @@
+{
+  "arabic.ttf": {
+    "url": "https://raw.githubusercontent.com/google/fonts/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/changa/Changa%5Bwght%5D.ttf",
+    "sha256": "7c4f7a14d4b70ac8816ea8df3a0b127aee4c5f5af7239aca2afecc84ddc7f4d3"
+  },
+  "bengali.ttf": {
+    "url": "https://raw.githubusercontent.com/google/fonts/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/anekbangla/AnekBangla%5Bwdth%2Cwght%5D.ttf",
+    "sha256": "8b4ec2eaf7400ea9903718a4addf3135475292e6e0b04db7735d0f999289d919"
+  },
+  "han.ttf": {
+    "url": "https://raw.githubusercontent.com/google/fonts/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/notosanssc/NotoSansSC%5Bwght%5D.ttf",
+    "sha256": "a3041811a78c361b1de50f953c805e0244951c21c5bd412f7232ef0d899af0da"
+  },
+  "japanese.ttf": {
+    "url": "https://raw.githubusercontent.com/google/fonts/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/notosansjp/NotoSansJP%5Bwght%5D.ttf",
+    "sha256": "c2f3b4d463500a2ddcd3849cded1fceeb9fd6d1c32e6cbecd568453ba50fc68f"
+  },
+  "korean.ttf": {
+    "url": "https://raw.githubusercontent.com/google/fonts/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/notosanskr/NotoSansKR%5Bwght%5D.ttf",
+    "sha256": "194018e6b2b293a7964f037b25c0249ce1418bc9ab3c971060a03aa57861e252"
+  },
+  "thai-300.ttf": {
+    "url": "https://raw.githubusercontent.com/google/fonts/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/chakrapetch/ChakraPetch-Light.ttf",
+    "sha256": "13a106a367b903fb509ed11e7c921589a0d42c22540510d3ca8f6c7343bef76b"
+  },
+  "thai-400.ttf": {
+    "url": "https://raw.githubusercontent.com/google/fonts/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/chakrapetch/ChakraPetch-Regular.ttf",
+    "sha256": "98fcd638baa5c81ff0316b7538ce330ee3b23b1302726de3526d5933a8ecf986"
+  },
+  "thai-500.ttf": {
+    "url": "https://raw.githubusercontent.com/google/fonts/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/chakrapetch/ChakraPetch-Medium.ttf",
+    "sha256": "d480f4f97405fac3600652e2e14fd0b14339031c0af4da11582994878f04d919"
+  },
+  "thai-600.ttf": {
+    "url": "https://raw.githubusercontent.com/google/fonts/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/chakrapetch/ChakraPetch-SemiBold.ttf",
+    "sha256": "45264de3204ddbd5fb3e14a2402acd5c630d16650ae5fc221d2c52da46a6734b"
+  },
+  "thai-700.ttf": {
+    "url": "https://raw.githubusercontent.com/google/fonts/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/chakrapetch/ChakraPetch-Bold.ttf",
+    "sha256": "65fbf76d95651697275e19db4d717c0e95a789ddd3476478b05292104db278a0"
+  },
+  "orbitron-OFL.txt": {
+    "url": "https://raw.githubusercontent.com/google/fonts/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/orbitron/OFL.txt",
+    "sha256": "ab609b0e110d622435ff337cdf233288556e011bbf9bd0550be98846c0630819"
+  },
+  "rajdhani-OFL.txt": {
+    "url": "https://raw.githubusercontent.com/google/fonts/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/rajdhani/OFL.txt",
+    "sha256": "f62ef357d3a1c3d27edd35a6e1ba350e8a8d13499797964eeadefbf0b3b15d1f"
+  },
+  "changa-OFL.txt": {
+    "url": "https://raw.githubusercontent.com/google/fonts/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/changa/OFL.txt",
+    "sha256": "6b12c8d417bb766fa017d1161c7ca050392817a7eecbf3110fc2a8616564b956"
+  },
+  "anekbangla-OFL.txt": {
+    "url": "https://raw.githubusercontent.com/google/fonts/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/anekbangla/OFL.txt",
+    "sha256": "de62be758bba267e653a5f457dfebb4680957e2c343eb3e7de15aff4746bed05"
+  },
+  "chakrapetch-OFL.txt": {
+    "url": "https://raw.githubusercontent.com/google/fonts/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/chakrapetch/OFL.txt",
+    "sha256": "13831d02389d917d22fcfa6c79f98f8acbf61d230add0e73a4d4dc5f3bfb9e56"
+  },
+  "notosanssc-OFL.txt": {
+    "url": "https://raw.githubusercontent.com/google/fonts/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/notosanssc/OFL.txt",
+    "sha256": "1c05c68c34f9708415aada51f17e1b0092d2cea709bf4a94cd38114f9e73d7d9"
+  },
+  "notosansjp-OFL.txt": {
+    "url": "https://raw.githubusercontent.com/google/fonts/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/notosansjp/OFL.txt",
+    "sha256": "1c05c68c34f9708415aada51f17e1b0092d2cea709bf4a94cd38114f9e73d7d9"
+  },
+  "notosanskr-OFL.txt": {
+    "url": "https://raw.githubusercontent.com/google/fonts/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/notosanskr/OFL.txt",
+    "sha256": "1c05c68c34f9708415aada51f17e1b0092d2cea709bf4a94cd38114f9e73d7d9"
+  },
+  "orbitron-400.ttf": {
+    "git_blob": "a8cc2ef6d9a4103f5712b2c46eb799fcc8f6cd15:app/internal/web/webapp/assets/fonts/orbitron-400.ttf",
+    "sha256": "59c2bc6487139f1b8c5754e0cc98ea431ab4c1c1ee142d9d2433ecabe444b59a"
+  },
+  "orbitron-700.ttf": {
+    "git_blob": "a8cc2ef6d9a4103f5712b2c46eb799fcc8f6cd15:app/internal/web/webapp/assets/fonts/orbitron-700.ttf",
+    "sha256": "a24fe8031eefd8451d40e31882868d768ce6bed7c3659293281b3c5c7732a952"
+  },
+  "orbitron-900.ttf": {
+    "git_blob": "a8cc2ef6d9a4103f5712b2c46eb799fcc8f6cd15:app/internal/web/webapp/assets/fonts/orbitron-900.ttf",
+    "sha256": "27cd313045d12280384256b4fba922366a4883e32ffb866b9acd62c5a859de61"
+  },
+  "rajdhani-300.ttf": {
+    "git_blob": "a8cc2ef6d9a4103f5712b2c46eb799fcc8f6cd15:app/internal/web/webapp/assets/fonts/rajdhani-300.ttf",
+    "sha256": "b6b2b19ad724f2d88330cfe83bbe7a2c88f81f9d937dd94ec5c9942c87b96fd6"
+  },
+  "rajdhani-400.ttf": {
+    "git_blob": "a8cc2ef6d9a4103f5712b2c46eb799fcc8f6cd15:app/internal/web/webapp/assets/fonts/rajdhani-400.ttf",
+    "sha256": "fd30002d951c14f9ca6322601720b73ef4a9877167a241ab9498cc9039c596e9"
+  },
+  "rajdhani-500.ttf": {
+    "git_blob": "a8cc2ef6d9a4103f5712b2c46eb799fcc8f6cd15:app/internal/web/webapp/assets/fonts/rajdhani-500.ttf",
+    "sha256": "7377b0a3421b01dae185fc1262ea34a45f6ba226155f531e9e72f5262b56d802"
+  },
+  "rajdhani-600.ttf": {
+    "git_blob": "a8cc2ef6d9a4103f5712b2c46eb799fcc8f6cd15:app/internal/web/webapp/assets/fonts/rajdhani-600.ttf",
+    "sha256": "bcffd70c330f38f97f49fbb41cad34a1628a7852c0e6d1d1418ebc162add3144"
+  },
+  "rajdhani-700.ttf": {
+    "git_blob": "a8cc2ef6d9a4103f5712b2c46eb799fcc8f6cd15:app/internal/web/webapp/assets/fonts/rajdhani-700.ttf",
+    "sha256": "8b2fbb04ed3af38ea941d7351fc5bcf917d239d0bfb64c9bb8916510d8774495"
+  },
+  "exo2.ttf": {
+    "url": "https://raw.githubusercontent.com/google/fonts/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/exo2/Exo2%5Bwght%5D.ttf",
+    "sha256": "205a448676a2586f9c57c25f3d5c58ca8db7e6cf5edf7506783a010c6fe2bfb5"
+  },
+  "exo2-OFL.txt": {
+    "url": "https://raw.githubusercontent.com/google/fonts/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/exo2/OFL.txt",
+    "sha256": "7f95a8eeecc6904ffc81cd10cc8ebc7fcee72a67922924bf45f02dff03b88127"
+  },
+  "inter-OFL.txt": {
+    "url": "https://raw.githubusercontent.com/google/fonts/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/inter/OFL.txt",
+    "sha256": "5b9321a4298cfeb6b34354164a1c3afc3db114569984c502b9b35d988fd58c57"
+  },
+  "inter-300.woff2": {
+    "asset": "internal/web/webapp/assets/fonts/inter-300.woff2",
+    "sha256": "dfeb3604c7265f8e61c8ab7116ef4aa209b09f9534018694edbfdf0796b651ec"
+  },
+  "inter-400.woff2": {
+    "asset": "internal/web/webapp/assets/fonts/inter-400.woff2",
+    "sha256": "cada73c24ab2b3af9ef89d7d4efd204e79be86fe5c5c63b1eed66051a02f4230"
+  },
+  "inter-500.woff2": {
+    "asset": "internal/web/webapp/assets/fonts/inter-500.woff2",
+    "sha256": "0c1fff1be5cc64d938e4284e788b26620be66d70a55817569a31fa9f10fa7881"
+  },
+  "inter-600.woff2": {
+    "asset": "internal/web/webapp/assets/fonts/inter-600.woff2",
+    "sha256": "1e591b6e84c93771cd5b942019aa961907d4a2143a3fa46287b9d12e02594f05"
+  }
+}

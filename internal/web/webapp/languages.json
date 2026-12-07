@@ -1,0 +1,86 @@
+{
+  "version": "1.0",
+  "default_locale": "en",
+  "languages": [
+    {
+      "code": "en",
+      "native_name": "English"
+    },
+    {
+      "code": "zh",
+      "native_name": "中文"
+    },
+    {
+      "code": "hi",
+      "native_name": "हिन्दी"
+    },
+    {
+      "code": "es",
+      "native_name": "Español"
+    },
+    {
+      "code": "fr",
+      "native_name": "Français"
+    },
+    {
+      "code": "ar",
+      "native_name": "العربية"
+    },
+    {
+      "code": "bn",
+      "native_name": "বাংলা"
+    },
+    {
+      "code": "ru",
+      "native_name": "Русский"
+    },
+    {
+      "code": "pt",
+      "native_name": "Português"
+    },
+    {
+      "code": "id",
+      "native_name": "Bahasa Indonesia"
+    },
+    {
+      "code": "de",
+      "native_name": "Deutsch"
+    },
+    {
+      "code": "ja",
+      "native_name": "日本語"
+    },
+    {
+      "code": "tr",
+      "native_name": "Türkçe"
+    },
+    {
+      "code": "ko",
+      "native_name": "한국어"
+    },
+    {
+      "code": "vi",
+      "native_name": "Tiếng Việt"
+    },
+    {
+      "code": "it",
+      "native_name": "Italiano"
+    },
+    {
+      "code": "pl",
+      "native_name": "Polski"
+    },
+    {
+      "code": "uk",
+      "native_name": "Українська"
+    },
+    {
+      "code": "nl",
+      "native_name": "Nederlands"
+    },
+    {
+      "code": "th",
+      "native_name": "ไทย"
+    }
+  ]
+}

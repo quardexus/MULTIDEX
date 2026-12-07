@@ -1,0 +1,24 @@
+Multidex Display / Multidex UI, version 1.000
+Copyright 2026 Quardexus, multilingual extensions and geometric drawings.
+
+The files at orbitron-*.woff2 and rajdhani-*.woff2 asset URLs contain
+renamed derivative font families. Their English masters originate in Orbitron
+and Rajdhani. Complex-script outline and shaping references originate in
+Changa, Anek Bangla, Chakra Petch and Noto Sans SC/JP/KR. Cyrillic anatomy derives
+from Exo 2, fitted to the original masters' metrics and stem weights. The font metadata
+retains upstream copyright notices. All fonts and font modifications are
+distributed under the SIL Open Font License 1.1; see the accompanying licenses/.
+
+The original Latin shapes and spacing are retained. The extended web repertoire
+covers the 20 bundled Multidex interface languages. CJK is subset to interface
+characters, with native language forms and source alphabet/shaping components.
+Uncovered text can still use the application's existing system-font fallback.
+
+Inter, weights 300/400/500/600 (`inter-300.woff2`, `inter-400.woff2`,
+`inter-500.woff2`, `inter-600.woff2`):
+Copyright 2016-2020 The Inter Project Authors (https://github.com/rsms/inter).
+Distributed unmodified under the SIL Open Font License 1.1; see
+`licenses/inter-OFL.txt`.
+
+Sources, checksums, drawings, build and verification tools:
+scripts/fonts/ in the Multidex source repository.

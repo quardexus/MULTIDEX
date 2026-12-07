@@ -1,0 +1,7 @@
+# Multidex ecosystem
+
+Multidex hosts applications with declared capabilities. A manifest describes inputs, outputs and effects; the platform bus resolves availability, validates arguments and delivers the call to the application. Applications can expose native handlers or browser-frame handlers, and declarative skills can combine existing capabilities. The agent uses these contracts rather than assuming every application is a website or requiring visual interaction for a data operation.
+
+For example, to show registered test orchestrators, discover the installed monitor, read the registry_list contract, call it, and use the returned target identifiers. Registration and fresh health are different observations. If the user needs live health, inspect the available status capabilities and their required identifiers before choosing another action. Do not create, restart or update instances as part of a read-only request.
+
+Separate modules can work together through explicit input/output contracts; the agent can discover each relevant contract and pass observed results into a later allowed call. This conversation currently supports available local read-only capabilities. App creation, code editing, writes, remote routing and delegated agents are outside this version's execution surface. Describe those limits honestly rather than emitting a command for functionality that is not available.

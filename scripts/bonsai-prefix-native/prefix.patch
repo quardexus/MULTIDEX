@@ -1,0 +1,486 @@
+diff --git a/cpp/glue.hpp b/cpp/glue.hpp
+index 8883324..7729ece 100644
+--- a/cpp/glue.hpp
++++ b/cpp/glue.hpp
+@@ -55,34 +55,36 @@ using glue_data_ptr = const char *;
+ struct glue_outbuf
+ {
+   std::vector<char> data;
++  // A sizing pass only counts bytes, so serialize() can write a message with
++  // large raw fields once into an exactly reserved buffer.
++  bool sizing = false;
++  size_t counted = 0;
+   glue_outbuf()
+   {
+     data.reserve(1024);
+   }
++  explicit glue_outbuf(bool sizing) : sizing(sizing) {}
+   void append(const char *val, size_t size)
+   {
+     GLUE_DEBUG(" << offset = 0x%02zx\n", data.size());
++    if (sizing) { counted += size; return; }
+     data.insert(data.end(), val, val + size);
+   }
+   void append_str(const std::string &val)
+   {
+-    GLUE_DEBUG(" << offset = 0x%02zx\n", data.size());
+-    data.insert(data.end(), val.begin(), val.end());
++    append(val.data(), val.size());
+   }
+   void append_u32(uint32_t val)
+   {
+-    GLUE_DEBUG(" << offset = 0x%02zx\n", data.size());
+-    data.insert(data.end(), (char *)&val, (char *)&val + BITS_TO_BYTES(32));
++    append((char *)&val, BITS_TO_BYTES(32));
+   }
+   void append_i32(int32_t val)
+   {
+-    GLUE_DEBUG(" << offset = 0x%02zx\n", data.size());
+-    data.insert(data.end(), (char *)&val, (char *)&val + BITS_TO_BYTES(32));
++    append((char *)&val, BITS_TO_BYTES(32));
+   }
+   void append_f32(float val)
+   {
+-    GLUE_DEBUG(" << offset = 0x%02zx\n", data.size());
+-    data.insert(data.end(), (char *)&val, (char *)&val + BITS_TO_BYTES(32));
++    append((char *)&val, BITS_TO_BYTES(32));
+   }
+   void clear() {
+     data.clear();
+@@ -150,8 +152,9 @@ struct glue_inbuf
+   void read(std::vector<uint8_t> &out)
+   {
+     uint32_t size = read_u32();
+-    auto tmp = read_raw(size);
+-    out.assign((uint8_t*)tmp.data(), (uint8_t*)tmp.data() + tmp.size());
++    // One copy, straight from the transfer buffer into its destination.
++    out.assign((const uint8_t *)cur, (const uint8_t *)cur + size);
++    cur += size;
+   }
+ };
+ 
+@@ -167,6 +170,7 @@ struct glue_handler
+     fields.push_back(field);
+   };
+   void serialize(glue_outbuf &output);
++  void serialize_fields(glue_outbuf &output);
+   void deserialize(glue_inbuf &input);
+ };
+ 
+@@ -326,7 +330,7 @@ struct glue_arr : glue_type_base
+     GLUE_DEBUG(" << array[%zu]\n", arr.size());
+     output.append_u32(dtype);
+     output.append_u32(arr.size());
+-    for (auto elem : arr)
++    for (auto &elem : arr)
+     {
+       serialize_elem(elem, output);
+     }
+@@ -364,7 +368,21 @@ DEF_GLUE_ARR(raw, std::vector<uint8_t>, GLUE_DTYPE_ARRAY_RAW, {
+ 
+ void glue_handler::serialize(glue_outbuf &output)
+ {
++  // Size the message first, then write it once into an exactly reserved
++  // buffer: large raw fields never go through geometric vector growth.
++  glue_outbuf sizer(true);
++  serialize_fields(sizer);
+   output.clear();
++  if (output.data.capacity() < sizer.counted)
++  {
++    std::vector<char>().swap(output.data);
++    output.data.reserve(sizer.counted);
++  }
++  serialize_fields(output);
++}
++
++void glue_handler::serialize_fields(glue_outbuf &output)
++{
+   output.append_u32(GLUE_MAGIC);
+   output.append_u32(GLUE_VERSION);
+   output.append(name, 8);
+diff --git a/cpp/wllama.cpp b/cpp/wllama.cpp
+index f9776ba..3e24412 100644
+--- a/cpp/wllama.cpp
++++ b/cpp/wllama.cpp
+@@ -63,11 +63,29 @@ static glue_outbuf output_buffer;
+ static wllama_context app;
+ 
+ static std::vector<char> input_buffer;
++// Transfer buffers above this size (a parked dialog is hundreds of MiB) are
++// not kept at their high-water mark. JS calls wllama_malloc before every
++// action and has already copied the previous output, so while no action is
++// running (a JSPI-suspended one still uses its request) both are released.
++static const size_t transfer_keep_bytes = 64ULL << 20;
++static int actions_running = 0;
+ // second argument is dummy
+ extern "C" const char *wllama_malloc(size_t size, uint32_t)
+ {
++  if (!actions_running && output_buffer.data.capacity() > transfer_keep_bytes)
++  {
++    std::vector<char>().swap(output_buffer.data);
++    output_buffer.data.reserve(1024);
++  }
++  if (!actions_running && input_buffer.capacity() > transfer_keep_bytes && input_buffer.capacity() / 2 > size)
++  {
++    std::vector<char>().swap(input_buffer);
++  }
+   if (input_buffer.size() < size)
+   {
++    // Grow to the exact size; the previous request bytes are not needed.
++    if (!actions_running)
++      std::vector<char>().swap(input_buffer);
+     input_buffer.resize(size);
+   }
+   return input_buffer.data();
+@@ -99,6 +117,11 @@ extern "C" const char *wllama_start()
+ 
+ extern "C" const char *wllama_action(const char *name, const char *req_raw)
+ {
++  struct running_guard
++  {
++    running_guard() { ++actions_running; }
++    ~running_guard() { --actions_running; }
++  } running;
+   try
+   {
+     std::string action(name);
+@@ -111,6 +134,7 @@ extern "C" const char *wllama_action(const char *name, const char *req_raw)
+ 
+     WLLAMA_ACTION(load)
+     WLLAMA_ACTION(completion)
++    WLLAMA_ACTION(prefix_state)
+     WLLAMA_ACTION(embedding)
+     WLLAMA_ACTION(rerank)
+     WLLAMA_ACTION(get_result)
+diff --git a/cpp/wllama-context.h b/cpp/wllama-context.h
+index 4782268..1389ae8 100644
+--- a/cpp/wllama-context.h
++++ b/cpp/wllama-context.h
+@@ -662,6 +662,130 @@ struct wllama_context
+     return res;
+   }
+ 
++  // Reuse the existing binary cmpl_req envelope in both directions. Its raw
++  // buffers keep snapshots out of JSON/base64 and require no glue ABI change.
++  glue_msg_completion_req action_prefix_state(const char *req_raw)
++  {
++    PARSE_REQ(glue_msg_completion_req);
++    glue_msg_completion_req res;
++    res.is_chat.value = false;
++    try {
++      if (!ctx || !meta) throw app_exception("prefix state model not loaded");
++      const auto request = json::parse(req.data_json.value);
++      const auto op = request.at("op").get<std::string>();
++      json result = {{"ok", true}, {"version", "system-prefix/1"}};
++      if (op == "plan") {
++        auto options = request.at("options");
++        const auto system = request.at("system").get<std::string>();
++        const auto & messages = options.at("messages");
++        if (system.empty() || system.size() > 65536 || !messages.is_array() || messages.empty() ||
++            messages[0].value("role", "") != "system" || !messages[0].at("content").is_string() ||
++            messages[0].at("content").get<std::string>().find(system) != 0) {
++          throw app_exception("prefix requires exact leading system text");
++        }
++        std::vector<raw_buffer> files;
++        const auto full = oaicompat_chat_params_parse(options, meta->chat_params, files).at("prompt").get<std::string>();
++        if (!files.empty()) throw app_exception("prefix does not support media");
++        // Render an independent static-only probe through the real model chat
++        // template. Nothing from later messages may enter a stored prefix.
++        options["messages"] = json::array({{{"role", "system"}, {"content", system}},
++                                          {{"role", "user"}, {"content", "PREFIX_BOUNDARY_PROBE"}}});
++        const auto probe = oaicompat_chat_params_parse(options, meta->chat_params, files).at("prompt").get<std::string>();
++        const auto start = probe.find(system);
++        if (start == std::string::npos || probe.find(system, start + 1) != std::string::npos) {
++          throw app_exception("prefix template transforms or duplicates system text");
++        }
++        const auto prefix = probe.substr(0, start + system.size());
++        if (full.compare(0, prefix.size(), prefix) != 0) throw app_exception("prefix template is dynamic before boundary");
++        auto tokens = common_tokenize(vocab, prefix, true, true);
++        const auto all = common_tokenize(vocab, full, true, true);
++        size_t n = 0;
++        while (n < tokens.size() && n < all.size() && tokens[n] == all[n]) ++n;
++        // The boundary token may merge with following dynamic text. Always
++        // retain a conservative token before the boundary for fresh decoding.
++        if (n > 0) --n;
++        if (n < 16 || n >= (size_t) meta->slot_n_ctx) throw app_exception("prefix has no useful safe token boundary");
++        tokens.resize(n);
++        result["tokens"] = tokens;
++        result["promptTokens"] = all.size();
++        result["renderedPrefix"] = prefix;
++        result["nativeIdentity"] = {{"patch", "wavecut-static-prefix-native/2"},
++          {"build", meta->build_info}, {"context", meta->slot_n_ctx},
++          {"batch", llama_n_batch(ctx)}, {"ubatch", llama_n_ubatch(ctx)},
++          {"cacheTypeK", (int) params.cache_type_k}, {"cacheTypeV", (int) params.cache_type_v},
++          {"flashAttention", (int) params.flash_attn_type}, {"gpuLayers", params.n_gpu_layers},
++          {"kvOffload", !params.no_kv_offload},
++          {"backend", llama_print_system_info()}};
++      } else if (op == "clear") {
++        ctx_server.prefix_clear();
++      } else if (op == "park") {
++        // Copy the finished dialog out of the unchanged slot, so another
++        // request can use it and a restore continues it without a re-prefill.
++        // The state moves into the response; the slot's checkpoint is copied
++        // once, straight into it.
++        llama_tokens tokens;
++        const common_prompt_checkpoint * checkpoint = nullptr;
++        auto data = ctx_server.prefix_park(tokens, checkpoint);
++        result["tokens"] = tokens;
++        result["bytes"] = data.size();
++        res.files.arr.push_back(std::move(data));
++        result["checkpoint"] = nullptr;
++        if (checkpoint) {
++          result["checkpoint"] = {{"pos_min", checkpoint->pos_min}, {"pos_max", checkpoint->pos_max},
++            {"n_tokens", checkpoint->n_tokens}, {"bytes", checkpoint->data_tgt.size()}};
++          res.files.arr.push_back(checkpoint->data_tgt);
++        }
++      } else if (op == "restore") {
++        // A parked dialog may add its checkpoint as a second file. Any rejected
++        // restore, including a malformed request, leaves the slot empty.
++        try {
++          const auto tokens = request.at("tokens").get<llama_tokens>();
++          const auto meta_checkpoint = request.find("checkpoint");
++          const bool with_checkpoint = meta_checkpoint != request.end() && !meta_checkpoint->is_null();
++          if (req.files.arr.size() != (with_checkpoint ? 2u : 1u)) {
++            throw app_exception(with_checkpoint ? "prefix restore requires a snapshot and its checkpoint"
++                                                : "prefix restore requires exactly one snapshot");
++          }
++          common_prompt_checkpoint checkpoint{};
++          if (with_checkpoint) {
++            const auto position = [&](const char * name) {
++              const auto & value = meta_checkpoint->at(name);
++              if (!value.is_number_integer() || value.get<int64_t>() < 0 ||
++                  value.get<int64_t>() > std::numeric_limits<llama_pos>::max()) {
++                throw app_exception("prefix state restore invalid");
++              }
++              return value.get<int64_t>();
++            };
++            checkpoint.update_pos(position("n_tokens"), (llama_pos) position("pos_min"), (llama_pos) position("pos_max"));
++            checkpoint.data_tgt = std::move(req.files.arr[1]);
++          }
++          const auto & data = req.files.arr[0];
++          ctx_server.prefix_restore(tokens, reinterpret_cast<const uint8_t *>(data.data()), data.size(),
++                                    with_checkpoint ? &checkpoint : nullptr);
++        } catch (const std::exception &) {
++          ctx_server.prefix_clear();
++          throw;
++        }
++      } else {
++        const auto tokens = request.at("tokens").get<llama_tokens>();
++        if (op == "decode") {
++          result["processed"] = ctx_server.prefix_decode(tokens);
++        } else if (op == "save") {
++          auto data = ctx_server.prefix_save(tokens);
++          result["bytes"] = data.size();
++          res.files.arr.push_back(std::move(data));
++        } else {
++          throw app_exception("unknown prefix state operation");
++        }
++      }
++      res.data_json.value = result.dump();
++    } catch (const std::exception & error) {
++      res.files.arr.clear();
++      res.data_json.value = json({{"ok", false}, {"error", error.what()}}).dump();
++    }
++    return res;
++  }
++
+   glue_msg_completion_res action_completion(const char *req_raw)
+   {
+     PARSE_REQ(glue_msg_completion_req);
+diff --git a/llama.cpp/tools/server/server-context.h b/llama.cpp/tools/server/server-context.h
+index f9ab113..89f1282 100644
+--- a/llama.cpp/tools/server/server-context.h
++++ b/llama.cpp/tools/server/server-context.h
+@@ -109,6 +109,20 @@ struct server_context {
+ 
+     // note: must be set before load_model() is called
+     void set_state_callback(server_state_callback_t callback);
++
++    // Wllama static-prefix state API. Main thread only, one idle text slot.
++    // Snapshots use full sequence state (attention + recurrent), never ON_DEVICE.
++    void prefix_clear();
++    size_t prefix_decode(const llama_tokens & tokens);
++    std::vector<uint8_t> prefix_save(const llama_tokens & tokens);
++    // Park copies the idle slot's finished dialog without changing the slot: its
++    // decoded tokens and full state. checkpoint then points at the slot's own
++    // context checkpoint that fits the same budget (recurrent part in data_tgt),
++    // or is null; it stays valid until the slot changes. Restore takes both back
++    // and moves the checkpoint into the slot.
++    std::vector<uint8_t> prefix_park(llama_tokens & tokens, const common_prompt_checkpoint *& checkpoint);
++    void prefix_restore(const llama_tokens & tokens, const uint8_t * data, size_t size,
++                        common_prompt_checkpoint * checkpoint = nullptr);
+ };
+ 
+ 
+diff --git a/llama.cpp/tools/server/server-context.cpp b/llama.cpp/tools/server/server-context.cpp
+index 7564ad4..de72f15 100644
+--- a/llama.cpp/tools/server/server-context.cpp
++++ b/llama.cpp/tools/server/server-context.cpp
+@@ -846,7 +846,10 @@ struct server_metrics {
+ // server_context_impl (private implementation)
+ //
+ 
++static server_slot & prefix_idle_slot(server_context_impl & impl);
++
+ struct server_context_impl {
++    friend server_slot & prefix_idle_slot(server_context_impl & impl);
+     friend struct server_context;
+ 
+ public:
+@@ -3930,6 +3933,156 @@ private:
+ server_context::server_context() : impl(new server_context_impl()) {}
+ server_context::~server_context() = default;
+ 
++static server_slot & prefix_idle_slot(server_context_impl & impl) {
++    if (impl.slots.size() != 1 || impl.slots[0].is_processing() ||
++        impl.slots[0].ctx_dft || impl.slots[0].mctx) {
++        throw std::runtime_error("prefix state requires one idle text-only, non-speculative slot");
++    }
++    // Never let displaced private conversation tails enter the server RAM cache.
++    impl.prompt_cache.reset();
++    impl.params_base.cache_idle_slots = false;
++    impl.params_base.cache_ram_mib = 0;
++    return impl.slots[0];
++}
++
++static void prefix_validate_tokens(server_slot & slot, const llama_tokens & tokens) {
++    const auto * vocab = llama_model_get_vocab(llama_get_model(slot.ctx_tgt));
++    if (tokens.empty() || tokens.size() >= (size_t) slot.n_ctx) {
++        throw std::runtime_error("prefix token count outside context");
++    }
++    for (auto token : tokens) {
++        if (token < 0 || token >= llama_vocab_n_tokens(vocab)) {
++            throw std::runtime_error("prefix contains invalid token");
++        }
++    }
++}
++
++void server_context::prefix_clear() {
++    auto & slot = prefix_idle_slot(*impl);
++    slot.prompt_clear();
++    slot.task_prev.reset();
++}
++
++size_t server_context::prefix_decode(const llama_tokens & tokens) {
++    auto & slot = prefix_idle_slot(*impl);
++    prefix_validate_tokens(slot, tokens);
++    const size_t offset = slot.prompt.tokens.size();
++    if (offset > tokens.size()) {
++        throw std::runtime_error("prefix decode state mismatch");
++    }
++    for (size_t i = 0; i < offset; ++i) {
++        if (slot.prompt.tokens[i] != tokens[i]) {
++            throw std::runtime_error("prefix decode token mismatch");
++        }
++    }
++    // One physical batch per RPC permits Stop between batches.
++    const size_t count = std::min(tokens.size() - offset, (size_t) llama_n_ubatch(slot.ctx_tgt));
++    if (!count) return offset;
++    auto batch = llama_batch_init(count, 0, 1);
++    for (size_t i = 0; i < count; ++i) {
++        common_batch_add(batch, tokens[offset + i], offset + i, { slot.id }, false);
++    }
++    const int result = llama_decode(slot.ctx_tgt, batch);
++    llama_batch_free(batch);
++    if (result != 0) {
++        slot.prompt_clear();
++        throw std::runtime_error("prefix decode failed: " + std::to_string(result));
++    }
++    slot.prompt.tokens.insert(llama_tokens(tokens.begin() + offset, tokens.begin() + offset + count));
++    return offset + count;
++}
++
++std::vector<uint8_t> server_context::prefix_save(const llama_tokens & tokens) {
++    auto & slot = prefix_idle_slot(*impl);
++    prefix_validate_tokens(slot, tokens);
++    if (slot.prompt.tokens.get_text_tokens() != tokens ||
++        llama_memory_seq_pos_max(llama_get_memory(slot.ctx_tgt), slot.id) != (llama_pos) tokens.size() - 1) {
++        throw std::runtime_error("prefix capture is not at the exact static boundary");
++    }
++    const size_t size = llama_state_seq_get_size_ext(slot.ctx_tgt, slot.id, LLAMA_STATE_SEQ_FLAGS_NONE);
++    if (!size || size > (512ULL << 20)) throw std::runtime_error("prefix state exceeds size budget");
++    std::vector<uint8_t> data(size);
++    if (llama_state_seq_get_data_ext(slot.ctx_tgt, data.data(), size, slot.id, LLAMA_STATE_SEQ_FLAGS_NONE) != size) {
++        throw std::runtime_error("prefix state capture incomplete");
++    }
++    return data;
++}
++
++// One budget for a parked dialog's full state plus its checkpoint. A park or
++// restore round trip holds at most two copies of it in the 4 GiB wasm64 heap,
++// next to the slot's own checkpoints.
++static const size_t prefix_dialog_bytes = 768ULL << 20;
++
++std::vector<uint8_t> server_context::prefix_park(llama_tokens & tokens, const common_prompt_checkpoint *& checkpoint) {
++    auto & slot = prefix_idle_slot(*impl);
++    checkpoint = nullptr;
++    const llama_pos pos_max = llama_memory_seq_pos_max(llama_get_memory(slot.ctx_tgt), slot.id);
++    if (pos_max < 0) {
++        throw std::runtime_error("prefix park has no dialog");
++    }
++    // A finished generation never decodes its last sampled token: park only
++    // the positions that are actually in memory.
++    tokens = slot.prompt.tokens.get_text_tokens();
++    if (tokens.size() < (size_t) pos_max + 1) {
++        throw std::runtime_error("prefix park token mismatch");
++    }
++    tokens.resize((size_t) pos_max + 1);
++    prefix_validate_tokens(slot, tokens);
++    // Keep the latest hybrid checkpoint inside the dialog, so a continuation
++    // that edits the parked tail rewinds to it instead of a full re-prefill.
++    const common_prompt_checkpoint * best = nullptr;
++    for (const auto & cur : slot.prompt.checkpoints) {
++        if (cur.pos_max < (llama_pos) tokens.size() && cur.n_tokens <= (int64_t) tokens.size() && !cur.data_tgt.empty() &&
++            (!best || cur.n_tokens > best->n_tokens)) {
++            best = &cur;
++        }
++    }
++    // Check the budget before copying anything. A checkpoint that does not
++    // fit beside the state is left out rather than losing the whole dialog.
++    const size_t size = llama_state_seq_get_size_ext(slot.ctx_tgt, slot.id, LLAMA_STATE_SEQ_FLAGS_NONE);
++    if (!size || size > prefix_dialog_bytes) throw std::runtime_error("prefix park exceeds size budget");
++    if (best && best->data_tgt.size() > prefix_dialog_bytes - size) best = nullptr;
++    std::vector<uint8_t> data(size);
++    if (llama_state_seq_get_data_ext(slot.ctx_tgt, data.data(), size, slot.id, LLAMA_STATE_SEQ_FLAGS_NONE) != size) {
++        throw std::runtime_error("prefix state capture incomplete");
++    }
++    checkpoint = best;
++    return data;
++}
++
++void server_context::prefix_restore(const llama_tokens & tokens, const uint8_t * data, size_t size,
++                                    common_prompt_checkpoint * checkpoint) {
++    auto & slot = prefix_idle_slot(*impl);
++    prefix_validate_tokens(slot, tokens);
++    slot.prompt_clear();
++    // The state and its checkpoint share one budget. A parked checkpoint must
++    // lie inside its dialog. Loading it into the empty sequence first proves
++    // its format, so a later rewind to it cannot abort; the full state then
++    // replaces the whole sequence.
++    const size_t checkpoint_size = checkpoint ? checkpoint->data_tgt.size() : 0;
++    const bool inputs_valid = size && size <= prefix_dialog_bytes && checkpoint_size <= prefix_dialog_bytes - size &&
++        (!checkpoint || (
++            checkpoint->pos_min >= 0 && checkpoint->pos_min <= checkpoint->pos_max &&
++            checkpoint->pos_max < (llama_pos) tokens.size() &&
++            checkpoint->n_tokens > 0 && checkpoint->n_tokens <= (int64_t) tokens.size() && checkpoint_size > 0 &&
++            llama_state_seq_set_data_ext(slot.ctx_tgt, checkpoint->data_tgt.data(), checkpoint_size, slot.id,
++                                         LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY) == checkpoint_size));
++    if (!inputs_valid ||
++        llama_state_seq_set_data_ext(slot.ctx_tgt, data, size, slot.id, LLAMA_STATE_SEQ_FLAGS_NONE) != size ||
++        llama_memory_seq_pos_max(llama_get_memory(slot.ctx_tgt), slot.id) != (llama_pos) tokens.size() - 1 ||
++        llama_memory_seq_pos_min(llama_get_memory(slot.ctx_tgt), slot.id) < 0) {
++        slot.prompt_clear();
++        throw std::runtime_error("prefix state restore invalid");
++    }
++    slot.prompt.tokens.insert(tokens);
++    if (checkpoint) {
++        checkpoint->id_task = -1;
++        checkpoint->data_dft.clear();
++        checkpoint->data_spec.clear();
++        slot.prompt.checkpoints.push_back(std::move(*checkpoint));
++    }
++}
++
+ bool server_context::load_model(common_params & params) {
+     return impl->load_model(params);
+ }

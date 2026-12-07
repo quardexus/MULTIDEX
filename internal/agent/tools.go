@@ -1,0 +1,651 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026 Quardexus
+package agent
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/quardexus/multidex/internal/appcontract"
+	"github.com/quardexus/multidex/internal/inference"
+)
+
+func toolFailure(code string, err error) ToolReceipt {
+	message, _ := clipUTF8(err.Error(), 1024)
+	return ToolReceipt{Error: &ToolError{Code: code, Message: message}}
+}
+
+func normalizedToolRequest(request ToolRequest) string {
+	var args interface{}
+	decoder := json.NewDecoder(bytes.NewReader(request.Args))
+	decoder.UseNumber()
+	if err := decoder.Decode(&args); err != nil {
+		return request.Name + "\n" + string(request.Args)
+	}
+	raw, err := json.Marshal(args)
+	if err != nil {
+		return request.Name + "\n" + string(request.Args)
+	}
+	return request.Name + "\n" + string(raw)
+}
+
+func (s *Service) callTool(ctx context.Context, conv *conversation, scope CallScope, request ToolRequest, commit func(ToolIntent) error) (receipt ToolReceipt) {
+	memoryDisabled := (request.Name == "memory.record" || request.Name == "memory.recall") && !s.memoryEnabledWithoutInitialization()
+	if isWorkerTool(request.Name) || request.Name == "context.optimize" || memoryDisabled {
+		conv.mu.Lock()
+		external := len(conv.turns) > 0 && !ownAgentTurn(conv.turns[len(conv.turns)-1])
+		conv.mu.Unlock()
+		if external {
+			return toolFailure("external_agent", fmt.Errorf("external agents manage their own context and delegation; this operation belongs to the Multidex LLM agent"))
+		}
+	}
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			receipt = toolFailure("tool_panic", fmt.Errorf("tool adapter panic: %v", recovered))
+			receipt.MayHaveExecuted = true
+		}
+	}()
+	if request.Name != "user.ask" && request.Name != "activity.set" && request.Name != "plan.update" && request.Name != "file.read" && request.Name != "instructions.read" && request.Name != "results.read" && request.Name != "history.search" && request.Name != "history.read" && !isWorkerTool(request.Name) && !isContextTool(request.Name) && !isMemoryTool(request.Name) {
+		return s.deps.Tools.Call(ctx, scope, request, commit)
+	}
+	contract, supported := ToolContractForMode(request.Name, scope.Mode)
+	if !supported {
+		return toolFailure("unsupported_mode", fmt.Errorf("tool %q is unavailable in %s", request.Name, scope.Mode))
+	}
+	var definition struct {
+		Input map[string]interface{} `json:"input"`
+	}
+	_ = json.Unmarshal(contract, &definition)
+	var args interface{}
+	decoder := json.NewDecoder(bytes.NewReader(request.Args))
+	decoder.UseNumber()
+	if err := decoder.Decode(&args); err != nil {
+		return toolInputFailure(scope.Mode, request.Name, definition.Input, err)
+	}
+	normalized, err := appcontract.ApplyDefaultsAndValidate(definition.Input, args)
+	if err != nil {
+		return toolInputFailure(scope.Mode, request.Name, definition.Input, err)
+	}
+	object := normalized.(map[string]interface{})
+	raw, _ := json.Marshal(object)
+	if request.Name == "activity.set" {
+		if err := s.validateActivitySelection(conv, raw); err != nil {
+			return toolFailure("invalid_args", err)
+		}
+	}
+	if request.Name == "plan.update" {
+		if _, err := validatePlan(raw); err != nil {
+			return toolFailure("invalid_args", err)
+		}
+	}
+	if request.Name == "user.ask" {
+		if _, err := questionPromptsFromArgs(raw); err != nil {
+			return toolFailure("invalid_args", err)
+		}
+	}
+	var preparedWorker *WorkerRequest
+	if request.Name == "workers.start" {
+		prepared, prepareErr := s.prepareWorkerTool(scope, raw)
+		if prepareErr != nil {
+			return toolFailure("invalid_args", prepareErr)
+		}
+		preparedWorker = &prepared
+	}
+	var preparedContext *PreparedOptimization
+	if request.Name == "context.optimize" {
+		prepared, prepareErr := s.prepareContextTool(scope, raw)
+		if prepareErr != nil {
+			return toolFailure("invalid_args", prepareErr)
+		}
+		preparedContext = &prepared
+	}
+	callID := "local:" + scope.TurnID + ":" + scope.StepID
+	if err := commit(ToolIntent{CallID: callID, Capability: request.Name, Args: raw, Contract: contract}); err != nil {
+		return toolFailure("journal_failed", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return toolFailure("cancelled", err)
+	}
+	var result json.RawMessage
+	if request.Name == "user.ask" {
+		result, err = s.callQuestionTool(ctx, conv, scope, raw)
+	} else if request.Name == "activity.set" || request.Name == "plan.update" {
+		result = raw
+	} else if request.Name == "file.read" {
+		var window struct {
+			ID     string `json:"id"`
+			Offset int    `json:"offset"`
+			Limit  int    `json:"limit"`
+		}
+		if err = json.Unmarshal(raw, &window); err == nil {
+			var found FileWindow
+			found, err = s.readAttachedFile(scope, window.ID, window.Offset, window.Limit)
+			if err == nil {
+				result, err = boundedFileWindow(found)
+			}
+		}
+	} else if request.Name == "instructions.read" {
+		result, err = readInstruction(object["topic"].(string), scope.Mode)
+		if err == nil && hasAutomaticMemory(scope.Mode) {
+			result = s.instructionReadResult(conv, scope, result)
+		}
+	} else if request.Name == "history.search" || request.Name == "history.read" {
+		result, err = s.callHistoryTool(scope, request.Name, raw)
+	} else if isWorkerTool(request.Name) {
+		result, err = s.callWorkerTool(ctx, scope, request.Name, raw, preparedWorker)
+	} else if isContextTool(request.Name) {
+		result, err = s.callContextTool(ctx, scope, request.Name, preparedContext)
+	} else if isMemoryTool(request.Name) {
+		result, err = s.callMemoryTool(ctx, scope, request.Name, raw)
+	} else {
+		// Decode normalized defaults without rounding integral offsets.
+		var window struct {
+			Ref    string `json:"ref"`
+			Offset int    `json:"offset"`
+			Limit  int    `json:"limit"`
+		}
+		if err = json.Unmarshal(raw, &window); err == nil {
+			var found TextWindow
+			found, err = readResult(conv, window.Ref, window.Offset, window.Limit)
+			if err == nil {
+				result, err = json.Marshal(found)
+			}
+		}
+	}
+	if err != nil {
+		receipt = toolFailure("tool_error", err)
+		var classified *Error
+		if errors.As(err, &classified) {
+			receipt.Error.Code = classified.Code
+		}
+		receipt.CallID = callID
+		return receipt
+	}
+	return ToolReceipt{OK: true, Result: result, CallID: callID}
+}
+
+func (s *Service) runTools(ctx context.Context, conv *conversation, run *activeTurn, turn Turn, system string, messages []inference.Message) (finalResult inference.Result, finalErr error) {
+	actions, corrections := 0, 0
+	recoverTools := hasAutomaticMemory(turn.Mode)
+	uncertain := map[string]bool{}
+	previousSchemaInvalid := ""
+	var discovery discoveryProgress
+	var reads readProgress
+	readRetries := 0
+	nextProfile := turn.RequestedProfile
+	automaticAttempted := false
+	automaticBlocked := false
+	var planReview planReconciliation
+	var savedLoop *quotaToolLoop
+	retiredBudgetRetry, retiredBudgetNotice := false, false
+	const retiredBudgetContinuation = "[Multidex continuation] The former tool-action count limit has been removed. Continue the unfinished request using the saved results and plan. Do not repeat completed actions."
+	resumingFallback := run.fallbackResumeLoop != nil
+	if resumingFallback {
+		savedLoop, run.fallbackResumeLoop = run.fallbackResumeLoop, nil
+	} else if cp := run.quotaResume; cp != nil {
+		savedLoop, nextProfile = cp.Loop, cp.Profile
+	}
+	// Capture the counters after the last receipt, including terminal tool
+	// errors. A different provider retains progress and the recovery state.
+	defer func() {
+		finalCode, finalDetail := "", ""
+		if run.quotaLoop != nil {
+			finalCode, finalDetail = run.quotaLoop.FinalCode, run.quotaLoop.FinalDetail
+		}
+		conv.mu.Lock()
+		stepCount := len(conv.turns[len(conv.turns)-1].Steps)
+		conv.mu.Unlock()
+		run.quotaLoop = &quotaToolLoop{Actions: max(actions, stepCount), Corrections: corrections, ReadRetries: readRetries, PreviousSchemaInvalid: previousSchemaInvalid,
+			Uncertain: uncertain, DiscoverySeen: discovery.seen, DiscoveryFailed: discovery.failed, ReadKey: reads.key, ReadResult: reads.result, ReadRef: reads.ref, ReadRepeats: reads.repeats,
+			AutomaticAttempted: automaticAttempted, AutomaticBlocked: automaticBlocked, FinalCode: finalCode, FinalDetail: finalDetail}
+		planReview.save(run.quotaLoop)
+		if strings.TrimSpace(finalResult.Text) == "" && planReview.candidate != "" {
+			// Preserve earlier findings as a draft when review/finalization
+			// produces no text. Do not replace Result: empty/incomplete/error
+			// outcomes must retain their original failure classification.
+			s.update(conv, run, func(current *Turn, _ *LiveState) {
+				if current.Draft == "" {
+					current.Draft = planReview.candidate
+				}
+			})
+		}
+	}()
+	completed := map[string]bool{}
+	if turn.FallbackSwitch != nil {
+		conv.mu.Lock()
+		for _, step := range conv.turns[len(conv.turns)-1].Steps[:turn.FallbackSwitch.AfterStep] {
+			if step.Request != nil && step.Receipt != nil && step.Receipt.OK && toolStepMayMutate(step) {
+				completed[normalizedToolRequest(*step.Request)] = true
+			}
+		}
+		conv.mu.Unlock()
+	}
+	if state := savedLoop; state != nil {
+		planReview.restore(state, conv, run)
+		actions, corrections, readRetries = state.Actions, state.Corrections, state.ReadRetries
+		previousSchemaInvalid, uncertain = state.PreviousSchemaInvalid, state.Uncertain
+		if uncertain == nil {
+			uncertain = map[string]bool{}
+		}
+		discovery = discoveryProgress{seen: state.DiscoverySeen, failed: state.DiscoveryFailed}
+		reads = readProgress{key: state.ReadKey, result: state.ReadResult, ref: state.ReadRef, repeats: state.ReadRepeats}
+		automaticAttempted, automaticBlocked = state.AutomaticAttempted, state.AutomaticBlocked
+		if state.FinalCode == "tool_budget" {
+			// An older release may have paused on provider quota while explaining
+			// its action cap. Resume actual work without replaying completed tools.
+			if run.quotaNative != nil {
+				// The native retry proof pins the entire logical input and pending
+				// delta. First settle that exact call; send the new policy only in
+				// a subsequent ordinary delta, after its successful response.
+				retiredBudgetRetry = true
+			} else {
+				corrections = max(0, corrections-1)
+				resumed := make([]inference.Message, 0, len(messages)+1)
+				obsolete := executionLimitNotice(state.FinalDetail).Content
+				for _, message := range messages {
+					if message.Role != "user" || message.Content != obsolete {
+						resumed = append(resumed, message)
+					}
+				}
+				messages = append(resumed, inference.Message{Role: "user", Content: retiredBudgetContinuation})
+			}
+		} else if state.FinalCode != "" {
+			turn.RequestedProfile = nextProfile
+			if resumingFallback {
+				messages = planReview.withCandidate(messages)
+				messages = append(messages, executionLimitNotice(state.FinalDetail))
+			}
+			return s.finishToolResponseWithMessages(ctx, conv, run, turn, system, messages, state.FinalCode, state.FinalDetail)
+		}
+	}
+	if resumingFallback {
+		messages = planReview.withPendingNotice(messages)
+	}
+	for {
+		if err := ctx.Err(); err != nil {
+			return inference.Result{}, err
+		}
+		if retiredBudgetNotice {
+			messages = append(messages, inference.Message{Role: "user", Content: retiredBudgetContinuation})
+			retiredBudgetNotice = false
+		}
+		var steeringErr error
+		if run.quotaResume == nil {
+			previousLength := len(messages)
+			messages, steeringErr = s.applyQueuedSteering(ctx, conv, run, messages)
+			if len(messages) != previousLength {
+				planReview.userInput()
+			}
+		}
+		if steeringErr != nil {
+			return inference.Result{}, steeringErr
+		}
+		if run.quotaResume == nil {
+			s.update(conv, run, func(current *Turn, live *LiveState) {
+				current.Draft = ""
+				current.PendingReply = ""
+				*live = LiveState{Stopping: live.Stopping}
+			})
+		}
+		started := time.Now().UTC()
+		attempt := turn
+		attempt.RequestedProfile = nextProfile
+		nextProfile = turn.RequestedProfile
+		callContext := ctx
+		if automaticAttempted || automaticBlocked {
+			callContext = context.WithValue(ctx, automaticContextAttemptKey{}, true)
+		}
+		inputMark := currentRunInputMark(conv, run)
+		run.quotaLoop = &quotaToolLoop{Actions: actions, Corrections: corrections, ReadRetries: readRetries, PreviousSchemaInvalid: previousSchemaInvalid,
+			Uncertain: uncertain, DiscoverySeen: discovery.seen, DiscoveryFailed: discovery.failed, ReadKey: reads.key, ReadResult: reads.result, ReadRef: reads.ref, ReadRepeats: reads.repeats,
+			AutomaticAttempted: automaticAttempted, AutomaticBlocked: automaticBlocked}
+		if retiredBudgetRetry {
+			// A second quota pause must retain the pending migration across a
+			// restart. The obsolete finalization disappears only after success.
+			run.quotaLoop.FinalCode, run.quotaLoop.FinalDetail = savedLoop.FinalCode, savedLoop.FinalDetail
+		}
+		planReview.save(run.quotaLoop)
+		result, err := s.generate(callContext, conv, run, attempt, system, messages, true)
+		inputs := newRunInputs(conv, run, inputMark)
+		if len(inputs) > 0 {
+			planReview.userInput()
+			planReview.save(run.quotaLoop)
+		}
+		messages = append(messages, inputs...)
+		var pressure *contextPressure
+		if errors.As(err, &pressure) {
+			automaticAttempted = true
+			working, compactErr := s.attemptAutomaticContext(ctx, conv, run, turn)
+			if compactErr != nil {
+				return result, compactErr
+			}
+			canContinue := automaticContextSeriesContinues(conv, run, turn.Context, messages, working)
+			messages = planReview.withPendingNotice(working.Messages)
+			assembly := working.Assembly
+			// The compressible prior-turn prefix cannot grow within this turn.
+			// An invalid/non-reducing summary must not be retried after every tool.
+			if contextCheckpointID(turn.Context) == contextCheckpointID(&assembly) {
+				automaticBlocked = true
+			}
+			// A bounded packet can make genuine progress without yet leaving the
+			// required reserve. Reinspect the rebuilt request before another
+			// optimizer job; never send the parent merely to refresh capacity.
+			automaticAttempted = !canContinue
+			turn.Context = &assembly
+			continue
+		}
+		automaticAttempted = false
+		request, parseErr := parseToolReplyForTurn(result.Text, turn.Mode, conv, run)
+		truncatedCall := recoverTools && err == nil && (result.FinishReason == "length" || result.FinishReason == "max_tokens") && (request != nil || parseErr != nil || possibleToolReply(result.Text))
+		if truncatedCall {
+			request = nil
+			parseErr = fmt.Errorf("tool reply was cut off before completion; nothing was executed. Return a complete smaller call, splitting file changes across builds if needed")
+		}
+		if err != nil || (incompleteFinish(result.FinishReason) && !truncatedCall) {
+			if request != nil || parseErr != nil || possibleToolReply(result.Text) {
+				s.update(conv, run, func(current *Turn, _ *LiveState) { current.PendingReply = result.Text; current.Draft = "" })
+				result.Text = ""
+				if err == nil {
+					err = &Error{Code: "incomplete_tool_reply", Detail: "provider stopped before an accepted tool decision"}
+				}
+			}
+			return result, err
+		}
+		if retiredBudgetRetry {
+			retiredBudgetRetry, retiredBudgetNotice = false, true
+			corrections = max(0, corrections-1)
+			run.quotaLoop.FinalCode, run.quotaLoop.FinalDetail = "", ""
+			if request == nil && parseErr == nil {
+				// The old pinned retry may still answer its obsolete stop notice.
+				// Echo exactly what the CLI holds, then continue with a fresh host
+				// delta instead of treating that intermediate response as final.
+				messages = append(messages, inference.Message{Role: "assistant", Content: result.Text})
+				continue
+			}
+		}
+		if request == nil && parseErr == nil {
+			continuedMessages, continued, steeringErr := s.applyQueuedSteeringBoundary(ctx, conv, run, messages, &result, false)
+			if steeringErr != nil {
+				return result, steeringErr
+			}
+			if continued {
+				planReview.userInput()
+				messages = continuedMessages
+				continue
+			}
+			if !planReview.attempted && strings.TrimSpace(result.Text) != "" && len(result.Text) <= maxOutputBytes && ctx.Err() == nil {
+				if afterStep, needed := needsTaskPlanReview(conv, run, turn.Mode); needed {
+					planReview.attempted, planReview.pending, planReview.afterStep = true, true, afterStep
+					planReview.candidate = result.Text
+					planReview.rememberCompleted(conv, run)
+					// Preserve the candidate for review. The native cursor skips
+					// its exact assistant echo and sends only the new host note.
+					messages = planReview.withPendingNotice(messages)
+					continue
+				}
+			}
+			// Recheck under the queue gate: a Force may have arrived while
+			// inspecting the plan. Only now is steering admission closed.
+			continuedMessages, continued, steeringErr = s.applyQueuedSteeringAfter(ctx, conv, run, messages, &result)
+			if steeringErr != nil {
+				return result, steeringErr
+			}
+			if continued {
+				planReview.userInput()
+				messages = continuedMessages
+				continue
+			}
+			return result, nil
+		}
+		conv.mu.Lock()
+		number := len(conv.turns[len(conv.turns)-1].Steps) + 1
+		completionID := conv.turns[len(conv.turns)-1].CompletionID
+		conv.mu.Unlock()
+		step := ToolStep{CompletionID: completionID, ID: fmt.Sprintf("step-%d", number), Reply: result.Text, Request: request, StartedAt: started,
+			FinishReason: result.FinishReason, ReportedModel: result.ReportedModel, Usage: result.Usage, Capacity: result.Capacity.Clone(), DurationMS: result.DurationMS}
+		if request == nil && parseErr != nil && hasAutomaticMemory(turn.Mode) {
+			// Keep a bounded display preview; the complete prose is recoverable
+			// from Reply without doubling a potentially large journal record.
+			step.Commentary, step.CommentaryTruncated = clipUTF8(mixedToolCommentary(result.Text), viewFieldBytes)
+		}
+		result.Text = "" // Control text is diagnostic, never a normal final answer.
+		requestKey := ""
+		completedReplay := request != nil && completed[normalizedToolRequest(*request)] && !(planReview.attempted && request.Name == "plan.update")
+		reviewReplay := planReview.pending && request != nil && planReview.completed[normalizedToolRequest(*request)]
+		if completedReplay {
+			parseErr = fmt.Errorf("this action already completed before fallback; use its saved receipt and continue with the remaining work")
+		} else if reviewReplay {
+			parseErr = fmt.Errorf("this action already completed before plan reconciliation; use its saved receipt and continue with the remaining work")
+		}
+		if recoverTools {
+			code, rejected := "invalid_tool_call", parseErr
+			if completedReplay {
+				code = "fallback_completed_action"
+			} else if reviewReplay {
+				code = "plan_review_completed_action"
+			}
+			if request != nil {
+				requestKey = normalizedToolRequest(*request)
+			}
+			switch {
+			case truncatedCall:
+				code = "incomplete_tool_reply"
+			case rejected != nil:
+			case uncertain[requestKey]:
+				code, rejected = "uncertain_replay", fmt.Errorf("this same action has an uncertain outcome and was not repeated; inspect the current state instead")
+			case discovery.repeated(*request):
+				code, rejected = "discovery_no_progress", fmt.Errorf("this discovery request already failed with these arguments; read the relevant catalogue or correct the request")
+			case requestKey == previousSchemaInvalid:
+				code, rejected = "invalid_tool_args", fmt.Errorf("these arguments were already rejected; correct them using the reported schema error")
+			case reads.repeated(*request, turn.Mode):
+				code, rejected = "tool_no_progress", fmt.Errorf("the same read already returned identical evidence twice; use saved result_ref %q and choose a different next step. This repeat was not executed", reads.ref)
+			}
+			if rejected != nil {
+				failed := toolReplyFailure(code, rejected)
+				step.Receipt, step.State = &failed, "rejected"
+				now := time.Now().UTC()
+				step.FinishedAt = &now
+				if err := s.persistToolStep(ctx, conv, run, step, false); err != nil {
+					return result, err
+				}
+				messages = appendToolObservation(messages, step, "The rejected call was not executed. Correct it or choose another way to complete the user's request.")
+				actions++
+				if code == "tool_no_progress" {
+					if readRetries >= 2 {
+						return result, &Error{Code: code, Detail: "Repeated tool loop did not recover after two higher-temperature attempts; no repeated tool was executed"}
+					}
+					readRetries++
+					nextProfile = inference.ProfileAgentLoopRecovery
+					if readRetries == 2 {
+						nextProfile = inference.ProfileAgentLoopRecoveryHot
+					}
+					continue
+				}
+				corrections++
+				if corrections >= 3 {
+					run.quotaLoop.Actions, run.quotaLoop.Corrections = actions, corrections
+					run.quotaLoop.ReadRetries = readRetries
+					if automaticBlocked {
+						ctx = context.WithValue(ctx, automaticContextAttemptKey{}, true)
+					}
+					return s.finishToolResponse(ctx, conv, run, turn, system, messages, code, rejected.Error())
+				}
+				continue
+			}
+		} else {
+			if hasContextTools(turn.Mode) && request != nil && parseErr == nil && discovery.repeated(*request) {
+				failed := toolFailure("discovery_no_progress", fmt.Errorf("repeated identical failed discovery request without new relevant catalogue or capability data; the tool was not called"))
+				step.Receipt, step.State = &failed, "rejected"
+				now := time.Now().UTC()
+				step.FinishedAt = &now
+				if err := s.persistToolStep(ctx, conv, run, step, false); err != nil {
+					return result, err
+				}
+				return result, &Error{Code: "discovery_no_progress", Detail: failed.Error.Message}
+			}
+			if hasHistoryTools(turn.Mode) && request != nil && parseErr == nil {
+				requestKey = normalizedToolRequest(*request)
+				if previousSchemaInvalid != "" && requestKey == previousSchemaInvalid {
+					failed := toolFailure("invalid_tool_args", fmt.Errorf("repeated identical tool request after invalid_args; the tool was not called"))
+					step.Receipt = &failed
+					step.State = "rejected"
+					now := time.Now().UTC()
+					step.FinishedAt = &now
+					if err := s.persistToolStep(ctx, conv, run, step, false); err != nil {
+						return result, err
+					}
+					return result, &Error{Code: "invalid_tool_args", Detail: failed.Error.Message}
+				}
+				previousSchemaInvalid = ""
+			} else if hasHistoryTools(turn.Mode) {
+				previousSchemaInvalid = ""
+			}
+			if parseErr != nil {
+				code := "invalid_tool_call"
+				if completedReplay {
+					code = "fallback_completed_action"
+				}
+				failed := toolReplyFailure(code, parseErr)
+				step.Receipt = &failed
+				step.State = "rejected"
+				now := time.Now().UTC()
+				step.FinishedAt = &now
+				if err := s.persistToolStep(ctx, conv, run, step, false); err != nil {
+					return result, err
+				}
+				corrections++
+				if corrections > 1 {
+					return result, &Error{Code: code, Detail: failed.Error.Message}
+				}
+				messages = append(messages, inference.Message{Role: "assistant", Content: step.Reply}, inference.Message{Role: "user", Content: toolObservation(step) + "\nReturn a corrected whole-message tool object, or answer in ordinary text."})
+				continue
+			}
+		}
+		actions++
+		scope := CallScope{SessionID: conv.meta.ID, TurnID: turn.ID, StepID: step.ID, Mode: turn.Mode}
+		committed, called := false, false
+		var commitErr error
+		response := s.callTool(ctx, conv, scope, *request, func(intent ToolIntent) error {
+			if called {
+				commitErr = fmt.Errorf("tool intent callback called more than once")
+				return commitErr
+			}
+			called = true
+			step.Intent = &intent
+			step.State = "dispatch_intent"
+			commitErr = s.persistToolStep(ctx, conv, run, step, true)
+			committed = commitErr == nil
+			return commitErr
+		})
+		if response.OK && !committed {
+			response = toolFailure("unrecorded_execution", fmt.Errorf("tool returned success without a durable intent"))
+			response.MayHaveExecuted = true
+		}
+		if response.OK && len(response.Result) > 0 && (!json.Valid(response.Result) || len(response.Result) > 128<<10) {
+			response = toolFailure("invalid_tool_result", fmt.Errorf("tool result is invalid JSON or exceeds 128 KiB"))
+			response.MayHaveExecuted = committed
+		}
+		if !response.OK && response.Error == nil {
+			response = toolFailure("invalid_tool_receipt", fmt.Errorf("tool returned neither success nor an error"))
+			response.MayHaveExecuted = committed
+		}
+		if len(response.Result) > 0 && json.Valid(response.Result) {
+			response.Result, _ = json.Marshal(response.Result)
+		}
+		step.Receipt = &response
+		step.State = "completed"
+		if len(response.Result) > 0 {
+			step.ResultRef = turn.ID + "/" + step.ID
+		}
+		if !response.OK {
+			step.State = "failed"
+			if response.MayHaveExecuted {
+				step.State = "uncertain"
+			}
+		}
+		now := time.Now().UTC()
+		step.FinishedAt = &now
+		if err := s.persistToolStep(ctx, conv, run, step, false); err != nil {
+			return result, err
+		}
+		if shouldPauseForProjectPlan(step) {
+			// The host immediately hands control to the interactive stack
+			// recommendation card without spending an extra LLM round-trip.
+			return result, nil
+		}
+		if request.Name == "plan.update" {
+			planReview.observePlanReceipt(conv, run, step.ID)
+		}
+		if hasContextTools(turn.Mode) {
+			discovery.observe(*request, response)
+		}
+		if hasHistoryTools(turn.Mode) && step.Intent == nil && !response.OK && !response.MayHaveExecuted && response.Error != nil && response.Error.Code == "invalid_args" {
+			previousSchemaInvalid = requestKey
+		} else {
+			previousSchemaInvalid = ""
+		}
+		if commitErr != nil {
+			return result, &Error{Code: "tool_journal", Detail: commitErr.Error()}
+		}
+		if step.State == "uncertain" && (!recoverTools || !committed) {
+			return result, &Error{Code: "tool_uncertain", Detail: response.Error.Message}
+		}
+		if err := ctx.Err(); err != nil {
+			return result, err
+		}
+		progressNotice := ""
+		if recoverTools {
+			// A later mistake gets its own correction opportunity after actual
+			// progress; one typo must not poison the rest of a long task.
+			if response.OK {
+				corrections = 0
+			}
+			if step.State == "uncertain" {
+				if toolStepMayMutate(step) {
+					uncertain[requestKey] = true
+				}
+				progressNotice = "The last action may have executed. Inspect its current state or saved receipt before deciding what remains; do not assume failure or repeat an uncertain mutation."
+			}
+		}
+		if hasAutomaticMemory(turn.Mode) {
+			if readNotice := reads.observe(step); readNotice != "" {
+				progressNotice = readNotice
+			}
+		}
+		// Self-improvement: the same capability failed the same way before
+		// and a saved lesson knows the arguments that then worked.
+		if hint := s.lessonForFailure(turnSessionID(conv), step); hint != "" {
+			if progressNotice != "" {
+				progressNotice += " "
+			}
+			progressNotice += hint
+		}
+		activated, replayed := contextOptimizationResult(response.Result)
+		if request.Name == "context.optimize" && response.OK && activated {
+			working, rebuildErr := s.refreshContextAfterOptimization(conv, run)
+			if rebuildErr != nil {
+				return result, rebuildErr
+			}
+			if hasAutomaticMemory(turn.Mode) && !replayed {
+				working, rebuildErr = s.recallAfterCompaction(ctx, conv, run, turn, step.ID, working)
+				if rebuildErr != nil {
+					return result, rebuildErr
+				}
+			}
+			messages = planReview.withPendingNotice(working.Messages)
+			assembly := working.Assembly
+			turn.Context = &assembly
+		} else {
+			messages = append(messages, inference.Message{Role: "assistant", Content: step.Reply}, inference.Message{Role: "user", Content: toolObservationWithProgress(step, progressNotice)})
+		}
+	}
+}
+
+func incompleteFinish(reason string) bool {
+	return reason == "length" || reason == "max_tokens" || reason == "content_filter"
+}

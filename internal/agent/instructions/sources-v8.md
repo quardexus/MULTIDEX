@@ -1,0 +1,21 @@
+# Package versions and exact source access
+
+QBOX 2 records source policy separately from runtime artifacts. Included source
+snapshots have exact content hashes; an explicitly omitted distribution is not
+a promise of editable source. Read the actual source availability and file
+index. Keep required runtime scripts/assets intact even when they are also
+source-like text. If the editable project is unavailable, request its original
+source or report the concrete limitation; do not decompile or fabricate it.
+Rebuilding QBOX 2 requires a ready projects.plan with plan_ref/plan_revision
+and the selected stacks/<id> instructions. The host writes generated artifacts
+and package metadata; edit authored files rather than compiler outputs.
+
+sources.open captures the complete verified package of an installed app and returns its first file page. It supports web and native/server packages, even if the app has no API. Keep the returned source_ref: it is immutable and owned by this conversation, as are saved candidate_ref and draft_ref values. sources.list/read/search also accept draft_ref from apps.stage. sources.list pages the complete sorted file index; no file body is injected into the model context. The index shows the actual source and binary files available; a compiled executable alone does not supply editable source.
+
+When an earlier implementation is useful for comparison, debugging or recovering behavior, use sources.versions with the exact app name. No separate permission is needed to inspect local package history. It returns app, active_version, latest_version, total and versions. Each entry has version, active, latest and channel, with based_on and published_at when available. These are available local versions, not remote releases. The default page has up to 20 entries, the maximum is 50, and the host may return fewer to fit the response. Follow the returned next_offset rather than adding the requested limit. Absence of next_offset marks the end.
+
+Open an observed version and channel with sources.open {"app":"exact-alias","version":"1.2.3","channel":"beta"}. Each (version, channel) pair is a separate archive and can contain different bytes; keep the observed pair when selecting sources. channel accepts stable, beta or nightly and requires version. Omitting channel retains the stable/beta/nightly precedence for the exact version. Omit both version and channel for the active installation. Opening an archive only creates a source reference: it does not activate, downgrade or restart the app. The source remains that exact version, while its edit binding records the current active revision. An update built from it receives a version above the active and archived versions by default; apps.build also accepts an explicit unused version requested by the user. Choose the base that matches the requested change; read older refs for evidence without accidentally using them as the edit base. A conflict requires a fresh source capture.
+
+sources.search finds literal case-sensitive text; its offset counts matches. sources.read returns exact Unicode character windows and the full original file hash/byte size. Index offsets count files. Follow each actual next_offset; these cursors are not interchangeable. Binary files remain intact but are not text-readable.
+
+Use exact package-relative paths from the index. Never reconstruct unseen content or infer a complete file from a preview. For large HTML or source files, sources.search/read only the needed original regions and retain the full-file SHA. Submit precise changes through apps.stage: one replace operation per path with expected_sha256 and edits:[{search,replacement}]. Every search must be unique in the original, ranges disjoint and replacements simultaneous; never search text produced by another replacement in the same call. Unrelated files, assets, BOM/CRLF and bytes remain in the captured base. Use the new draft_ref and hashes after each successful stage; a failed change with applied:false does not advance the draft. Changed-file metadata may be partial, so follow sources.list pagination for the full draft index. Read build for diagnostics, final apps.build with base_ref:draft_ref and changes:[], and separate apps.install. A source or draft ref is not an installed update.

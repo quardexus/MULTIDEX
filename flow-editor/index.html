@@ -1,0 +1,2160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Multidex Flow</title>
+<style>
+/* The fonts Multidex itself ships, served same-origin from /assets/fonts/.
+   Opened as a plain local file, the editor falls back to system fonts and
+   makes no external request. */
+@font-face{font-family:"Inter";font-style:normal;font-weight:400;font-display:swap;src:url("/assets/fonts/inter-400.woff2") format("woff2")}
+@font-face{font-family:"Inter";font-style:normal;font-weight:500;font-display:swap;src:url("/assets/fonts/inter-500.woff2") format("woff2")}
+@font-face{font-family:"Inter";font-style:normal;font-weight:600;font-display:swap;src:url("/assets/fonts/inter-600.woff2") format("woff2")}
+:root{
+  --bg:#0E1116; --bg2:#12161D; --panel:#161B23; --panel2:#1B212B;
+  --line:#252D3A; --line2:#2E384A;
+  --ink:#E6EBF3; --muted:#8B97AB; --dim:#5B667A;
+  --acc:#4FB3D4;
+  --g-start:#E4A33D; --g-data:#4FB3D4; --g-text:#C9A227; --g-logic:#9D8CFF;
+  --g-action:#5BBF8A; --g-model:#E4657F; --g-memory:#8FA3BF; --g-end:#7A869C; --g-sub:#C97BD4;
+  --t-text:#C9A227; --t-data:#4FB3D4; --t-reply:#E4657F; --t-signal:#7E8CA3;
+  --ok:#5BBF8A; --bad:#E4657F;
+  --sel:#4FB3D4;
+}
+*{box-sizing:border-box; margin:0; padding:0}
+html,body{height:100%}
+body{
+  background:var(--bg); color:var(--ink); overflow:hidden;
+  font-family:"Inter","Segoe UI",system-ui,sans-serif; font-size:13px;
+  user-select:none; -webkit-user-select:none;
+}
+.mono{font-family:"IBM Plex Mono",Consolas,monospace}
+
+/* ── toolbar ── */
+#topbar{
+  position:fixed; inset:0 0 auto 0; height:48px; z-index:40;
+  display:flex; align-items:center; gap:8px; padding:0 12px;
+  background:linear-gradient(180deg, rgba(22,27,35,.97), rgba(22,27,35,.92));
+  border-bottom:1px solid var(--line);
+}
+#logo{display:flex; align-items:baseline; gap:8px; margin-right:4px; flex:none}
+#logo b{font-weight:600; letter-spacing:-.02em; font-size:15px}
+#flowname{
+  background:var(--panel2); border:1px solid var(--line); border-radius:7px;
+  color:var(--ink); padding:6px 10px; width:170px; font:inherit;
+}
+#flowname:focus{outline:1px solid var(--acc)}
+.tb{display:flex; gap:6px; align-items:center}
+.btn{
+  background:var(--panel2); border:1px solid var(--line2); color:var(--ink);
+  border-radius:7px; padding:6px 10px; cursor:pointer; font:inherit; font-weight:500;
+  white-space:nowrap; transition:border-color .12s, background .12s;
+}
+.btn:hover{border-color:var(--acc); background:#202836}
+.btn.primary{background:var(--acc); border-color:var(--acc); color:#0B222B; font-weight:600}
+.btn.primary:hover{filter:brightness(1.1)}
+.btn:disabled{opacity:.45; cursor:default}
+
+/* connection group, top-right */
+#conn{margin-left:auto; display:flex; gap:6px; align-items:center; flex:none}
+#connHost{
+  background:var(--panel2); border:1px solid var(--line); border-radius:7px;
+  color:var(--ink); padding:6px 9px; width:150px; font-family:"IBM Plex Mono",Consolas,monospace; font-size:12px;
+}
+#connHost::placeholder{color:var(--dim)}
+#connHost:focus{outline:1px solid var(--acc)}
+#connDot{width:9px; height:9px; border-radius:50%; background:var(--dim); flex:none}
+#connDot.ok{background:var(--ok)} #connDot.bad{background:var(--bad)}
+#connAuto{display:flex; gap:5px; align-items:center; color:var(--muted); font-size:12px; white-space:nowrap; cursor:pointer}
+#langSel{
+  background:var(--panel2); border:1px solid var(--line); border-radius:7px;
+  color:var(--ink); padding:6px 6px; font:inherit; max-width:130px;
+}
+
+/* ── palette ── */
+#palette{
+  position:fixed; left:0; top:48px; bottom:26px; width:236px; z-index:30;
+  background:var(--panel); border-right:1px solid var(--line);
+  overflow-y:auto; overscroll-behavior:contain; padding:10px 10px 30px;
+}
+#palette::-webkit-scrollbar{width:8px}
+#palette::-webkit-scrollbar-thumb{background:var(--line2); border-radius:4px}
+#runtimeProfile{border-bottom:1px solid var(--line2); margin-bottom:14px; padding-bottom:14px}
+#runtimeProfile label{display:block; font-weight:600; margin:8px 0 5px}
+#runtimeProfile select,#runtimeProfile input,#runtimeProfile textarea{width:100%; box-sizing:border-box; color:var(--ink); background:var(--panel2); border:1px solid var(--line2); border-radius:7px; padding:7px; font:inherit}
+#runtimeProfile textarea{min-height:88px; resize:vertical; line-height:1.4}
+#runtimeProfile .runtime-actions{display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; min-width:0}
+#runtimeProfile .runtime-actions .btn{flex:1 1 120px; min-width:0; padding:6px; white-space:normal; overflow-wrap:anywhere}
+#runtimeProfile .runtime-meta{font:10px/1.45 ui-monospace,SFMono-Regular,Consolas,monospace; overflow-wrap:anywhere}
+#runtimeProfile p{color:var(--muted); font-size:11px; line-height:1.5; margin-top:7px}
+#runtimeRun{border-top:1px solid var(--line2); margin-top:10px; padding-top:8px}
+#runtimeRun .run-line{font-size:10px; line-height:1.45; overflow-wrap:anywhere; margin-top:4px}
+.pgroup{margin-bottom:6px}
+.pgroup>h3{
+  display:flex; align-items:center; gap:8px; padding:7px 8px; cursor:pointer;
+  font-size:11px; letter-spacing:.12em; text-transform:uppercase; color:var(--muted);
+  border-radius:6px;
+}
+.pgroup>h3:hover{background:var(--panel2)}
+.pgroup>h3 .dot{width:9px;height:9px;border-radius:3px;flex:none}
+.pgroup>h3 .tw{margin-left:auto; transition:transform .15s; color:var(--dim)}
+.pgroup.closed .tw{transform:rotate(-90deg)}
+.pgroup.closed .pitems{display:none}
+.pitem{
+  display:flex; align-items:center; gap:8px;
+  padding:6px 8px 6px 12px; margin:2px 0 2px 8px; border-radius:6px; cursor:grab;
+  border:1px solid transparent; color:var(--ink);
+}
+.pitem:hover{background:var(--panel2); border-color:var(--line2)}
+.pitem .bar{width:3px; height:16px; border-radius:2px; flex:none}
+
+/* ── canvas ── */
+#viewport{position:fixed; left:236px; right:288px; top:48px; bottom:26px; overflow:hidden; cursor:default; background:var(--bg2)}
+#grid{position:absolute; inset:0; pointer-events:none;
+  background-image:radial-gradient(circle, #202836 1.1px, transparent 1.3px);
+  background-size:26px 26px;
+}
+#world{position:absolute; left:0; top:0; transform-origin:0 0}
+#wires{position:absolute; left:0; top:0; overflow:visible; pointer-events:none}
+#wires path.w{fill:none; stroke-width:2; pointer-events:none}
+#wires path.hit{fill:none; stroke:transparent; stroke-width:12; pointer-events:stroke; cursor:pointer}
+#wires path.w.sel{stroke:#FFFFFF; stroke-width:2.6}
+#nodes{position:absolute; left:0; top:0}
+
+/* ── node ── */
+.node{
+  position:absolute; width:224px; background:var(--panel);
+  border:1px solid var(--line2); border-radius:10px;
+  box-shadow:0 8px 22px rgba(0,0,0,.35);
+}
+.node.sel{border-color:var(--sel); box-shadow:0 0 0 1px var(--sel), 0 10px 26px rgba(0,0,0,.45)}
+.node.live{border-color:var(--ok); box-shadow:0 0 0 1px var(--ok), 0 0 22px rgba(91,191,138,.45)}
+.node.live header .gdot{animation:livepulse 0.9s ease-in-out infinite}
+@keyframes livepulse{0%,100%{box-shadow:0 0 0 0 rgba(91,191,138,.7)}50%{box-shadow:0 0 0 5px rgba(91,191,138,0)}}
+.node header{
+  display:flex; align-items:center; gap:8px; height:34px; padding:0 10px;
+  border-bottom:1px solid var(--line); cursor:grab; border-radius:10px 10px 0 0;
+  background:linear-gradient(180deg, rgba(255,255,255,.03), transparent);
+}
+.node header .gdot{width:9px; height:9px; border-radius:3px; flex:none}
+.node header .t{font-weight:600; font-size:12.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.node header .open{margin-left:auto; color:var(--dim); font-size:10px; cursor:pointer}
+.node header .open:hover{color:var(--acc)}
+.ports{position:relative; padding:6px 0 4px}
+.prow{position:relative; height:22px; display:flex; align-items:center}
+.prow .lbl{font-size:11px; color:var(--muted); padding:0 14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.prow.in .lbl{margin-right:auto}
+.prow.out{justify-content:flex-end}
+.port{
+  position:absolute; top:50%; width:12px; height:12px; border-radius:50%;
+  transform:translate(-50%,-50%); cursor:crosshair; border:2px solid var(--bg2); z-index:2;
+}
+.prow.in .port{left:0}
+.prow.out .port{left:100%}
+.port:hover{box-shadow:0 0 0 4px rgba(255,255,255,.12)}
+.preview{
+  border-top:1px solid var(--line); padding:6px 12px 8px; color:var(--dim);
+  font-size:10.5px; font-family:"IBM Plex Mono",Consolas,monospace;
+  white-space:pre-wrap; word-break:break-word; max-height:64px; overflow:hidden;
+}
+.preview:empty{display:none}
+
+/* ── props ── */
+#props{
+  position:fixed; right:0; top:48px; bottom:26px; width:288px; z-index:30;
+  background:var(--panel); border-left:1px solid var(--line);
+  overflow-y:auto; padding:14px 14px 40px;
+}
+#props::-webkit-scrollbar{width:8px}
+#props::-webkit-scrollbar-thumb{background:var(--line2); border-radius:4px}
+#props h2{font-size:14px; font-weight:600; display:flex; gap:8px; align-items:center}
+#props h2 .gdot{width:9px;height:9px;border-radius:3px}
+#props .desc{color:var(--muted); font-size:12px; margin:6px 0 14px; line-height:1.5}
+#props .empty{color:var(--dim); text-align:center; margin-top:60px; line-height:1.7}
+.fld{margin-bottom:12px}
+.fld label{display:block; font-size:10.5px; letter-spacing:.1em; text-transform:uppercase; color:var(--muted); margin-bottom:5px}
+.fld input[type=text],.fld input[type=number],.fld select,.fld textarea{
+  width:100%; background:var(--bg2); border:1px solid var(--line2); border-radius:7px;
+  color:var(--ink); padding:7px 9px; font:inherit; font-size:12.5px;
+}
+.fld textarea{min-height:110px; resize:vertical; font-family:"IBM Plex Mono",Consolas,monospace; font-size:11.5px; line-height:1.5}
+.fld input:focus,.fld select:focus,.fld textarea:focus{outline:1px solid var(--acc)}
+#props .meta{color:var(--dim); font-size:11px; border-top:1px solid var(--line); padding-top:10px; margin-top:16px; line-height:1.7}
+#props .danger{margin-top:14px; width:100%; border-color:#5A2732; color:#E4657F}
+#props .danger:hover{background:#2A1319; border-color:#E4657F}
+
+/* ── status bar ── */
+#status{
+  position:fixed; left:0; right:0; bottom:0; height:26px; z-index:40;
+  display:flex; align-items:center; gap:18px; padding:0 14px;
+  background:var(--panel); border-top:1px solid var(--line);
+  color:var(--dim); font-size:11px; overflow:hidden; white-space:nowrap;
+}
+#crumb{display:flex; gap:6px; align-items:center; color:var(--muted); flex:none}
+#crumb .cl{color:var(--acc); cursor:pointer}
+#crumb .cl:hover{text-decoration:underline}
+#hint{overflow:hidden; text-overflow:ellipsis}
+#status .zoom{margin-left:auto; font-family:"IBM Plex Mono",Consolas,monospace; flex:none}
+.legend{display:flex; gap:12px; align-items:center; flex:none}
+.legend i{display:inline-block; width:14px; height:3px; border-radius:2px; margin-right:5px; vertical-align:middle}
+#toast{
+  position:fixed; left:50%; bottom:44px; transform:translateX(-50%);
+  background:var(--panel2); border:1px solid var(--acc); color:var(--ink);
+  border-radius:8px; padding:8px 16px; z-index:60; opacity:0; transition:opacity .2s; pointer-events:none;
+}
+#toast.show{opacity:1}
+input[type=file]{display:none}
+</style>
+</head>
+<body>
+
+<div id="topbar">
+  <div id="logo"><b>Multidex Flow</b></div>
+  <input id="flowname" value="Agent flow" spellcheck="false">
+  <div class="tb" id="tbButtons"></div>
+  <div id="conn">
+    <span id="connDot" title=""></span>
+    <input id="connHost" spellcheck="false" placeholder="127.0.0.1:11111">
+    <button class="btn" id="bConnect"></button>
+    <button class="btn" id="bPush"></button>
+    <label id="connAuto"><input type="checkbox" id="autoChk"><span id="autoLbl"></span></label>
+    <select id="langSel"></select>
+  </div>
+</div>
+
+<div id="palette"></div>
+
+<div id="viewport">
+  <div id="grid"></div>
+  <div id="world">
+    <svg id="wires"></svg>
+    <div id="nodes"></div>
+  </div>
+</div>
+
+<div id="props"></div>
+
+<div id="status">
+  <span id="crumb"></span>
+  <span id="hint"></span>
+  <span class="legend" id="legend"></span>
+  <span class="zoom" id="zoomLbl">100%</span>
+</div>
+<div id="toast"></div>
+<input type="file" id="fileIn" accept=".json,application/json">
+
+<script>
+"use strict";
+/* ═══════════════ i18n ═══════════════ */
+const LANGS = [
+  ["en","English"],["ru","Русский"],["de","Deutsch"],["es","Español"],["fr","Français"],
+  ["it","Italiano"],["pl","Polski"],["pt","Português"],["nl","Nederlands"],["tr","Türkçe"],
+  ["uk","Українська"],["ar","العربية"],["bn","বাংলা"],["hi","हिन्दी"],["id","Bahasa Indonesia"],
+  ["ja","日本語"],["ko","한국어"],["th","ไทย"],["vi","Tiếng Việt"],["zh","中文"],
+];
+/* Chrome strings translated for every locale; node names/descriptions are
+   fully translated for ru and fall back to English elsewhere for now. */
+const DICTS = {
+ru:{
+  "Default scheme":"Схема по умолчанию","Clear":"Очистить","Open…":"Открыть…","Copy JSON":"Копировать JSON","Save flow.json":"Сохранить flow.json",
+  "Main flow":"Главный поток","Subtask":"Подзадача","Connect":"Подключить","Send flow":"Отправить флоу","Auto-send":"Слать на лету",
+  "Select a block":"Выбери блок","to configure it":"чтобы настроить его","Delete block":"Удалить блок","Agent flow":"Флоу агента",
+  "Connected":"Подключено","Offline":"Нет связи","Delivered":"Доставлено","blocks":"блоков","Not connected":"Не подключено",
+  "LMB — select and drag · background — pan · wheel — zoom · Del — delete · Esc — cancel · double-click a Subtask — its scheme":"ЛКМ — выбрать и тянуть · фон — панорама · колесо — масштаб · Del — удалить · Esc — отмена · двойной клик по «Подзадаче» — её схема",
+  "text":"текст","data":"данные","reply":"ответ","turn":"ход",
+  "Clear the canvas? The current scheme will be forgotten.":"Очистить холст? Текущая схема будет забыта.",
+  "Load the default scheme (the current Multidex flow)? The canvas will be replaced.":"Загрузить схему по умолчанию (текущий флоу Multidex)? Холст будет заменён.",
+  "flow.json saved":"flow.json сохранён","JSON copied":"JSON в буфере","Scheme loaded":"Схема загружена","Could not read: ":"Не удалось прочитать: ",
+  "Wire types do not match":"Провода не совпадают по типу","Clipboard unavailable — use Save":"Буфер недоступен — используй «Сохранить»",
+  "Engine internals (fixed): loop guard — 2 retries, 0.65 → 0.90; history compaction at 0.72; provider wire packing — automatic.":"Под капотом (настройки движка): защита от зацикливания — 2 повтора, 0.65 → 0.90; сжатие истории — порог 0.72; упаковка под провайдера — автоматически.",
+  "Type":"Тип","Flow delivered":"Флоу доставлен","Delivery failed":"Доставка не удалась","Draft on server":"Черновик на сервере",
+  /* groups */
+  "Start":"Старт","Data":"Данные","Text":"Текст","Conditions":"Условия","Actions":"Действия","Model":"Модель","Memory":"Память","Finish":"Завершение","Subtasks":"Подзадачи",
+  /* param values */
+  "answer":"ответ","control":"управление","build":"сборка","chat":"беседа","code":"код",
+  "as data":"как данные","note to chat":"заметкой в разговор","show to user":"показать пользователю",
+  /* ports */
+  "list":"список","catalog":"каталог","files":"файлы","app":"приложение","prompt":"промпт","result":"результат",
+  "success":"успех","error":"ошибка","report":"отчёт","mode":"режим","target":"цель","yes":"да","no":"нет",
+  "value {1}":"значение {1}","value {2}":"значение {2}","part 1":"часть 1","part 2":"часть 2","part 3":"часть 3","part 4":"часть 4",
+  "continue":"продолжить","limit":"предел","first time":"впервые","already was":"уже было","options":"варианты",
+  "call":"вызов","content":"содержимое","instruction":"инструкция","plus":"плюс","value":"значение",
+  "input 1":"вход 1","input 2":"вход 2","asks instructions":"просит инструкции","picks target":"выбирает цель",
+  "calls tool":"зовёт инструмент","sent code":"прислал код","plain text":"просто текст","fragment":"кусок ответа","selected":"выбрано",
+  /* node names + descriptions */
+  "User message":"Сообщение пользователя","Text arrived in chat — the main entry of the scheme.":"Пришёл текст в чат — главный вход схемы.",
+  "New session":"Новая сессия","A conversation was opened or restored after a restart.":"Разговор открыт или восстановлен после перезапуска.",
+  "Build result":"Результат сборки","The app was built, or the build failed.":"Приложение собралось или сборка упала.",
+  "Stop pressed":"Нажали «Стоп»","The user stopped the turn.":"Пользователь остановил ход.",
+  "Installed apps":"Список приложений","Which apps are installed and editable.":"Какие приложения установлены и редактируемы.",
+  "App capabilities":"Возможности приложений","What the installed apps can do (catalog).":"Что умеют установленные приложения (каталог).",
+  "App files":"Файлы приложения","Source files of the selected app.":"Исходники выбранного приложения.",
+  "Available toolchains":"Установленные языки","Whether go / node / php exist on this machine.":"Есть ли go / node / php на машине.",
+  "Mode and target":"Режим и цель","Current session state.":"Текущее состояние сессии.",
+  "A prompt piece. Edited right here.":"Кусок промпта. Редактируется прямо здесь.",
+  "Content":"Содержимое","Text with slots":"Текст с подстановкой","{1} and {2} are filled from the wires.":"В места {1} и {2} подставляются данные из проводов.",
+  "Template":"Шаблон","Library instruction":"Инструкция из библиотеки","A topic with a body. Delivered by the \"Deliver instruction\" block.":"Тема с телом. Выдаётся блоком «Выдать инструкцию».",
+  "Topic name":"Имя темы","Body":"Тело","Compose prompt":"Собрать промпт","Joins pieces in input order.":"Склейка кусков по порядку входов.",
+  "Mode?":"Режим?","Route by the current session mode.":"Куда идти по текущему режиму сессии.",
+  "App selected?":"Приложение выбрано?","Is a target pinned to the session?":"Закреплена ли цель у сессии.",
+  "User wants changes?":"Пользователь хочет менять?","By the request text: create new, edit existing, or just asking.":"По тексту запроса: создать новое, изменить существующее или просто спрашивает.",
+  "just a question":"просто вопрос","create":"создать","edit":"изменить",
+  "Instruction already delivered?":"Инструкция уже выдана?","Do not deliver a topic twice.":"Не выдавать тему повторно.",
+  "Repeat with limit":"Повтор с лимитом","Passes the turn while the counter is under the limit.":"Пропускает ход, пока счётчик меньше лимита.",
+  "Max repeats":"Максимум повторов","Once per session":"Один раз за сессию","Later turns go past.":"Второй и последующие ходы идут мимо.",
+  "Switch mode":"Переключить режим","Platform command: change the session mode.":"Команда платформе: сменить режим сессии.",
+  "Mode":"Режим","Select app":"Выбрать приложение","Pin the edit target to the session.":"Закрепить цель редактирования за сессией.",
+  "Deliver instruction":"Выдать инструкцию","Put a topic into the conversation (once; later — a pointer).":"Положить тему в разговор (один раз, дальше — ссылка).",
+  "Add note to chat":"Добавить заметку в разговор","A service message for the model — the user does not see it.":"Служебное сообщение для модели — пользователь его не видит.",
+  "Note title":"Заголовок заметки","Run tool":"Запустить инструмент","Status, logs, a click inside the app and other platform tools.":"Статус, логи, клик в приложении и другие инструменты платформы.",
+  "Timeout, s":"Таймаут, сек","Build app":"Собрать приложение","Build and install the code the model sent.":"Сборка присланного кода и установка.",
+  "Repair attempts":"Попыток ремонта","Ask the user":"Спросить пользователя","Show a choice or confirmation. The turn stops until the answer.":"Показать выбор или подтверждение. Ход останавливается до ответа.",
+  "Show status":"Показать статус","A chip in the panel: what is happening now.":"Чип в панели: что сейчас происходит.",
+  "Model call":"Запрос к модели","The main call. Its settings tab: temperature, length, loop guard, history compaction.":"Главный вызов. Вкладка настроек: температура, длина, защита от зацикливания, сжатие истории.",
+  "Profile":"Профиль","Note":"Примечание","Parse reply":"Разбор ответа","Extract commands, code and fragments from the reply.":"Вытащить из ответа команды, код и куски.",
+  "Remember":"Запомнить","Store a value for the session.":"Сохранить значение на сессию.",
+  "Name":"Имя","Recall":"Прочитать","Read a stored value.":"Достать сохранённое значение.",
+  "Counter":"Счётчик","Plus one per turn signal.":"Плюс один на каждый ход-сигнал.",
+  "Reply to user":"Ответить пользователю","End of the turn: show the reply.":"Финал хода: показать ответ.",
+  "Fail":"Ошибка","Say honestly that it did not work.":"Честно сказать, что не вышло.",
+  "Message":"Сообщение","Pause":"Пауза","Stop with the option to continue later.":"Остановиться с возможностью продолжить.",
+  "A separate request without the shared context. Inputs only via wires. Double-click — its scheme.":"Отдельный запрос без общего контекста. Входы — только по проводам. Двойной клик — её схема.",
+  "Result use":"Результат","Subtask inputs":"Входы подзадачи","What came in via the outer wires.":"То, что пришло по проводам снаружи.",
+  "Subtask result":"Результат подзадачи","What returns to the main flow.":"Что вернётся в главный поток.",
+  "scheme":"схема","App icon":"Иконка приложения","History compaction":"Сжатие истории",
+},
+de:{"Default scheme":"Standardschema","Clear":"Leeren","Open…":"Öffnen…","Copy JSON":"JSON kopieren","Save flow.json":"flow.json speichern","Main flow":"Hauptfluss","Subtask":"Teilaufgabe","Connect":"Verbinden","Send flow":"Flow senden","Auto-send":"Automatisch senden","Select a block":"Block auswählen","to configure it":"zum Konfigurieren","Delete block":"Block löschen","Connected":"Verbunden","Offline":"Offline","Delivered":"Zugestellt","blocks":"Blöcke","Not connected":"Nicht verbunden","text":"Text","data":"Daten","reply":"Antwort","turn":"Zug","flow.json saved":"flow.json gespeichert","JSON copied":"JSON kopiert","Scheme loaded":"Schema geladen","Wire types do not match":"Leitungstypen passen nicht","Start":"Start","Data":"Daten","Text":"Text","Conditions":"Bedingungen","Actions":"Aktionen","Model":"Modell","Memory":"Speicher","Finish":"Abschluss","Subtasks":"Teilaufgaben"},
+es:{"Default scheme":"Esquema por defecto","Clear":"Limpiar","Open…":"Abrir…","Copy JSON":"Copiar JSON","Save flow.json":"Guardar flow.json","Main flow":"Flujo principal","Subtask":"Subtarea","Connect":"Conectar","Send flow":"Enviar flujo","Auto-send":"Envío automático","Select a block":"Elige un bloque","to configure it":"para configurarlo","Delete block":"Eliminar bloque","Connected":"Conectado","Offline":"Sin conexión","Delivered":"Entregado","blocks":"bloques","Not connected":"No conectado","text":"texto","data":"datos","reply":"respuesta","turn":"turno","flow.json saved":"flow.json guardado","JSON copied":"JSON copiado","Scheme loaded":"Esquema cargado","Wire types do not match":"Los tipos de cable no coinciden","Start":"Inicio","Data":"Datos","Text":"Texto","Conditions":"Condiciones","Actions":"Acciones","Model":"Modelo","Memory":"Memoria","Finish":"Fin","Subtasks":"Subtareas"},
+fr:{"Default scheme":"Schéma par défaut","Clear":"Effacer","Open…":"Ouvrir…","Copy JSON":"Copier JSON","Save flow.json":"Enregistrer flow.json","Main flow":"Flux principal","Subtask":"Sous-tâche","Connect":"Connecter","Send flow":"Envoyer le flux","Auto-send":"Envoi auto","Select a block":"Choisir un bloc","to configure it":"pour le configurer","Delete block":"Supprimer le bloc","Connected":"Connecté","Offline":"Hors ligne","Delivered":"Livré","blocks":"blocs","Not connected":"Non connecté","text":"texte","data":"données","reply":"réponse","turn":"tour","flow.json saved":"flow.json enregistré","JSON copied":"JSON copié","Scheme loaded":"Schéma chargé","Wire types do not match":"Types de fils incompatibles","Start":"Départ","Data":"Données","Text":"Texte","Conditions":"Conditions","Actions":"Actions","Model":"Modèle","Memory":"Mémoire","Finish":"Fin","Subtasks":"Sous-tâches"},
+it:{"Default scheme":"Schema predefinito","Clear":"Pulisci","Open…":"Apri…","Copy JSON":"Copia JSON","Save flow.json":"Salva flow.json","Main flow":"Flusso principale","Subtask":"Sottoattività","Connect":"Connetti","Send flow":"Invia flusso","Auto-send":"Invio automatico","Select a block":"Scegli un blocco","to configure it":"per configurarlo","Delete block":"Elimina blocco","Connected":"Connesso","Offline":"Offline","Delivered":"Consegnato","blocks":"blocchi","Not connected":"Non connesso","text":"testo","data":"dati","reply":"risposta","turn":"turno","flow.json saved":"flow.json salvato","JSON copied":"JSON copiato","Scheme loaded":"Schema caricato","Wire types do not match":"I tipi di filo non coincidono","Start":"Inizio","Data":"Dati","Text":"Testo","Conditions":"Condizioni","Actions":"Azioni","Model":"Modello","Memory":"Memoria","Finish":"Fine","Subtasks":"Sottoattività"},
+pl:{"Default scheme":"Schemat domyślny","Clear":"Wyczyść","Open…":"Otwórz…","Copy JSON":"Kopiuj JSON","Save flow.json":"Zapisz flow.json","Main flow":"Główny przepływ","Subtask":"Podzadanie","Connect":"Połącz","Send flow":"Wyślij przepływ","Auto-send":"Wysyłaj automatycznie","Select a block":"Wybierz blok","to configure it":"aby go skonfigurować","Delete block":"Usuń blok","Connected":"Połączono","Offline":"Brak połączenia","Delivered":"Dostarczono","blocks":"bloków","Not connected":"Nie połączono","text":"tekst","data":"dane","reply":"odpowiedź","turn":"tura","flow.json saved":"flow.json zapisany","JSON copied":"JSON skopiowany","Scheme loaded":"Schemat wczytany","Wire types do not match":"Typy przewodów się nie zgadzają","Start":"Start","Data":"Dane","Text":"Tekst","Conditions":"Warunki","Actions":"Akcje","Model":"Model","Memory":"Pamięć","Finish":"Koniec","Subtasks":"Podzadania"},
+pt:{"Default scheme":"Esquema padrão","Clear":"Limpar","Open…":"Abrir…","Copy JSON":"Copiar JSON","Save flow.json":"Salvar flow.json","Main flow":"Fluxo principal","Subtask":"Subtarefa","Connect":"Conectar","Send flow":"Enviar fluxo","Auto-send":"Envio automático","Select a block":"Escolha um bloco","to configure it":"para configurá-lo","Delete block":"Excluir bloco","Connected":"Conectado","Offline":"Sem conexão","Delivered":"Entregue","blocks":"blocos","Not connected":"Não conectado","text":"texto","data":"dados","reply":"resposta","turn":"turno","flow.json saved":"flow.json salvo","JSON copied":"JSON copiado","Scheme loaded":"Esquema carregado","Wire types do not match":"Tipos de fio não coincidem","Start":"Início","Data":"Dados","Text":"Texto","Conditions":"Condições","Actions":"Ações","Model":"Modelo","Memory":"Memória","Finish":"Fim","Subtasks":"Subtarefas"},
+nl:{"Default scheme":"Standaardschema","Clear":"Wissen","Open…":"Openen…","Copy JSON":"JSON kopiëren","Save flow.json":"flow.json opslaan","Main flow":"Hoofdstroom","Subtask":"Subtaak","Connect":"Verbinden","Send flow":"Flow versturen","Auto-send":"Automatisch versturen","Select a block":"Kies een blok","to configure it":"om het in te stellen","Delete block":"Blok verwijderen","Connected":"Verbonden","Offline":"Offline","Delivered":"Bezorgd","blocks":"blokken","Not connected":"Niet verbonden","text":"tekst","data":"data","reply":"antwoord","turn":"beurt","flow.json saved":"flow.json opgeslagen","JSON copied":"JSON gekopieerd","Scheme loaded":"Schema geladen","Wire types do not match":"Draadtypen komen niet overeen","Start":"Start","Data":"Data","Text":"Tekst","Conditions":"Voorwaarden","Actions":"Acties","Model":"Model","Memory":"Geheugen","Finish":"Einde","Subtasks":"Subtaken"},
+tr:{"Default scheme":"Varsayılan şema","Clear":"Temizle","Open…":"Aç…","Copy JSON":"JSON kopyala","Save flow.json":"flow.json kaydet","Main flow":"Ana akış","Subtask":"Alt görev","Connect":"Bağlan","Send flow":"Akışı gönder","Auto-send":"Otomatik gönder","Select a block":"Bir blok seç","to configure it":"yapılandırmak için","Delete block":"Bloğu sil","Connected":"Bağlandı","Offline":"Çevrimdışı","Delivered":"İletildi","blocks":"blok","Not connected":"Bağlı değil","text":"metin","data":"veri","reply":"yanıt","turn":"tur","flow.json saved":"flow.json kaydedildi","JSON copied":"JSON kopyalandı","Scheme loaded":"Şema yüklendi","Wire types do not match":"Kablo tipleri uyuşmuyor","Start":"Başlangıç","Data":"Veri","Text":"Metin","Conditions":"Koşullar","Actions":"Eylemler","Model":"Model","Memory":"Bellek","Finish":"Bitiş","Subtasks":"Alt görevler"},
+uk:{"Default scheme":"Схема за замовчуванням","Clear":"Очистити","Open…":"Відкрити…","Copy JSON":"Копіювати JSON","Save flow.json":"Зберегти flow.json","Main flow":"Головний потік","Subtask":"Підзадача","Connect":"Підключити","Send flow":"Надіслати флоу","Auto-send":"Надсилати на льоту","Select a block":"Обери блок","to configure it":"щоб налаштувати його","Delete block":"Видалити блок","Connected":"Підключено","Offline":"Немає зв'язку","Delivered":"Доставлено","blocks":"блоків","Not connected":"Не підключено","text":"текст","data":"дані","reply":"відповідь","turn":"хід","flow.json saved":"flow.json збережено","JSON copied":"JSON у буфері","Scheme loaded":"Схему завантажено","Wire types do not match":"Дроти не збігаються за типом","Start":"Старт","Data":"Дані","Text":"Текст","Conditions":"Умови","Actions":"Дії","Model":"Модель","Memory":"Пам'ять","Finish":"Завершення","Subtasks":"Підзадачі"},
+ar:{"Default scheme":"المخطط الافتراضي","Clear":"مسح","Open…":"فتح…","Copy JSON":"نسخ JSON","Save flow.json":"حفظ flow.json","Main flow":"التدفق الرئيسي","Subtask":"مهمة فرعية","Connect":"اتصال","Send flow":"إرسال التدفق","Auto-send":"إرسال تلقائي","Select a block":"اختر كتلة","to configure it":"لإعدادها","Delete block":"حذف الكتلة","Connected":"متصل","Offline":"غير متصل","Delivered":"تم التسليم","blocks":"كتل","Not connected":"غير متصل","text":"نص","data":"بيانات","reply":"رد","turn":"دور","flow.json saved":"تم حفظ flow.json","JSON copied":"تم نسخ JSON","Scheme loaded":"تم تحميل المخطط","Wire types do not match":"أنواع الأسلاك غير متطابقة","Start":"بداية","Data":"بيانات","Text":"نص","Conditions":"شروط","Actions":"إجراءات","Model":"نموذج","Memory":"ذاكرة","Finish":"نهاية","Subtasks":"مهام فرعية"},
+bn:{"Default scheme":"ডিফল্ট স্কিম","Clear":"মুছুন","Open…":"খুলুন…","Copy JSON":"JSON কপি","Save flow.json":"flow.json সংরক্ষণ","Main flow":"প্রধান প্রবাহ","Subtask":"উপকাজ","Connect":"সংযোগ","Send flow":"ফ্লো পাঠান","Auto-send":"স্বয়ংক্রিয় পাঠানো","Select a block":"একটি ব্লক নির্বাচন করুন","to configure it":"কনফিগার করতে","Delete block":"ব্লক মুছুন","Connected":"সংযুক্ত","Offline":"অফলাইন","Delivered":"পৌঁছেছে","blocks":"ব্লক","Not connected":"সংযুক্ত নয়","text":"টেক্সট","data":"ডেটা","reply":"উত্তর","turn":"পালা","flow.json saved":"flow.json সংরক্ষিত","JSON copied":"JSON কপি হয়েছে","Scheme loaded":"স্কিম লোড হয়েছে","Wire types do not match":"তারের ধরন মেলে না","Start":"শুরু","Data":"ডেটা","Text":"টেক্সট","Conditions":"শর্ত","Actions":"কাজ","Model":"মডেল","Memory":"মেমরি","Finish":"শেষ","Subtasks":"উপকাজসমূহ"},
+hi:{"Default scheme":"डिफ़ॉल्ट स्कीम","Clear":"साफ़ करें","Open…":"खोलें…","Copy JSON":"JSON कॉपी","Save flow.json":"flow.json सहेजें","Main flow":"मुख्य प्रवाह","Subtask":"उपकार्य","Connect":"कनेक्ट","Send flow":"फ़्लो भेजें","Auto-send":"स्वतः भेजें","Select a block":"एक ब्लॉक चुनें","to configure it":"सेट करने के लिए","Delete block":"ब्लॉक हटाएँ","Connected":"कनेक्टेड","Offline":"ऑफ़लाइन","Delivered":"पहुँचाया गया","blocks":"ब्लॉक","Not connected":"कनेक्ट नहीं","text":"टेक्स्ट","data":"डेटा","reply":"उत्तर","turn":"बारी","flow.json saved":"flow.json सहेजा गया","JSON copied":"JSON कॉपी हुआ","Scheme loaded":"स्कीम लोड हुई","Wire types do not match":"तार के प्रकार मेल नहीं खाते","Start":"आरंभ","Data":"डेटा","Text":"टेक्स्ट","Conditions":"शर्तें","Actions":"क्रियाएँ","Model":"मॉडल","Memory":"मेमोरी","Finish":"समाप्त","Subtasks":"उपकार्य"},
+id:{"Default scheme":"Skema bawaan","Clear":"Bersihkan","Open…":"Buka…","Copy JSON":"Salin JSON","Save flow.json":"Simpan flow.json","Main flow":"Alur utama","Subtask":"Subtugas","Connect":"Hubungkan","Send flow":"Kirim alur","Auto-send":"Kirim otomatis","Select a block":"Pilih blok","to configure it":"untuk mengaturnya","Delete block":"Hapus blok","Connected":"Terhubung","Offline":"Luring","Delivered":"Terkirim","blocks":"blok","Not connected":"Tidak terhubung","text":"teks","data":"data","reply":"balasan","turn":"giliran","flow.json saved":"flow.json tersimpan","JSON copied":"JSON disalin","Scheme loaded":"Skema dimuat","Wire types do not match":"Tipe kabel tidak cocok","Start":"Mulai","Data":"Data","Text":"Teks","Conditions":"Kondisi","Actions":"Aksi","Model":"Model","Memory":"Memori","Finish":"Selesai","Subtasks":"Subtugas"},
+ja:{"Default scheme":"デフォルトスキーム","Clear":"クリア","Open…":"開く…","Copy JSON":"JSONをコピー","Save flow.json":"flow.jsonを保存","Main flow":"メインフロー","Subtask":"サブタスク","Connect":"接続","Send flow":"フローを送信","Auto-send":"自動送信","Select a block":"ブロックを選択","to configure it":"設定するには","Delete block":"ブロックを削除","Connected":"接続済み","Offline":"オフライン","Delivered":"配信済み","blocks":"ブロック","Not connected":"未接続","text":"テキスト","data":"データ","reply":"応答","turn":"ターン","flow.json saved":"flow.jsonを保存しました","JSON copied":"JSONをコピーしました","Scheme loaded":"スキームを読み込みました","Wire types do not match":"ワイヤの型が一致しません","Start":"開始","Data":"データ","Text":"テキスト","Conditions":"条件","Actions":"アクション","Model":"モデル","Memory":"メモリ","Finish":"終了","Subtasks":"サブタスク"},
+ko:{"Default scheme":"기본 스킴","Clear":"지우기","Open…":"열기…","Copy JSON":"JSON 복사","Save flow.json":"flow.json 저장","Main flow":"메인 플로우","Subtask":"하위 작업","Connect":"연결","Send flow":"플로우 전송","Auto-send":"자동 전송","Select a block":"블록 선택","to configure it":"설정하려면","Delete block":"블록 삭제","Connected":"연결됨","Offline":"오프라인","Delivered":"전달됨","blocks":"블록","Not connected":"연결 안 됨","text":"텍스트","data":"데이터","reply":"응답","turn":"턴","flow.json saved":"flow.json 저장됨","JSON copied":"JSON 복사됨","Scheme loaded":"스킴 불러옴","Wire types do not match":"와이어 타입이 맞지 않습니다","Start":"시작","Data":"데이터","Text":"텍스트","Conditions":"조건","Actions":"동작","Model":"모델","Memory":"메모리","Finish":"종료","Subtasks":"하위 작업"},
+th:{"Default scheme":"สคีมเริ่มต้น","Clear":"ล้าง","Open…":"เปิด…","Copy JSON":"คัดลอก JSON","Save flow.json":"บันทึก flow.json","Main flow":"โฟลว์หลัก","Subtask":"งานย่อย","Connect":"เชื่อมต่อ","Send flow":"ส่งโฟลว์","Auto-send":"ส่งอัตโนมัติ","Select a block":"เลือกบล็อก","to configure it":"เพื่อตั้งค่า","Delete block":"ลบบล็อก","Connected":"เชื่อมต่อแล้ว","Offline":"ออฟไลน์","Delivered":"ส่งแล้ว","blocks":"บล็อก","Not connected":"ยังไม่เชื่อมต่อ","text":"ข้อความ","data":"ข้อมูล","reply":"คำตอบ","turn":"เทิร์น","flow.json saved":"บันทึก flow.json แล้ว","JSON copied":"คัดลอก JSON แล้ว","Scheme loaded":"โหลดสคีมแล้ว","Wire types do not match":"ชนิดสายไม่ตรงกัน","Start":"เริ่ม","Data":"ข้อมูล","Text":"ข้อความ","Conditions":"เงื่อนไข","Actions":"การกระทำ","Model":"โมเดล","Memory":"หน่วยความจำ","Finish":"จบ","Subtasks":"งานย่อย"},
+vi:{"Default scheme":"Sơ đồ mặc định","Clear":"Xóa","Open…":"Mở…","Copy JSON":"Sao chép JSON","Save flow.json":"Lưu flow.json","Main flow":"Luồng chính","Subtask":"Tác vụ con","Connect":"Kết nối","Send flow":"Gửi luồng","Auto-send":"Tự động gửi","Select a block":"Chọn một khối","to configure it":"để cấu hình","Delete block":"Xóa khối","Connected":"Đã kết nối","Offline":"Ngoại tuyến","Delivered":"Đã gửi","blocks":"khối","Not connected":"Chưa kết nối","text":"văn bản","data":"dữ liệu","reply":"trả lời","turn":"lượt","flow.json saved":"Đã lưu flow.json","JSON copied":"Đã sao chép JSON","Scheme loaded":"Đã tải sơ đồ","Wire types do not match":"Loại dây không khớp","Start":"Bắt đầu","Data":"Dữ liệu","Text":"Văn bản","Conditions":"Điều kiện","Actions":"Hành động","Model":"Mô hình","Memory":"Bộ nhớ","Finish":"Kết thúc","Subtasks":"Tác vụ con"},
+zh:{"Default scheme":"默认方案","Clear":"清空","Open…":"打开…","Copy JSON":"复制 JSON","Save flow.json":"保存 flow.json","Main flow":"主流程","Subtask":"子任务","Connect":"连接","Send flow":"发送流程","Auto-send":"自动发送","Select a block":"选择一个块","to configure it":"以进行配置","Delete block":"删除块","Connected":"已连接","Offline":"离线","Delivered":"已送达","blocks":"个块","Not connected":"未连接","text":"文本","data":"数据","reply":"回复","turn":"回合","flow.json saved":"flow.json 已保存","JSON copied":"JSON 已复制","Scheme loaded":"方案已加载","Wire types do not match":"连线类型不匹配","Start":"开始","Data":"数据","Text":"文本","Conditions":"条件","Actions":"动作","Model":"模型","Memory":"记忆","Finish":"结束","Subtasks":"子任务"},
+};
+// Runtime profile chrome uses the same twenty supported locales.
+const FLOW_DICTIONARIES = {
+  "en": {
+    "Built-in V1": "Built-in V1",
+    "V2: exact history": "V2: exact history",
+    "New conversations": "New conversations",
+    "Existing conversations keep their flow. The canvas is a draft; editing it does not change the runtime.": "Existing conversations keep their flow. The canvas is a draft; editing it does not change the runtime.",
+    "Could not load or save the flow selection": "Could not load or save the flow selection",
+    "Loading…": "Loading…",
+    "Connect to choose a built-in flow": "Connect to choose a built-in flow",
+    "Draft saved": "Draft saved",
+    "Save draft on instance": "Save draft on instance",
+    "Auto-save draft": "Auto-save draft",
+    "Load the example draft? The canvas will be replaced.": "Load the example draft? The canvas will be replaced.",
+    "Could not load the example draft": "Could not load the example draft",
+    "The existing agent flow with automatic context compaction.": "The existing agent flow with automatic context compaction.",
+    "The existing agent flow with automatic context compaction and bounded saved-history access.": "The existing agent flow with automatic context compaction and bounded saved-history access.",
+    "Saved history, fresh UI observation before actions, and verification of eligible edits.": "Saved history, fresh UI observation before actions, and verification of eligible edits."
+  },
+  "ru": {
+    "Built-in V1": "Встроенный V1",
+    "V2: exact history": "V2: точная история",
+    "New conversations": "Новые разговоры",
+    "Existing conversations keep their flow. The canvas is a draft; editing it does not change the runtime.": "Существующие разговоры сохраняют свой флоу. Холст — это черновик; его правки не меняют работу движка.",
+    "Could not load or save the flow selection": "Не удалось загрузить или сохранить выбор флоу",
+    "Loading…": "Загрузка…",
+    "Connect to choose a built-in flow": "Подключитесь, чтобы выбрать встроенный флоу",
+    "Draft saved": "Черновик сохранён",
+    "Save draft on instance": "Сохранить черновик на инстансе",
+    "Auto-save draft": "Автосохранение черновика",
+    "Load the example draft? The canvas will be replaced.": "Загрузить пример черновика? Холст будет заменён.",
+    "Could not load the example draft": "Не удалось загрузить пример черновика",
+    "The existing agent flow with automatic context compaction.": "Существующий флоу агента с автоматическим сжатием контекста.",
+    "The existing agent flow with automatic context compaction and bounded saved-history access.": "Существующий флоу агента с автоматическим сжатием контекста и ограниченным доступом к сохранённой истории.",
+    "Saved history, fresh UI observation before actions, and verification of eligible edits.": "Сохранённая история, проверка текущего интерфейса перед действиями и проверка правок, когда она доступна."
+  },
+  "de": {
+    "Built-in V1": "Integrierter V1",
+    "V2: exact history": "V2: exakter Verlauf",
+    "New conversations": "Neue Gespräche",
+    "Existing conversations keep their flow. The canvas is a draft; editing it does not change the runtime.": "Bestehende Gespräche behalten ihren Flow. Die Zeichenfläche ist ein Entwurf; Änderungen beeinflussen die Ausführung nicht.",
+    "Could not load or save the flow selection": "Flow-Auswahl konnte nicht geladen oder gespeichert werden",
+    "Loading…": "Wird geladen…",
+    "Connect to choose a built-in flow": "Verbinden, um einen integrierten Flow zu wählen",
+    "Draft saved": "Entwurf gespeichert",
+    "Save draft on instance": "Entwurf auf Instanz speichern",
+    "Auto-save draft": "Entwurf automatisch speichern",
+    "Load the example draft? The canvas will be replaced.": "Beispielentwurf laden? Die Zeichenfläche wird ersetzt.",
+    "Could not load the example draft": "Beispielentwurf konnte nicht geladen werden",
+    "The existing agent flow with automatic context compaction.": "Der bestehende Agentenflow mit automatischer Kontextkomprimierung.",
+    "The existing agent flow with automatic context compaction and bounded saved-history access.": "Der bestehende Agentenflow mit automatischer Kontextkomprimierung und begrenztem Zugriff auf den gespeicherten Verlauf.",
+    "Saved history, fresh UI observation before actions, and verification of eligible edits.": "Gespeicherter Verlauf, aktuelle UI-Prüfung vor Aktionen und Prüfung geeigneter Änderungen."
+  },
+  "es": {
+    "Built-in V1": "V1 integrado",
+    "V2: exact history": "V2: historial exacto",
+    "New conversations": "Conversaciones nuevas",
+    "Existing conversations keep their flow. The canvas is a draft; editing it does not change the runtime.": "Las conversaciones existentes conservan su flujo. El lienzo es un borrador; editarlo no cambia la ejecución.",
+    "Could not load or save the flow selection": "No se pudo cargar o guardar la selección de flujo",
+    "Loading…": "Cargando…",
+    "Connect to choose a built-in flow": "Conéctate para elegir un flujo integrado",
+    "Draft saved": "Borrador guardado",
+    "Save draft on instance": "Guardar borrador en la instancia",
+    "Auto-save draft": "Autoguardar borrador",
+    "Load the example draft? The canvas will be replaced.": "¿Cargar el borrador de ejemplo? Se reemplazará el lienzo.",
+    "Could not load the example draft": "No se pudo cargar el borrador de ejemplo",
+    "The existing agent flow with automatic context compaction.": "El flujo actual del agente con compactación automática del contexto.",
+    "The existing agent flow with automatic context compaction and bounded saved-history access.": "El flujo actual del agente con compactación automática del contexto y acceso limitado al historial guardado.",
+    "Saved history, fresh UI observation before actions, and verification of eligible edits.": "Historial guardado, observación actual de la interfaz antes de actuar y verificación de los cambios aplicables."
+  },
+  "fr": {
+    "Built-in V1": "V1 intégré",
+    "V2: exact history": "V2 : historique exact",
+    "New conversations": "Nouvelles conversations",
+    "Existing conversations keep their flow. The canvas is a draft; editing it does not change the runtime.": "Les conversations existantes conservent leur flux. Le canevas est un brouillon ; le modifier ne change pas l’exécution.",
+    "Could not load or save the flow selection": "Impossible de charger ou d’enregistrer le choix du flux",
+    "Loading…": "Chargement…",
+    "Connect to choose a built-in flow": "Connectez-vous pour choisir un flux intégré",
+    "Draft saved": "Brouillon enregistré",
+    "Save draft on instance": "Enregistrer le brouillon sur l’instance",
+    "Auto-save draft": "Enregistrer automatiquement le brouillon",
+    "Load the example draft? The canvas will be replaced.": "Charger le brouillon exemple ? Le canevas sera remplacé.",
+    "Could not load the example draft": "Impossible de charger le brouillon exemple",
+    "The existing agent flow with automatic context compaction.": "Le flux existant de l’agent avec compression automatique du contexte.",
+    "The existing agent flow with automatic context compaction and bounded saved-history access.": "Le flux existant de l’agent avec compression automatique du contexte et accès limité à l’historique enregistré.",
+    "Saved history, fresh UI observation before actions, and verification of eligible edits.": "Historique enregistré, observation de l’interface avant les actions et vérification des modifications applicables."
+  },
+  "it": {
+    "Built-in V1": "V1 integrato",
+    "V2: exact history": "V2: cronologia esatta",
+    "New conversations": "Nuove conversazioni",
+    "Existing conversations keep their flow. The canvas is a draft; editing it does not change the runtime.": "Le conversazioni esistenti mantengono il proprio flusso. La tela è una bozza; modificarla non cambia l’esecuzione.",
+    "Could not load or save the flow selection": "Impossibile caricare o salvare la scelta del flusso",
+    "Loading…": "Caricamento…",
+    "Connect to choose a built-in flow": "Connettiti per scegliere un flusso integrato",
+    "Draft saved": "Bozza salvata",
+    "Save draft on instance": "Salva bozza sull’istanza",
+    "Auto-save draft": "Salva bozza automaticamente",
+    "Load the example draft? The canvas will be replaced.": "Caricare la bozza di esempio? La tela verrà sostituita.",
+    "Could not load the example draft": "Impossibile caricare la bozza di esempio",
+    "The existing agent flow with automatic context compaction.": "Il flusso esistente dell’agente con compattazione automatica del contesto.",
+    "The existing agent flow with automatic context compaction and bounded saved-history access.": "Il flusso esistente dell’agente con compattazione automatica del contesto e accesso limitato alla cronologia salvata.",
+    "Saved history, fresh UI observation before actions, and verification of eligible edits.": "Cronologia salvata, osservazione aggiornata dell’interfaccia prima delle azioni e verifica delle modifiche applicabili."
+  },
+  "pl": {
+    "Built-in V1": "Wbudowany V1",
+    "V2: exact history": "V2: dokładna historia",
+    "New conversations": "Nowe rozmowy",
+    "Existing conversations keep their flow. The canvas is a draft; editing it does not change the runtime.": "Istniejące rozmowy zachowują swój przepływ. Obszar roboczy jest szkicem; jego edycja nie zmienia wykonania.",
+    "Could not load or save the flow selection": "Nie udało się wczytać lub zapisać wyboru przepływu",
+    "Loading…": "Wczytywanie…",
+    "Connect to choose a built-in flow": "Połącz, aby wybrać wbudowany przepływ",
+    "Draft saved": "Szkic zapisany",
+    "Save draft on instance": "Zapisz szkic w instancji",
+    "Auto-save draft": "Automatycznie zapisuj szkic",
+    "Load the example draft? The canvas will be replaced.": "Wczytać przykładowy szkic? Obszar roboczy zostanie zastąpiony.",
+    "Could not load the example draft": "Nie udało się wczytać przykładowego szkicu",
+    "The existing agent flow with automatic context compaction.": "Dotychczasowy przepływ agenta z automatyczną kompresją kontekstu.",
+    "The existing agent flow with automatic context compaction and bounded saved-history access.": "Dotychczasowy przepływ agenta z automatyczną kompresją kontekstu i ograniczonym dostępem do zapisanej historii.",
+    "Saved history, fresh UI observation before actions, and verification of eligible edits.": "Zapisana historia, sprawdzenie aktualnego interfejsu przed działaniem i weryfikacja odpowiednich zmian."
+  },
+  "pt": {
+    "Built-in V1": "V1 integrado",
+    "V2: exact history": "V2: histórico exato",
+    "New conversations": "Novas conversas",
+    "Existing conversations keep their flow. The canvas is a draft; editing it does not change the runtime.": "As conversas existentes mantêm o seu fluxo. A tela é um rascunho; editá-la não altera a execução.",
+    "Could not load or save the flow selection": "Não foi possível carregar ou guardar a seleção do fluxo",
+    "Loading…": "A carregar…",
+    "Connect to choose a built-in flow": "Ligue-se para escolher um fluxo integrado",
+    "Draft saved": "Rascunho guardado",
+    "Save draft on instance": "Guardar rascunho na instância",
+    "Auto-save draft": "Guardar rascunho automaticamente",
+    "Load the example draft? The canvas will be replaced.": "Carregar o rascunho de exemplo? A tela será substituída.",
+    "Could not load the example draft": "Não foi possível carregar o rascunho de exemplo",
+    "The existing agent flow with automatic context compaction.": "O fluxo existente do agente com compactação automática do contexto.",
+    "The existing agent flow with automatic context compaction and bounded saved-history access.": "O fluxo existente do agente com compactação automática do contexto e acesso limitado ao histórico salvo.",
+    "Saved history, fresh UI observation before actions, and verification of eligible edits.": "Histórico guardado, observação atual da interface antes das ações e verificação das alterações aplicáveis."
+  },
+  "nl": {
+    "Built-in V1": "Ingebouwde V1",
+    "V2: exact history": "V2: exacte geschiedenis",
+    "New conversations": "Nieuwe gesprekken",
+    "Existing conversations keep their flow. The canvas is a draft; editing it does not change the runtime.": "Bestaande gesprekken behouden hun flow. Het canvas is een concept; bewerken verandert de uitvoering niet.",
+    "Could not load or save the flow selection": "De flowkeuze kon niet worden geladen of opgeslagen",
+    "Loading…": "Laden…",
+    "Connect to choose a built-in flow": "Maak verbinding om een ingebouwde flow te kiezen",
+    "Draft saved": "Concept opgeslagen",
+    "Save draft on instance": "Concept op instantie opslaan",
+    "Auto-save draft": "Concept automatisch opslaan",
+    "Load the example draft? The canvas will be replaced.": "Voorbeeldconcept laden? Het canvas wordt vervangen.",
+    "Could not load the example draft": "Het voorbeeldconcept kon niet worden geladen",
+    "The existing agent flow with automatic context compaction.": "De bestaande agentflow met automatische contextcompressie.",
+    "The existing agent flow with automatic context compaction and bounded saved-history access.": "De bestaande agentflow met automatische contextcompressie en begrensde toegang tot de opgeslagen geschiedenis.",
+    "Saved history, fresh UI observation before actions, and verification of eligible edits.": "Opgeslagen geschiedenis, actuele interfacecontrole vóór acties en verificatie van toepasselijke wijzigingen."
+  },
+  "tr": {
+    "Built-in V1": "Yerleşik V1",
+    "V2: exact history": "V2: tam geçmiş",
+    "New conversations": "Yeni konuşmalar",
+    "Existing conversations keep their flow. The canvas is a draft; editing it does not change the runtime.": "Mevcut konuşmalar kendi akışlarını korur. Tuval bir taslaktır; düzenlenmesi çalışma biçimini değiştirmez.",
+    "Could not load or save the flow selection": "Akış seçimi yüklenemedi veya kaydedilemedi",
+    "Loading…": "Yükleniyor…",
+    "Connect to choose a built-in flow": "Yerleşik akış seçmek için bağlanın",
+    "Draft saved": "Taslak kaydedildi",
+    "Save draft on instance": "Taslağı örneğe kaydet",
+    "Auto-save draft": "Taslağı otomatik kaydet",
+    "Load the example draft? The canvas will be replaced.": "Örnek taslak yüklensin mi? Tuval değiştirilecek.",
+    "Could not load the example draft": "Örnek taslak yüklenemedi",
+    "The existing agent flow with automatic context compaction.": "Otomatik bağlam sıkıştırmalı mevcut ajan akışı.",
+    "The existing agent flow with automatic context compaction and bounded saved-history access.": "Otomatik bağlam sıkıştırmalı ve kayıtlı geçmişe sınırlı erişimli mevcut ajan akışı.",
+    "Saved history, fresh UI observation before actions, and verification of eligible edits.": "Kayıtlı geçmiş, eylemlerden önce güncel arayüz gözlemi ve uygun düzenlemelerin doğrulanması."
+  },
+  "uk": {
+    "Built-in V1": "Вбудований V1",
+    "V2: exact history": "V2: точна історія",
+    "New conversations": "Нові розмови",
+    "Existing conversations keep their flow. The canvas is a draft; editing it does not change the runtime.": "Наявні розмови зберігають свій флоу. Полотно — це чернетка; його зміни не змінюють роботу рушія.",
+    "Could not load or save the flow selection": "Не вдалося завантажити або зберегти вибір флоу",
+    "Loading…": "Завантаження…",
+    "Connect to choose a built-in flow": "Підключіться, щоб вибрати вбудований флоу",
+    "Draft saved": "Чернетку збережено",
+    "Save draft on instance": "Зберегти чернетку на інстансі",
+    "Auto-save draft": "Автозбереження чернетки",
+    "Load the example draft? The canvas will be replaced.": "Завантажити приклад чернетки? Полотно буде замінено.",
+    "Could not load the example draft": "Не вдалося завантажити приклад чернетки",
+    "The existing agent flow with automatic context compaction.": "Наявний флоу агента з автоматичним стисненням контексту.",
+    "The existing agent flow with automatic context compaction and bounded saved-history access.": "Наявний флоу агента з автоматичним стисненням контексту й обмеженим доступом до збереженої історії.",
+    "Saved history, fresh UI observation before actions, and verification of eligible edits.": "Збережена історія, перевірка поточного інтерфейсу перед діями та перевірка правок, коли вона доступна."
+  },
+  "ar": {
+    "Built-in V1": "V1 المدمج",
+    "V2: exact history": "V2: السجل الدقيق",
+    "New conversations": "المحادثات الجديدة",
+    "Existing conversations keep their flow. The canvas is a draft; editing it does not change the runtime.": "تحتفظ المحادثات الحالية بتدفقها. اللوحة مسودة؛ تعديلها لا يغيّر التنفيذ.",
+    "Could not load or save the flow selection": "تعذر تحميل اختيار التدفق أو حفظه",
+    "Loading…": "جارٍ التحميل…",
+    "Connect to choose a built-in flow": "اتصل لاختيار تدفق مدمج",
+    "Draft saved": "تم حفظ المسودة",
+    "Save draft on instance": "حفظ المسودة على النسخة",
+    "Auto-save draft": "حفظ المسودة تلقائيًا",
+    "Load the example draft? The canvas will be replaced.": "تحميل المسودة النموذجية؟ سيتم استبدال اللوحة.",
+    "Could not load the example draft": "تعذر تحميل المسودة النموذجية",
+    "The existing agent flow with automatic context compaction.": "تدفق الوكيل الحالي مع ضغط السياق تلقائيًا.",
+    "The existing agent flow with automatic context compaction and bounded saved-history access.": "تدفق الوكيل الحالي مع ضغط السياق تلقائيًا ووصول محدود إلى السجل المحفوظ.",
+    "Saved history, fresh UI observation before actions, and verification of eligible edits.": "سجل محفوظ، وفحص الواجهة الحالية قبل الإجراءات، والتحقق من التعديلات المؤهلة."
+  },
+  "bn": {
+    "Built-in V1": "বিল্ট-ইন V1",
+    "V2: exact history": "V2: হুবহু ইতিহাস",
+    "New conversations": "নতুন কথোপকথন",
+    "Existing conversations keep their flow. The canvas is a draft; editing it does not change the runtime.": "বিদ্যমান কথোপকথন তাদের ফ্লো বজায় রাখে। ক্যানভাসটি একটি খসড়া; এটি সম্পাদনা করলে কার্যকরী আচরণ বদলায় না।",
+    "Could not load or save the flow selection": "ফ্লো নির্বাচন লোড বা সংরক্ষণ করা যায়নি",
+    "Loading…": "লোড হচ্ছে…",
+    "Connect to choose a built-in flow": "বিল্ট-ইন ফ্লো বাছতে সংযোগ করুন",
+    "Draft saved": "খসড়া সংরক্ষিত",
+    "Save draft on instance": "ইনস্ট্যান্সে খসড়া সংরক্ষণ",
+    "Auto-save draft": "খসড়া স্বয়ংক্রিয়ভাবে সংরক্ষণ",
+    "Load the example draft? The canvas will be replaced.": "উদাহরণ খসড়া লোড করবেন? ক্যানভাস প্রতিস্থাপিত হবে।",
+    "Could not load the example draft": "উদাহরণ খসড়া লোড করা যায়নি",
+    "The existing agent flow with automatic context compaction.": "স্বয়ংক্রিয় কনটেক্সট সংকোচনসহ বিদ্যমান এজেন্ট ফ্লো।",
+    "The existing agent flow with automatic context compaction and bounded saved-history access.": "স্বয়ংক্রিয় কনটেক্সট সংকোচন ও সংরক্ষিত ইতিহাসে সীমিত প্রবেশাধিকারসহ বিদ্যমান এজেন্ট ফ্লো।",
+    "Saved history, fresh UI observation before actions, and verification of eligible edits.": "সংরক্ষিত ইতিহাস, কাজের আগে বর্তমান ইন্টারফেস পর্যবেক্ষণ এবং প্রযোজ্য সম্পাদনা যাচাই।"
+  },
+  "hi": {
+    "Built-in V1": "अंतर्निहित V1",
+    "V2: exact history": "V2: सटीक इतिहास",
+    "New conversations": "नई बातचीत",
+    "Existing conversations keep their flow. The canvas is a draft; editing it does not change the runtime.": "मौजूदा बातचीत अपना फ़्लो बनाए रखती हैं। कैनवास एक मसौदा है; इसे संपादित करने से निष्पादन नहीं बदलता।",
+    "Could not load or save the flow selection": "फ़्लो चयन लोड या सहेजा नहीं जा सका",
+    "Loading…": "लोड हो रहा है…",
+    "Connect to choose a built-in flow": "अंतर्निहित फ़्लो चुनने के लिए कनेक्ट करें",
+    "Draft saved": "मसौदा सहेजा गया",
+    "Save draft on instance": "इंस्टेंस पर मसौदा सहेजें",
+    "Auto-save draft": "मसौदा स्वतः सहेजें",
+    "Load the example draft? The canvas will be replaced.": "उदाहरण मसौदा लोड करें? कैनवास बदल दिया जाएगा।",
+    "Could not load the example draft": "उदाहरण मसौदा लोड नहीं हो सका",
+    "The existing agent flow with automatic context compaction.": "स्वचालित संदर्भ संपीड़न वाला मौजूदा एजेंट फ़्लो।",
+    "The existing agent flow with automatic context compaction and bounded saved-history access.": "स्वचालित संदर्भ संपीड़न और सहेजे गए इतिहास तक सीमित पहुँच वाला मौजूदा एजेंट फ़्लो।",
+    "Saved history, fresh UI observation before actions, and verification of eligible edits.": "सहेजा गया इतिहास, कार्रवाई से पहले मौजूदा इंटरफ़ेस का निरीक्षण और लागू बदलावों का सत्यापन।"
+  },
+  "id": {
+    "Built-in V1": "V1 bawaan",
+    "V2: exact history": "V2: riwayat persis",
+    "New conversations": "Percakapan baru",
+    "Existing conversations keep their flow. The canvas is a draft; editing it does not change the runtime.": "Percakapan yang ada tetap memakai alurnya. Kanvas adalah draf; mengeditnya tidak mengubah eksekusi.",
+    "Could not load or save the flow selection": "Tidak dapat memuat atau menyimpan pilihan alur",
+    "Loading…": "Memuat…",
+    "Connect to choose a built-in flow": "Hubungkan untuk memilih alur bawaan",
+    "Draft saved": "Draf disimpan",
+    "Save draft on instance": "Simpan draf di instans",
+    "Auto-save draft": "Simpan draf otomatis",
+    "Load the example draft? The canvas will be replaced.": "Muat draf contoh? Kanvas akan diganti.",
+    "Could not load the example draft": "Tidak dapat memuat draf contoh",
+    "The existing agent flow with automatic context compaction.": "Alur agen yang ada dengan pemadatan konteks otomatis.",
+    "The existing agent flow with automatic context compaction and bounded saved-history access.": "Alur agen yang ada dengan pemadatan konteks otomatis dan akses terbatas ke riwayat tersimpan.",
+    "Saved history, fresh UI observation before actions, and verification of eligible edits.": "Riwayat tersimpan, pengamatan antarmuka terkini sebelum tindakan, dan verifikasi perubahan yang sesuai."
+  },
+  "ja": {
+    "Built-in V1": "組み込み V1",
+    "V2: exact history": "V2：正確な履歴",
+    "New conversations": "新しい会話",
+    "Existing conversations keep their flow. The canvas is a draft; editing it does not change the runtime.": "既存の会話は元のフローを維持します。キャンバスは下書きであり、編集しても実行動作は変わりません。",
+    "Could not load or save the flow selection": "フローの選択を読み込みまたは保存できませんでした",
+    "Loading…": "読み込み中…",
+    "Connect to choose a built-in flow": "接続して組み込みフローを選択",
+    "Draft saved": "下書きを保存しました",
+    "Save draft on instance": "インスタンスに下書きを保存",
+    "Auto-save draft": "下書きを自動保存",
+    "Load the example draft? The canvas will be replaced.": "下書きの例を読み込みますか？キャンバスは置き換えられます。",
+    "Could not load the example draft": "下書きの例を読み込めませんでした",
+    "The existing agent flow with automatic context compaction.": "コンテキストを自動圧縮する従来のエージェントフロー。",
+    "The existing agent flow with automatic context compaction and bounded saved-history access.": "コンテキストの自動圧縮と、保存履歴への範囲を限定したアクセスを備えた従来のエージェントフロー。",
+    "Saved history, fresh UI observation before actions, and verification of eligible edits.": "保存済み履歴、操作前の現在のUIの確認、および対象となる編集の検証。"
+  },
+  "ko": {
+    "Built-in V1": "내장 V1",
+    "V2: exact history": "V2: 정확한 기록",
+    "New conversations": "새 대화",
+    "Existing conversations keep their flow. The canvas is a draft; editing it does not change the runtime.": "기존 대화는 원래 플로우를 유지합니다. 캔버스는 초안이며 편집해도 실행 동작은 바뀌지 않습니다.",
+    "Could not load or save the flow selection": "플로우 선택을 불러오거나 저장하지 못했습니다",
+    "Loading…": "불러오는 중…",
+    "Connect to choose a built-in flow": "연결하여 내장 플로우 선택",
+    "Draft saved": "초안 저장됨",
+    "Save draft on instance": "인스턴스에 초안 저장",
+    "Auto-save draft": "초안 자동 저장",
+    "Load the example draft? The canvas will be replaced.": "예제 초안을 불러올까요? 캔버스가 교체됩니다.",
+    "Could not load the example draft": "예제 초안을 불러오지 못했습니다",
+    "The existing agent flow with automatic context compaction.": "컨텍스트를 자동 압축하는 기존 에이전트 플로우.",
+    "The existing agent flow with automatic context compaction and bounded saved-history access.": "컨텍스트 자동 압축과 저장된 기록에 대한 제한된 접근을 지원하는 기존 에이전트 플로우.",
+    "Saved history, fresh UI observation before actions, and verification of eligible edits.": "저장된 기록, 작업 전 현재 UI 확인 및 해당 편집 결과 검증."
+  },
+  "th": {
+    "Built-in V1": "V1 ในตัว",
+    "V2: exact history": "V2: ประวัติที่ตรงต้นฉบับ",
+    "New conversations": "การสนทนาใหม่",
+    "Existing conversations keep their flow. The canvas is a draft; editing it does not change the runtime.": "การสนทนาที่มีอยู่จะใช้โฟลว์เดิม ผืนงานเป็นแบบร่าง การแก้ไขจะไม่เปลี่ยนการทำงานจริง",
+    "Could not load or save the flow selection": "ไม่สามารถโหลดหรือบันทึกการเลือกโฟลว์ได้",
+    "Loading…": "กำลังโหลด…",
+    "Connect to choose a built-in flow": "เชื่อมต่อเพื่อเลือกโฟลว์ในตัว",
+    "Draft saved": "บันทึกแบบร่างแล้ว",
+    "Save draft on instance": "บันทึกแบบร่างในอินสแตนซ์",
+    "Auto-save draft": "บันทึกแบบร่างอัตโนมัติ",
+    "Load the example draft? The canvas will be replaced.": "โหลดแบบร่างตัวอย่างหรือไม่? ผืนงานจะถูกแทนที่",
+    "Could not load the example draft": "ไม่สามารถโหลดแบบร่างตัวอย่างได้",
+    "The existing agent flow with automatic context compaction.": "โฟลว์เอเจนต์เดิมที่มีการย่อบริบทอัตโนมัติ",
+    "The existing agent flow with automatic context compaction and bounded saved-history access.": "โฟลว์เอเจนต์เดิมที่มีการย่อบริบทอัตโนมัติและการเข้าถึงประวัติที่บันทึกไว้แบบจำกัด",
+    "Saved history, fresh UI observation before actions, and verification of eligible edits.": "ประวัติที่บันทึกไว้ การตรวจดูอินเทอร์เฟซปัจจุบันก่อนดำเนินการ และการตรวจสอบการแก้ไขที่เข้าเงื่อนไข"
+  },
+  "vi": {
+    "Built-in V1": "V1 tích hợp",
+    "V2: exact history": "V2: lịch sử chính xác",
+    "New conversations": "Cuộc trò chuyện mới",
+    "Existing conversations keep their flow. The canvas is a draft; editing it does not change the runtime.": "Các cuộc trò chuyện hiện có giữ nguyên luồng. Bản vẽ là bản nháp; chỉnh sửa nó không thay đổi cách thực thi.",
+    "Could not load or save the flow selection": "Không thể tải hoặc lưu lựa chọn luồng",
+    "Loading…": "Đang tải…",
+    "Connect to choose a built-in flow": "Kết nối để chọn luồng tích hợp",
+    "Draft saved": "Đã lưu bản nháp",
+    "Save draft on instance": "Lưu bản nháp trên phiên bản chạy",
+    "Auto-save draft": "Tự động lưu bản nháp",
+    "Load the example draft? The canvas will be replaced.": "Tải bản nháp mẫu? Bản vẽ sẽ được thay thế.",
+    "Could not load the example draft": "Không thể tải bản nháp mẫu",
+    "The existing agent flow with automatic context compaction.": "Luồng tác nhân hiện có với tính năng tự động nén ngữ cảnh.",
+    "The existing agent flow with automatic context compaction and bounded saved-history access.": "Luồng tác nhân hiện có với tính năng tự động nén ngữ cảnh và quyền truy cập có giới hạn vào lịch sử đã lưu.",
+    "Saved history, fresh UI observation before actions, and verification of eligible edits.": "Lịch sử đã lưu, quan sát giao diện hiện tại trước khi thao tác và xác minh các chỉnh sửa phù hợp."
+  },
+  "zh": {
+    "Built-in V1": "内置 V1",
+    "V2: exact history": "V2：精确历史",
+    "New conversations": "新对话",
+    "Existing conversations keep their flow. The canvas is a draft; editing it does not change the runtime.": "现有对话保留原有流程。画布是草稿，编辑它不会改变实际运行方式。",
+    "Could not load or save the flow selection": "无法加载或保存流程选择",
+    "Loading…": "正在加载…",
+    "Connect to choose a built-in flow": "连接以选择内置流程",
+    "Draft saved": "草稿已保存",
+    "Save draft on instance": "将草稿保存到实例",
+    "Auto-save draft": "自动保存草稿",
+    "Load the example draft? The canvas will be replaced.": "加载示例草稿？画布将被替换。",
+    "Could not load the example draft": "无法加载示例草稿",
+    "The existing agent flow with automatic context compaction.": "具有自动上下文压缩功能的现有智能体流程。",
+    "The existing agent flow with automatic context compaction and bounded saved-history access.": "具有自动上下文压缩和对已保存历史记录的有限访问能力的现有智能体流程。",
+    "Saved history, fresh UI observation before actions, and verification of eligible edits.": "保存历史记录，在操作前查看当前界面，并验证符合条件的修改。"
+  }
+};
+for(const [lang,strings] of Object.entries(FLOW_DICTIONARIES)) Object.assign(DICTS[lang] ||= {}, strings);
+const EDITOR_KEYS=["System instruction","Save settings","Profile selection failed","Settings save failed","Canvas drafts are presentation only.","Mode","Refresh","Import legacy draft","Observed run","Select an observed conversation.","No runs for this exact profile.","Conversation","Turn","No tool steps","Worker jobs unavailable","No worker jobs","System instruction must contain 1–8192 UTF-8 bytes.","Draft load failed","Run list failed","Run read failed","Connection failed","Import the legacy presentation draft?"];
+const EDITOR_TRANSLATIONS={
+  "en": [
+    "System instruction",
+    "Save settings",
+    "Profile selection failed",
+    "Settings save failed",
+    "Canvas drafts are presentation only.",
+    "Mode",
+    "Refresh",
+    "Import legacy draft",
+    "Observed run",
+    "Select an observed conversation.",
+    "No runs for this exact profile.",
+    "Conversation",
+    "Turn",
+    "No tool steps",
+    "Worker jobs unavailable",
+    "No worker jobs",
+    "System instruction must contain 1–8192 UTF-8 bytes.",
+    "Draft load failed",
+    "Run list failed",
+    "Run read failed",
+    "Connection failed",
+    "Import the legacy presentation draft?"
+  ],
+  "ru": [
+    "Системная инструкция",
+    "Сохранить настройки",
+    "Не удалось выбрать профиль",
+    "Не удалось сохранить настройки",
+    "Черновики схемы используются только для отображения.",
+    "Режим",
+    "Обновить",
+    "Импортировать старый черновик",
+    "Наблюдаемый запуск",
+    "Выберите наблюдаемый диалог.",
+    "Нет запусков для этого профиля.",
+    "Диалог",
+    "Ход",
+    "Нет шагов инструментов",
+    "Задачи воркеров недоступны",
+    "Нет задач воркеров",
+    "Системная инструкция должна содержать от 1 до 8192 байт UTF-8.",
+    "Не удалось загрузить черновик",
+    "Не удалось загрузить список запусков",
+    "Не удалось прочитать запуск",
+    "Сбой подключения",
+    "Импортировать старый черновик представления?"
+  ],
+  "de": [
+    "Systemanweisung",
+    "Einstellungen speichern",
+    "Profilauswahl fehlgeschlagen",
+    "Speichern der Einstellungen fehlgeschlagen",
+    "Canvas-Entwürfe dienen nur der Darstellung.",
+    "Modus",
+    "Aktualisieren",
+    "Legacy-Entwurf importieren",
+    "Beobachteter Lauf",
+    "Wählen Sie eine beobachtete Unterhaltung aus.",
+    "Keine Läufe für dieses Profil.",
+    "Unterhaltung",
+    "Zug",
+    "Keine Tool-Schritte",
+    "Worker-Aufgaben nicht verfügbar",
+    "Keine Worker-Aufgaben",
+    "Die Systemanweisung muss 1–8192 UTF-8-Bytes enthalten.",
+    "Entwurf konnte nicht geladen werden",
+    "Laufliste konnte nicht geladen werden",
+    "Lauf konnte nicht gelesen werden",
+    "Verbindung fehlgeschlagen",
+    "Legacy-Präsentationsentwurf importieren?"
+  ],
+  "es": [
+    "Instrucción del sistema",
+    "Guardar configuración",
+    "No se pudo seleccionar el perfil",
+    "No se pudo guardar la configuración",
+    "Los borradores del lienzo son solo para presentación.",
+    "Modo",
+    "Actualizar",
+    "Importar borrador heredado",
+    "Ejecución observada",
+    "Seleccione una conversación observada.",
+    "No hay ejecuciones para este perfil.",
+    "Conversación",
+    "Turno",
+    "Sin pasos de herramientas",
+    "Tareas de trabajador no disponibles",
+    "Sin tareas de trabajador",
+    "La instrucción del sistema debe contener entre 1 y 8192 bytes UTF-8.",
+    "No se pudo cargar el borrador",
+    "No se pudo cargar la lista de ejecuciones",
+    "No se pudo leer la ejecución",
+    "Falló la conexión",
+    "¿Importar el borrador de presentación heredado?"
+  ],
+  "fr": [
+    "Instruction système",
+    "Enregistrer les paramètres",
+    "Échec de la sélection du profil",
+    "Échec de l’enregistrement des paramètres",
+    "Les brouillons du canevas servent uniquement à la présentation.",
+    "Mode",
+    "Actualiser",
+    "Importer le brouillon hérité",
+    "Exécution observée",
+    "Sélectionnez une conversation observée.",
+    "Aucune exécution pour ce profil.",
+    "Conversation",
+    "Tour",
+    "Aucune étape d’outil",
+    "Tâches worker indisponibles",
+    "Aucune tâche worker",
+    "L’instruction système doit contenir entre 1 et 8192 octets UTF-8.",
+    "Échec du chargement du brouillon",
+    "Échec du chargement de la liste des exécutions",
+    "Échec de la lecture de l’exécution",
+    "Échec de connexion",
+    "Importer le brouillon de présentation hérité ?"
+  ],
+  "it": [
+    "Istruzione di sistema",
+    "Salva impostazioni",
+    "Selezione profilo non riuscita",
+    "Salvataggio impostazioni non riuscito",
+    "Le bozze della canvas sono solo per la presentazione.",
+    "Modalità",
+    "Aggiorna",
+    "Importa bozza legacy",
+    "Esecuzione osservata",
+    "Seleziona una conversazione osservata.",
+    "Nessuna esecuzione per questo profilo.",
+    "Conversazione",
+    "Turno",
+    "Nessun passaggio strumento",
+    "Job worker non disponibili",
+    "Nessun job worker",
+    "L’istruzione di sistema deve contenere da 1 a 8192 byte UTF-8.",
+    "Caricamento bozza non riuscito",
+    "Caricamento elenco esecuzioni non riuscito",
+    "Lettura esecuzione non riuscita",
+    "Connessione non riuscita",
+    "Importare la bozza di presentazione legacy?"
+  ],
+  "pl": [
+    "Instrukcja systemowa",
+    "Zapisz ustawienia",
+    "Nie udało się wybrać profilu",
+    "Nie udało się zapisać ustawień",
+    "Szkice diagramu służą wyłącznie do prezentacji.",
+    "Tryb",
+    "Odśwież",
+    "Importuj starszy szkic",
+    "Obserwowane uruchomienie",
+    "Wybierz obserwowaną rozmowę.",
+    "Brak uruchomień dla tego profilu.",
+    "Rozmowa",
+    "Tura",
+    "Brak kroków narzędzi",
+    "Zadania workerów są niedostępne",
+    "Brak zadań workerów",
+    "Instrukcja systemowa musi zawierać od 1 do 8192 bajtów UTF-8.",
+    "Nie udało się wczytać szkicu",
+    "Nie udało się wczytać listy uruchomień",
+    "Nie udało się odczytać uruchomienia",
+    "Połączenie nie powiodło się",
+    "Zaimportować starszy szkic prezentacji?"
+  ],
+  "pt": [
+    "Instrução do sistema",
+    "Salvar configurações",
+    "Falha ao selecionar o perfil",
+    "Falha ao salvar configurações",
+    "Rascunhos da tela servem apenas para apresentação.",
+    "Modo",
+    "Atualizar",
+    "Importar rascunho legado",
+    "Execução observada",
+    "Selecione uma conversa observada.",
+    "Não há execuções para este perfil.",
+    "Conversa",
+    "Turno",
+    "Sem etapas de ferramenta",
+    "Tarefas de worker indisponíveis",
+    "Sem tarefas de worker",
+    "A instrução do sistema deve conter de 1 a 8192 bytes UTF-8.",
+    "Falha ao carregar o rascunho",
+    "Falha ao carregar a lista de execuções",
+    "Falha ao ler a execução",
+    "Falha na conexão",
+    "Importar o rascunho de apresentação legado?"
+  ],
+  "nl": [
+    "Systeeminstructie",
+    "Instellingen opslaan",
+    "Profiel selecteren mislukt",
+    "Instellingen opslaan mislukt",
+    "Canvas-concepten zijn alleen voor presentatie.",
+    "Modus",
+    "Vernieuwen",
+    "Oud concept importeren",
+    "Waargenomen uitvoering",
+    "Selecteer een waargenomen gesprek.",
+    "Geen uitvoeringen voor dit profiel.",
+    "Gesprek",
+    "Beurt",
+    "Geen toolstappen",
+    "Worker-taken niet beschikbaar",
+    "Geen worker-taken",
+    "De systeeminstructie moet 1–8192 UTF-8-bytes bevatten.",
+    "Concept laden mislukt",
+    "Lijst met uitvoeringen laden mislukt",
+    "Uitvoering lezen mislukt",
+    "Verbinding mislukt",
+    "Oud presentatieconcept importeren?"
+  ],
+  "tr": [
+    "Sistem yönergesi",
+    "Ayarları kaydet",
+    "Profil seçilemedi",
+    "Ayarlar kaydedilemedi",
+    "Tuval taslakları yalnızca sunum içindir.",
+    "Mod",
+    "Yenile",
+    "Eski taslağı içe aktar",
+    "Gözlemlenen çalıştırma",
+    "Gözlemlenen bir konuşma seçin.",
+    "Bu profil için çalıştırma yok.",
+    "Konuşma",
+    "Tur",
+    "Araç adımı yok",
+    "Worker işleri kullanılamıyor",
+    "Worker işi yok",
+    "Sistem yönergesi 1–8192 UTF-8 bayt içermelidir.",
+    "Taslak yüklenemedi",
+    "Çalıştırma listesi yüklenemedi",
+    "Çalıştırma okunamadı",
+    "Bağlantı başarısız",
+    "Eski sunum taslağı içe aktarılsın mı?"
+  ],
+  "uk": [
+    "Системна інструкція",
+    "Зберегти налаштування",
+    "Не вдалося вибрати профіль",
+    "Не вдалося зберегти налаштування",
+    "Чернетки схеми призначені лише для відображення.",
+    "Режим",
+    "Оновити",
+    "Імпортувати стару чернетку",
+    "Спостережуваний запуск",
+    "Виберіть спостережувану розмову.",
+    "Для цього профілю немає запусків.",
+    "Розмова",
+    "Хід",
+    "Немає кроків інструментів",
+    "Завдання воркерів недоступні",
+    "Немає завдань воркерів",
+    "Системна інструкція має містити від 1 до 8192 байтів UTF-8.",
+    "Не вдалося завантажити чернетку",
+    "Не вдалося завантажити список запусків",
+    "Не вдалося прочитати запуск",
+    "Помилка підключення",
+    "Імпортувати стару чернетку представлення?"
+  ],
+  "ar": [
+    "تعليمات النظام",
+    "حفظ الإعدادات",
+    "تعذر اختيار الملف الشخصي",
+    "تعذر حفظ الإعدادات",
+    "مسودات اللوحة للعرض فقط.",
+    "الوضع",
+    "تحديث",
+    "استيراد المسودة القديمة",
+    "تشغيل مُلاحظ",
+    "اختر محادثة مُلاحظة.",
+    "لا توجد عمليات تشغيل لهذا الملف الشخصي.",
+    "محادثة",
+    "دور",
+    "لا توجد خطوات أدوات",
+    "مهام العامل غير متاحة",
+    "لا توجد مهام عامل",
+    "يجب أن تحتوي تعليمات النظام على 1–8192 بايت بترميز UTF-8.",
+    "فشل تحميل المسودة",
+    "فشل تحميل قائمة التشغيل",
+    "فشل قراءة التشغيل",
+    "فشل الاتصال",
+    "استيراد مسودة العرض القديمة؟"
+  ],
+  "bn": [
+    "সিস্টেম নির্দেশনা",
+    "সেটিংস সংরক্ষণ করুন",
+    "প্রোফাইল নির্বাচন ব্যর্থ হয়েছে",
+    "সেটিংস সংরক্ষণ ব্যর্থ হয়েছে",
+    "ক্যানভাস খসড়া শুধু প্রদর্শনের জন্য।",
+    "মোড",
+    "রিফ্রেশ করুন",
+    "পুরোনো খসড়া আমদানি করুন",
+    "পর্যবেক্ষিত চালনা",
+    "একটি পর্যবেক্ষিত কথোপকথন নির্বাচন করুন।",
+    "এই প্রোফাইলের জন্য কোনো চালনা নেই।",
+    "কথোপকথন",
+    "পালা",
+    "কোনো টুল ধাপ নেই",
+    "ওয়ার্কার কাজ উপলব্ধ নয়",
+    "কোনো ওয়ার্কার কাজ নেই",
+    "সিস্টেম নির্দেশনায় ১–৮১৯২ UTF-8 বাইট থাকতে হবে।",
+    "খসড়া লোড ব্যর্থ হয়েছে",
+    "চালনার তালিকা লোড ব্যর্থ হয়েছে",
+    "চালনা পড়া ব্যর্থ হয়েছে",
+    "সংযোগ ব্যর্থ হয়েছে",
+    "পুরোনো উপস্থাপনা খসড়া আমদানি করবেন?"
+  ],
+  "hi": [
+    "सिस्टम निर्देश",
+    "सेटिंग्स सहेजें",
+    "प्रोफ़ाइल चयन विफल",
+    "सेटिंग्स सहेजना विफल",
+    "कैनवास ड्राफ़्ट केवल प्रदर्शन के लिए हैं।",
+    "मोड",
+    "रीफ़्रेश करें",
+    "पुराना ड्राफ़्ट आयात करें",
+    "देखा गया रन",
+    "एक देखी गई बातचीत चुनें।",
+    "इस प्रोफ़ाइल के लिए कोई रन नहीं है।",
+    "बातचीत",
+    "टर्न",
+    "कोई टूल चरण नहीं",
+    "वर्कर कार्य उपलब्ध नहीं हैं",
+    "कोई वर्कर कार्य नहीं",
+    "सिस्टम निर्देश में 1–8192 UTF-8 बाइट होने चाहिए।",
+    "ड्राफ़्ट लोड विफल हुआ",
+    "रन सूची लोड विफल हुई",
+    "रन पढ़ना विफल हुआ",
+    "कनेक्शन विफल हुआ",
+    "पुराना प्रस्तुति ड्राफ़्ट आयात करें?"
+  ],
+  "id": [
+    "Instruksi sistem",
+    "Simpan pengaturan",
+    "Pemilihan profil gagal",
+    "Penyimpanan pengaturan gagal",
+    "Draf kanvas hanya untuk presentasi.",
+    "Mode",
+    "Segarkan",
+    "Impor draf lama",
+    "Eksekusi teramati",
+    "Pilih percakapan yang diamati.",
+    "Tidak ada eksekusi untuk profil ini.",
+    "Percakapan",
+    "Giliran",
+    "Tidak ada langkah alat",
+    "Tugas worker tidak tersedia",
+    "Tidak ada tugas worker",
+    "Instruksi sistem harus berisi 1–8192 byte UTF-8.",
+    "Pemuatan draf gagal",
+    "Pemuatan daftar eksekusi gagal",
+    "Pembacaan eksekusi gagal",
+    "Koneksi gagal",
+    "Impor draf presentasi lama?"
+  ],
+  "ja": [
+    "システム指示",
+    "設定を保存",
+    "プロファイルの選択に失敗しました",
+    "設定の保存に失敗しました",
+    "キャンバスのドラフトは表示専用です。",
+    "モード",
+    "更新",
+    "旧ドラフトをインポート",
+    "観測された実行",
+    "観測された会話を選択してください。",
+    "このプロファイルの実行はありません。",
+    "会話",
+    "ターン",
+    "ツールステップなし",
+    "ワーカージョブを利用できません",
+    "ワーカージョブなし",
+    "システム指示は UTF-8 で 1～8192 バイトにしてください。",
+    "ドラフトの読み込みに失敗しました",
+    "実行一覧の読み込みに失敗しました",
+    "実行の読み込みに失敗しました",
+    "接続に失敗しました",
+    "旧表示ドラフトをインポートしますか？"
+  ],
+  "ko": [
+    "시스템 지침",
+    "설정 저장",
+    "프로필 선택 실패",
+    "설정 저장 실패",
+    "캔버스 초안은 표시 전용입니다.",
+    "모드",
+    "새로 고침",
+    "레거시 초안 가져오기",
+    "관찰된 실행",
+    "관찰된 대화를 선택하세요.",
+    "이 프로필에는 실행이 없습니다.",
+    "대화",
+    "턴",
+    "도구 단계 없음",
+    "워커 작업을 사용할 수 없습니다",
+    "워커 작업 없음",
+    "시스템 지침은 UTF-8 기준 1~8192바이트여야 합니다.",
+    "초안 로드 실패",
+    "실행 목록 로드 실패",
+    "실행 읽기 실패",
+    "연결 실패",
+    "레거시 표시 초안을 가져오시겠습니까?"
+  ],
+  "th": [
+    "คำสั่งระบบ",
+    "บันทึกการตั้งค่า",
+    "เลือกโปรไฟล์ไม่สำเร็จ",
+    "บันทึกการตั้งค่าไม่สำเร็จ",
+    "ฉบับร่างบนแคนวาสมีไว้เพื่อการแสดงผลเท่านั้น",
+    "โหมด",
+    "รีเฟรช",
+    "นำเข้าฉบับร่างเดิม",
+    "การรันที่สังเกตได้",
+    "เลือกการสนทนาที่สังเกตได้",
+    "ไม่มีการรันสำหรับโปรไฟล์นี้",
+    "การสนทนา",
+    "เทิร์น",
+    "ไม่มีขั้นตอนเครื่องมือ",
+    "งานเวิร์กเกอร์ไม่พร้อมใช้งาน",
+    "ไม่มีงานเวิร์กเกอร์",
+    "คำสั่งระบบต้องมีขนาด 1–8192 ไบต์ UTF-8",
+    "โหลดฉบับร่างไม่สำเร็จ",
+    "โหลดรายการการรันไม่สำเร็จ",
+    "อ่านการรันไม่สำเร็จ",
+    "การเชื่อมต่อล้มเหลว",
+    "นำเข้าฉบับร่างการแสดงผลเดิมหรือไม่?"
+  ],
+  "vi": [
+    "Hướng dẫn hệ thống",
+    "Lưu cài đặt",
+    "Không thể chọn hồ sơ",
+    "Không thể lưu cài đặt",
+    "Bản nháp canvas chỉ dùng để trình bày.",
+    "Chế độ",
+    "Làm mới",
+    "Nhập bản nháp cũ",
+    "Lượt chạy đã quan sát",
+    "Chọn một cuộc trò chuyện đã quan sát.",
+    "Không có lượt chạy cho cấu hình này.",
+    "Cuộc trò chuyện",
+    "Lượt",
+    "Không có bước công cụ",
+    "Tác vụ worker không khả dụng",
+    "Không có tác vụ worker",
+    "Hướng dẫn hệ thống phải chứa từ 1 đến 8192 byte UTF-8.",
+    "Không thể tải bản nháp",
+    "Không thể tải danh sách lượt chạy",
+    "Không thể đọc lượt chạy",
+    "Kết nối thất bại",
+    "Nhập bản nháp trình bày cũ?"
+  ],
+  "zh": [
+    "系统指令",
+    "保存设置",
+    "无法选择配置文件",
+    "无法保存设置",
+    "画布草稿仅用于展示。",
+    "模式",
+    "刷新",
+    "导入旧草稿",
+    "已观测的运行",
+    "选择已观测的对话。",
+    "此配置没有运行记录。",
+    "对话",
+    "轮次",
+    "没有工具步骤",
+    "工作器任务不可用",
+    "没有工作器任务",
+    "系统指令必须包含 1–8192 个 UTF-8 字节。",
+    "草稿加载失败",
+    "运行列表加载失败",
+    "运行读取失败",
+    "连接失败",
+    "导入旧展示草稿？"
+  ]
+};
+const EDITOR_DICTIONARIES=Object.fromEntries(Object.entries(EDITOR_TRANSLATIONS).map(([lang,values])=>[lang,Object.fromEntries(EDITOR_KEYS.map((key,index)=>[key,values[index]]))]));
+for(const [lang,strings] of Object.entries(EDITOR_DICTIONARIES)) Object.assign(DICTS[lang] ||= {}, strings);
+function setPref(k,v){
+  try{ document.cookie = k+"="+encodeURIComponent(v)+"; max-age=31536000; path=/"; }catch(_){}
+  try{ localStorage.setItem(k, v); }catch(_){}
+}
+function pref(k){
+  try{
+    const m = document.cookie.match(new RegExp("(?:^|; )"+k+"=([^;]*)"));
+    if(m) return decodeURIComponent(m[1]);
+  }catch(_){}
+  try{ return localStorage.getItem(k) || ""; }catch(_){ return ""; }
+}
+let LANG = pref("mdxflow_lang") || "en";
+if(!LANGS.some(l=>l[0]===LANG)) LANG = "en";
+function tr(s){ const d = DICTS[LANG]; return (d && d[s]) || s; }
+
+/* ═══════════════ block registry (English base) ═══════════════ */
+const GROUPS = {
+  start:  {name:"Start",      color:"var(--g-start)"},
+  data:   {name:"Data",       color:"var(--g-data)"},
+  text:   {name:"Text",       color:"var(--g-text)"},
+  logic:  {name:"Conditions", color:"var(--g-logic)"},
+  action: {name:"Actions",    color:"var(--g-action)"},
+  model:  {name:"Model",      color:"var(--g-model)"},
+  memory: {name:"Memory",     color:"var(--g-memory)"},
+  end:    {name:"Finish",     color:"var(--g-end)"},
+  sub:    {name:"Subtasks",   color:"var(--g-sub)"},
+};
+const TYPE_COLORS = {text:"var(--t-text)", data:"var(--t-data)", reply:"var(--t-reply)", signal:"var(--t-signal)"};
+
+const T = {};
+function def(id, group, name, desc, ins, outs, params, extra){
+  T[id] = Object.assign({id, group, name, desc, ins:ins||[], outs:outs||[], params:params||[]}, extra||{});
+}
+/* Start */
+def("start.message","start","User message","Text arrived in chat — the main entry of the scheme.",
+  [],[{id:"text",n:"text",t:"data"},{id:"go",n:"turn",t:"signal"}]);
+def("start.session","start","New session","A conversation was opened or restored after a restart.",
+  [],[{id:"go",n:"turn",t:"signal"}]);
+def("start.build","start","Build result","The app was built, or the build failed.",
+  [],[{id:"ok",n:"success",t:"signal"},{id:"err",n:"error",t:"signal"},{id:"report",n:"report",t:"data"}]);
+def("start.stop","start","Stop pressed","The user stopped the turn.",
+  [],[{id:"go",n:"turn",t:"signal"}]);
+/* Data */
+def("data.apps","data","Installed apps","Which apps are installed and editable.",
+  [],[{id:"list",n:"list",t:"data"}]);
+def("data.caps","data","App capabilities","What the installed apps can do (catalog).",
+  [],[{id:"catalog",n:"catalog",t:"data"}]);
+def("data.sources","data","App files","Source files of the selected app.",
+  [{id:"app",n:"app",t:"data"}],[{id:"files",n:"files",t:"data"}]);
+def("data.langs","data","Available toolchains","Whether go / node / php exist on this machine.",
+  [],[{id:"list",n:"list",t:"data"}]);
+def("data.state","data","Mode and target","Current session state.",
+  [],[{id:"mode",n:"mode",t:"data"},{id:"target",n:"target",t:"data"}]);
+/* Text */
+def("text.static","text","Text","A prompt piece. Edited right here.",
+  [],[{id:"out",n:"text",t:"text"}],
+  [{k:"body",n:"Content",kind:"textarea",d:""}]);
+def("text.template","text","Text with slots","{1} and {2} are filled from the wires.",
+  [{id:"v1",n:"value {1}",t:"data"},{id:"v2",n:"value {2}",t:"data"}],
+  [{id:"out",n:"text",t:"text"}],
+  [{k:"body",n:"Template",kind:"textarea",d:"Installed apps: {1}"}]);
+def("text.topic","text","Library instruction","A topic with a body. Delivered by the \"Deliver instruction\" block.",
+  [],[{id:"out",n:"text",t:"text"}],
+  [{k:"topic",n:"Topic name",kind:"text",d:"create"},{k:"body",n:"Body",kind:"textarea",d:""}]);
+def("text.compose","text","Compose prompt","Joins pieces in input order.",
+  [{id:"p1",n:"part 1",t:"text"},{id:"p2",n:"part 2",t:"text"},{id:"p3",n:"part 3",t:"text"},{id:"p4",n:"part 4",t:"text"}],
+  [{id:"out",n:"prompt",t:"text"}]);
+/* Conditions */
+def("if.mode","logic","Mode?","Route by the current session mode.",
+  [{id:"in",n:"turn",t:"signal",multi:true}],
+  [{id:"answer",n:"answer",t:"signal"},{id:"control",n:"control",t:"signal"},{id:"build",n:"build",t:"signal"}]);
+def("if.pinned","logic","App selected?","Is a target pinned to the session?",
+  [{id:"in",n:"turn",t:"signal",multi:true}],
+  [{id:"yes",n:"yes",t:"signal"},{id:"no",n:"no",t:"signal"}]);
+def("if.intent","logic","User wants changes?","By the request text: create new, edit existing, or just asking.",
+  [{id:"in",n:"turn",t:"signal",multi:true},{id:"text",n:"text",t:"data"}],
+  [{id:"create",n:"create",t:"signal"},{id:"edit",n:"edit",t:"signal"},{id:"no",n:"just a question",t:"signal"}]);
+def("if.delivered","logic","Instruction already delivered?","Do not deliver a topic twice.",
+  [{id:"in",n:"turn",t:"signal",multi:true}],
+  [{id:"yes",n:"yes",t:"signal"},{id:"no",n:"no",t:"signal"}],
+  [{k:"topic",n:"Topic name",kind:"text",d:"create"}]);
+def("loop.limit","logic","Repeat with limit","Passes the turn while the counter is under the limit.",
+  [{id:"in",n:"turn",t:"signal",multi:true}],
+  [{id:"go",n:"continue",t:"signal"},{id:"stop",n:"limit",t:"signal"}],
+  [{k:"max",n:"Max repeats",kind:"number",d:3}]);
+def("gate.once","logic","Once per session","Later turns go past.",
+  [{id:"in",n:"turn",t:"signal",multi:true}],
+  [{id:"first",n:"first time",t:"signal"},{id:"again",n:"already was",t:"signal"}]);
+/* Actions */
+def("act.mode","action","Switch mode","Platform command: change the session mode.",
+  [{id:"in",n:"turn",t:"signal",multi:true}],[{id:"out",n:"turn",t:"signal"}],
+  [{k:"mode",n:"Mode",kind:"select",opts:["answer","control","build"],d:"answer"}]);
+def("act.pin","action","Select app","Pin the edit target to the session.",
+  [{id:"in",n:"turn",t:"signal",multi:true},{id:"app",n:"app",t:"data"}],
+  [{id:"out",n:"selected",t:"signal"}]);
+def("act.deliver","action","Deliver instruction","Put a topic into the conversation (once; later — a pointer).",
+  [{id:"in",n:"turn",t:"signal",multi:true},{id:"text",n:"text",t:"text"}],
+  [{id:"out",n:"turn",t:"signal"}]);
+def("act.note","action","Add note to chat","A service message for the model — the user does not see it.",
+  [{id:"in",n:"turn",t:"signal",multi:true},{id:"content",n:"content",t:["text","data"]}],
+  [{id:"out",n:"turn",t:"signal"}],
+  [{k:"title",n:"Note title",kind:"text",d:""}]);
+def("act.tool","action","Run tool","Status, logs, a click inside the app and other platform tools.",
+  [{id:"in",n:"turn",t:"signal",multi:true},{id:"call",n:"call",t:"data"}],
+  [{id:"result",n:"result",t:"data"},{id:"out",n:"turn",t:"signal"}],
+  [{k:"timeout",n:"Timeout, s",kind:"number",d:30}]);
+def("act.build","action","Build app","Build and install the code the model sent.",
+  [{id:"in",n:"turn",t:"signal",multi:true},{id:"code",n:"data",t:"data"}],
+  [{id:"ok",n:"success",t:"signal"},{id:"err",n:"error",t:"signal"},{id:"report",n:"report",t:"data"}],
+  [{k:"attempts",n:"Repair attempts",kind:"number",d:2}]);
+def("act.ask","action","Ask the user","Show a choice or confirmation. The turn stops until the answer.",
+  [{id:"in",n:"turn",t:"signal",multi:true},{id:"options",n:"options",t:"data"}],
+  [{id:"answer",n:"reply",t:"data"}]);
+def("act.status","action","Show status","A chip in the panel: what is happening now.",
+  [{id:"in",n:"turn",t:"signal",multi:true}],[{id:"out",n:"turn",t:"signal"}],
+  [{k:"text",n:"Text",kind:"text",d:""}]);
+/* Model */
+def("llm.call","model","Model call","The main call. Its settings tab: temperature, length, loop guard, history compaction.",
+  [{id:"prompt",n:"prompt",t:"text"},{id:"in",n:"turn",t:"signal",multi:true}],
+  [{id:"reply",n:"reply",t:"reply"},{id:"out",n:"turn",t:"signal"}],
+  [{k:"profile",n:"Profile",kind:"select",opts:["chat","control","code"],d:"chat"},
+   {k:"note",n:"Note",kind:"text",d:""}]);
+def("llm.parse","model","Parse reply","Extract commands, code and fragments from the reply.",
+  [{id:"reply",n:"reply",t:"reply"}],
+  [{id:"docs",n:"asks instructions",t:"signal"},{id:"pick",n:"picks target",t:"signal"},
+   {id:"tool",n:"calls tool",t:"signal"},{id:"code",n:"sent code",t:"signal"},
+   {id:"plain",n:"plain text",t:"signal"},{id:"frag",n:"fragment",t:"data"}]);
+/* Memory */
+def("mem.set","memory","Remember","Store a value for the session.",
+  [{id:"in",n:"turn",t:"signal",multi:true},{id:"val",n:"value",t:"data"}],
+  [{id:"out",n:"turn",t:"signal"}],
+  [{k:"key",n:"Name",kind:"text",d:""}]);
+def("mem.get","memory","Recall","Read a stored value.",
+  [],[{id:"val",n:"value",t:"data"}],
+  [{k:"key",n:"Name",kind:"text",d:""}]);
+def("mem.count","memory","Counter","Plus one per turn signal.",
+  [{id:"inc",n:"plus",t:"signal",multi:true}],
+  [{id:"val",n:"value",t:"data"}],
+  [{k:"key",n:"Name",kind:"text",d:""}]);
+/* Finish */
+def("end.reply","end","Reply to user","End of the turn: show the reply.",
+  [{id:"in",n:"turn",t:"signal",multi:true},{id:"text",n:"text",t:["reply","text"]}],[]);
+def("end.fail","end","Fail","Say honestly that it did not work.",
+  [{id:"in",n:"turn",t:"signal",multi:true}],[],
+  [{k:"msg",n:"Message",kind:"text",d:""}]);
+def("end.pause","end","Pause","Stop with the option to continue later.",
+  [{id:"in",n:"turn",t:"signal",multi:true}],[]);
+/* Subtasks */
+def("sub.task","sub","Subtask","A separate request without the shared context. Inputs only via wires. Double-click — its scheme.",
+  [{id:"in",n:"turn",t:"signal",multi:true},{id:"a1",n:"input 1",t:["data","text"]},{id:"a2",n:"input 2",t:["data","text"]}],
+  [{id:"result",n:"result",t:"data"},{id:"out",n:"turn",t:"signal"}],
+  [{k:"name",n:"Name",kind:"text",d:"Subtask"},
+   {k:"timeout",n:"Timeout, s",kind:"number",d:30},
+   {k:"use",n:"Result use",kind:"select",opts:["as data","note to chat","show to user"],d:"as data"}],
+  {hasSub:true});
+def("sub.input","sub","Subtask inputs","What came in via the outer wires.",
+  [],[{id:"a1",n:"input 1",t:"data"},{id:"a2",n:"input 2",t:"data"},{id:"go",n:"turn",t:"signal"}],
+  [],{fixed:true});
+def("sub.output","sub","Subtask result","What returns to the main flow.",
+  [{id:"result",n:"result",t:["data","reply","text"]},{id:"in",n:"turn",t:"signal",multi:true}],[],
+  [],{fixed:true});
+
+const NODE_CONTRACT_SCHEMA="mdx-flow-editor-nodes/1";
+const NODE_LIMITS={max_depth:8,max_nodes:512,max_wires:2048,max_document_bytes:1048576};
+
+/* ═══════════════ state ═══════════════ */
+let doc = null, path = [], view = {x:60,y:60,k:1}, sel = null, idc = 1;
+const $ = s=>document.querySelector(s);
+const worldEl=$("#world"), nodesEl=$("#nodes"), wiresEl=$("#wires"), vp=$("#viewport");
+function graphAt(parts){
+  let g=doc.graph;
+  for(const id of parts){
+    const owner=g.nodes.find(n=>n.id===id&&T[n.type]?.hasSub);
+    if(!owner||!doc.subflows[id]) throw new Error("invalid subflow path");
+    g=doc.subflows[id].graph;
+  }
+  return g;
+}
+function graph(){ return graphAt(path); }
+function nodeIDs(){
+  const ids=new Set(),visit=g=>{for(const node of g.nodes||[])ids.add(node.id);};visit(doc.graph);for(const sub of Object.values(doc.subflows||{}))visit(sub.graph);return ids;
+}
+function nid(){
+  const used=nodeIDs();
+  for(let attempts=0;attempts<=NODE_LIMITS.max_nodes;attempts++){
+    if(!Number.isSafeInteger(idc)||idc<1)idc=1;
+    const candidate="n"+idc++;
+    if(!used.has(candidate))return candidate;
+  }
+  throw new Error("no bounded node identity is available");
+}
+function typeOf(n){ return T[n.type]; }
+function nodeById(id){ return graph().nodes.find(n=>n.id===id); }
+function emptyDoc(){
+  return {version:1, name:tr("Agent flow"),
+    policies:{generation_safety:{escalation:[{temperature:0.65},{temperature:0.90}],max_retries:2},
+              compaction:{high_water:0.72,tail:0.35}, docs:{max_rounds:24}},
+    graph:{nodes:[],wires:[]}, subflows:{}};
+}
+
+/* ═══════════════ geometry ═══════════════ */
+const NW=224, HH=34, PR=22, PPad=6;
+function portPos(n, dir, pid){
+  const t=typeOf(n);
+  const list = dir==="in" ? t.ins : t.outs;
+  const i = list.findIndex(p=>p.id===pid);
+  const row = dir==="in" ? i : t.ins.length + i;
+  const y = n.y + HH + PPad + row*PR + PR/2;
+  return {x: n.x + (dir==="in"?0:NW), y};
+}
+function wirePath(a,b){
+  const dx=Math.max(60, Math.abs(b.x-a.x)/2);
+  return `M ${a.x} ${a.y} C ${a.x+dx} ${a.y}, ${b.x-dx} ${b.y}, ${b.x} ${b.y}`;
+}
+function portColor(t){ return TYPE_COLORS[Array.isArray(t)?t[0]:t]; }
+function accepts(inT, outT){
+  const arr = Array.isArray(inT)?inT:[inT];
+  return arr.includes(outT);
+}
+
+/* ═══════════════ render ═══════════════ */
+function render(){
+  worldEl.style.transform=`translate(${view.x}px,${view.y}px) scale(${view.k})`;
+  $("#zoomLbl").textContent=Math.round(view.k*100)+"%";
+  renderNodes(); renderWires(); renderCrumb();
+}
+function paramPreview(n){
+  const t=typeOf(n);
+  const parts=[];
+  for(const p of t.params){
+    const v=n.params[p.k];
+    if(v===""||v===undefined||v===null) continue;
+    const s=String(v);
+    parts.push(tr(p.n)+": "+(s.length>60?s.slice(0,60)+"…":s));
+  }
+  return parts.join("\n");
+}
+function renderNodes(){
+  nodesEl.innerHTML="";
+  for(const n of graph().nodes){
+    const t=typeOf(n); if(!t) continue;
+    const el=document.createElement("div");
+    el.className="node"+(sel&&sel.kind==="node"&&sel.id===n.id?" sel":"");
+    el.style.left=n.x+"px"; el.style.top=n.y+"px";
+    el.dataset.id=n.id;
+    if(LIVE.nodeId===n.id) el.classList.add("live");
+    const title = t.id==="sub.task" ? (n.params.name||tr(t.name)) : tr(t.name);
+    let h=`<header><span class="gdot" style="background:${GROUPS[t.group].color}"></span><span class="t">${esc(title)}</span>`;
+    if(t.hasSub) h+=`<span class="open" data-open="${n.id}">${esc(tr("scheme"))} ▸</span>`;
+    h+=`</header><div class="ports">`;
+    for(const p of t.ins) h+=`<div class="prow in"><span class="port" data-dir="in" data-port="${p.id}" style="background:${portColor(p.t)}"></span><span class="lbl">${esc(tr(p.n))}</span></div>`;
+    for(const p of t.outs) h+=`<div class="prow out"><span class="lbl">${esc(tr(p.n))}</span><span class="port" data-dir="out" data-port="${p.id}" style="background:${portColor(p.t)}"></span></div>`;
+    h+=`</div><div class="preview">${esc(paramPreview(n))}</div>`;
+    el.innerHTML=h;
+    nodesEl.appendChild(el);
+  }
+}
+function renderWires(temp){
+  let svg="";
+  graph().wires.forEach((w,i)=>{
+    const a=nodeById(w.from[0]), b=nodeById(w.to[0]);
+    if(!a||!b) return;
+    const pa=portPos(a,"out",w.from[1]), pb=portPos(b,"in",w.to[1]);
+    const ot=typeOf(a).outs.find(p=>p.id===w.from[1]);
+    const col = ot?TYPE_COLORS[ot.t]||"var(--t-signal)":"var(--t-signal)";
+    const isSel = sel&&sel.kind==="wire"&&sel.idx===i;
+    svg+=`<path class="w${isSel?" sel":""}" d="${wirePath(pa,pb)}" stroke="${col}"/>`;
+    svg+=`<path class="hit" d="${wirePath(pa,pb)}" data-wire="${i}"/>`;
+  });
+  if(temp) svg+=`<path class="w" d="${temp}" stroke="#FFFFFF" stroke-dasharray="6 5" opacity=".7"/>`;
+  wiresEl.innerHTML=svg;
+}
+function renderCrumb(){
+  const c=$("#crumb");
+  const parts=[`<span class="${path.length?"cl":""}" data-depth="0">${path.length?"← ":""}${esc(tr("Main flow"))}</span>`];
+  let g=doc.graph;
+  path.forEach((id,index)=>{
+    const host=g.nodes.find(n=>n.id===id);
+    const nm=host?.params?.name||doc.subflows[id]?.name||tr("Subtask");
+    parts.push(`<span>/</span><span class="${index<path.length-1?"cl":""}" data-depth="${index+1}">${esc(tr("Subtask"))}: ${esc(nm)}</span>`);
+    g=doc.subflows[id]?.graph||{nodes:[]};
+  });
+  c.innerHTML=parts.join("");
+}
+function esc(s){ return String(s??"").replace(/[&<>"]/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[m])); }
+
+/* ═══════════════ props panel ═══════════════ */
+function renderProps(){
+  const box=$("#props");
+  if(!(sel&&sel.kind==="node")){ box.innerHTML=`<div class="empty">${esc(tr("Select a block"))},<br>${esc(tr("to configure it"))}</div>`; return; }
+  const n=nodeById(sel.id); if(!n){ box.innerHTML=""; return; }
+  const t=typeOf(n);
+  let h=`<h2><span class="gdot" style="background:${GROUPS[t.group].color}"></span>${esc(tr(t.name))}</h2>
+         <div class="desc">${esc(tr(t.desc))}</div>`;
+  for(const p of t.params){
+    const v = n.params[p.k] ?? p.d;
+    h+=`<div class="fld"><label>${esc(tr(p.n))}</label>`;
+    if(p.kind==="textarea") h+=`<textarea data-k="${p.k}">${esc(v)}</textarea>`;
+    else if(p.kind==="number") h+=`<input type="number" data-k="${p.k}" value="${esc(v)}">`;
+    else if(p.kind==="select"){
+      h+=`<select data-k="${p.k}">`+p.opts.map(o=>`<option value="${esc(o)}"${o===v?" selected":""}>${esc(tr(o))}</option>`).join("")+`</select>`;
+    } else h+=`<input type="text" data-k="${p.k}" value="${esc(v)}">`;
+    h+=`</div>`;
+  }
+  if(t.id==="llm.call"){
+    h+=`<div class="meta">${esc(tr("Engine internals (fixed): loop guard — 2 retries, 0.65 → 0.90; history compaction at 0.72; provider wire packing — automatic."))}</div>`;
+  }
+  h+=`<div class="meta">${esc(tr("Type"))}: <span class="mono">${t.id}</span> · id: <span class="mono">${n.id}</span></div>`;
+  if(!t.fixed) h+=`<button class="btn danger" data-del>${esc(tr("Delete block"))}</button>`;
+  box.innerHTML=h;
+  box.querySelectorAll("[data-k]").forEach(inp=>{
+    inp.addEventListener("input",()=>{
+      n.params[inp.dataset.k] = inp.type==="number"? Number(inp.value) : inp.value;
+      renderNodes(); renderWires(); save();
+    });
+  });
+  const del=box.querySelector("[data-del]");
+  if(del) del.addEventListener("click",()=>{ deleteNode(n.id); });
+}
+
+/* ═══════════════ operations ═══════════════ */
+function addNode(type, x, y, params){
+  const t=T[type];
+  const n={id:nid(), type, x:Math.round(x), y:Math.round(y), params:{}};
+  for(const p of t.params) n.params[p.k]= params&&params[p.k]!==undefined ? params[p.k] : p.d;
+  if(params) Object.assign(n.params, params);
+  graph().nodes.push(n);
+  if(t.hasSub){
+    doc.subflows[n.id]={name:n.params.name||tr("Subtask"), graph:{nodes:[
+      {id:n.id+"_in", type:"sub.input", x:60, y:200, params:{}},
+      {id:n.id+"_out", type:"sub.output", x:640, y:200, params:{}},
+    ],wires:[]}};
+  }
+  return n;
+}
+function deleteNode(id){
+  const g=graph();
+  const n=g.nodes.find(x=>x.id===id);
+  if(!n || typeOf(n).fixed) return;
+  g.nodes=g.nodes.filter(x=>x.id!==id);
+  g.wires=g.wires.filter(w=>w.from[0]!==id&&w.to[0]!==id);
+  if(typeOf(n).hasSub) deleteSubflowTree(id);
+  sel=null; render(); renderProps(); save();
+}
+function deleteWire(i){ graph().wires.splice(i,1); sel=null; render(); save(); }
+function connect(fromN, fromP, toN, toP){
+  const g=graph();
+  const a=nodeById(fromN), b=nodeById(toN);
+  if(!a||!b||fromN===toN) return false;
+  const op=typeOf(a).outs.find(p=>p.id===fromP);
+  const ip=typeOf(b).ins.find(p=>p.id===toP);
+  if(!op||!ip) return false;
+  if(!accepts(ip.t, op.t)){ toast(tr("Wire types do not match")); return false; }
+  if(!ip.multi) g.wires=g.wires.filter(w=>!(w.to[0]===toN&&w.to[1]===toP));
+  if(g.wires.some(w=>w.from[0]===fromN&&w.from[1]===fromP&&w.to[0]===toN&&w.to[1]===toP)) return false;
+  g.wires.push({from:[fromN,fromP], to:[toN,toP]});
+  render(); save();
+  return true;
+}
+
+/* ═══════════════ mouse ═══════════════ */
+function s2w(sx,sy){ const r=vp.getBoundingClientRect(); return {x:(sx-r.left-view.x)/view.k, y:(sy-r.top-view.y)/view.k}; }
+let drag=null;
+vp.addEventListener("mousedown",e=>{
+  const portEl=e.target.closest(".port");
+  const nodeEl=e.target.closest(".node");
+  const wireEl=e.target.closest("path.hit");
+  if(portEl&&nodeEl){
+    const dir=portEl.dataset.dir, port=portEl.dataset.port, id=nodeEl.dataset.id;
+    if(dir==="out"){ drag={kind:"wire", from:[id,port]}; }
+    else{
+      const g=graph();
+      const i=g.wires.findIndex(w=>w.to[0]===id&&w.to[1]===port);
+      if(i>=0){ const w=g.wires[i]; g.wires.splice(i,1); drag={kind:"wire", from:w.from}; render(); }
+      else drag={kind:"wireIn", to:[id,port]};
+    }
+    e.preventDefault(); return;
+  }
+  if(nodeEl){
+    const id=nodeEl.dataset.id, n=nodeById(id), w=s2w(e.clientX,e.clientY);
+    sel={kind:"node", id}; markSel(); renderProps();
+    drag={kind:"node", id, dx:w.x-n.x, dy:w.y-n.y, moved:false};
+    e.preventDefault(); return;
+  }
+  if(wireEl){ sel={kind:"wire", idx:+wireEl.dataset.wire}; renderWires(); renderProps(); return; }
+  drag={kind:"pan", sx:e.clientX, sy:e.clientY, ox:view.x, oy:view.y, moved:false};
+  vp.style.cursor="grabbing";
+});
+window.addEventListener("mousemove",e=>{
+  if(!drag) return;
+  if(drag.kind==="pan"){
+    view.x=drag.ox+(e.clientX-drag.sx); view.y=drag.oy+(e.clientY-drag.sy);
+    drag.moved=true; render();
+  } else if(drag.kind==="node"){
+    const n=nodeById(drag.id), w=s2w(e.clientX,e.clientY);
+    n.x=Math.round((w.x-drag.dx)/13)*13; n.y=Math.round((w.y-drag.dy)/13)*13;
+    drag.moved=true;
+    const el=nodesEl.querySelector(`.node[data-id="${drag.id}"]`);
+    if(el){ el.style.left=n.x+"px"; el.style.top=n.y+"px"; }
+    renderWires();
+  } else if(drag.kind==="wire"){
+    const a=nodeById(drag.from[0]);
+    const pa=portPos(a,"out",drag.from[1]), w=s2w(e.clientX,e.clientY);
+    renderWires(wirePath(pa,w));
+  } else if(drag.kind==="wireIn"){
+    const b=nodeById(drag.to[0]);
+    const pb=portPos(b,"in",drag.to[1]), w=s2w(e.clientX,e.clientY);
+    renderWires(wirePath(w,pb));
+  }
+});
+window.addEventListener("mouseup",e=>{
+  if(!drag) return;
+  if(drag.kind==="wire"||drag.kind==="wireIn"){
+    const portEl=document.elementFromPoint(e.clientX,e.clientY)?.closest?.(".port");
+    const nodeEl=portEl?.closest(".node");
+    if(portEl&&nodeEl){
+      const dir=portEl.dataset.dir, port=portEl.dataset.port, id=nodeEl.dataset.id;
+      if(drag.kind==="wire"&&dir==="in") connect(drag.from[0],drag.from[1],id,port);
+      if(drag.kind==="wireIn"&&dir==="out") connect(id,port,drag.to[0],drag.to[1]);
+    }
+    renderWires();
+  }
+  if(drag.kind==="pan"&&!drag.moved){ sel=null; markSel(); renderProps(); }
+  if(drag.kind==="node") save();
+  vp.style.cursor="default";
+  drag=null;
+});
+vp.addEventListener("wheel",e=>{
+  e.preventDefault();
+  const r=vp.getBoundingClientRect();
+  const mx=e.clientX-r.left, my=e.clientY-r.top;
+  const k2=Math.min(2.5, Math.max(0.25, view.k*(e.deltaY<0?1.12:0.89)));
+  view.x = mx-(mx-view.x)*(k2/view.k);
+  view.y = my-(my-view.y)*(k2/view.k);
+  view.k=k2; render();
+},{passive:false});
+vp.addEventListener("dblclick",e=>{
+  const nodeEl=e.target.closest(".node");
+  if(!nodeEl) return;
+  const n=nodeById(nodeEl.dataset.id);
+  if(n&&typeOf(n).hasSub) enterSub(n.id);
+});
+nodesEl.addEventListener("click",e=>{
+  const open=e.target.closest("[data-open]");
+  if(open) enterSub(open.dataset.open);
+});
+$("#crumb").addEventListener("click",e=>{
+  const target=e.target.closest("[data-depth]");
+  if(!target) return;
+  const depth=Number(target.dataset.depth);
+  if(!Number.isInteger(depth)||depth<0||depth>=path.length+1) return;
+  path=path.slice(0,depth); sel=null; render(); renderProps(); fit();
+});
+function enterSub(id){
+  const owner=graph().nodes.find(n=>n.id===id&&T[n.type]?.hasSub);
+  if(!owner||!doc.subflows[id]||path.length>=NODE_LIMITS.max_depth) return;
+  path=[...path,id]; sel=null; render(); renderProps(); fit();
+}
+function deleteSubflowTree(id){
+  const owned=doc.subflows[id];
+  if(owned){
+    for(const node of owned.graph.nodes||[]) if(T[node.type]?.hasSub) deleteSubflowTree(node.id);
+  }
+  delete doc.subflows[id];
+}
+window.addEventListener("keydown",e=>{
+  if(e.target.matches("input,textarea,select")) return;
+  if(e.key==="Delete"||e.key==="Backspace"){
+    if(sel&&sel.kind==="node") deleteNode(sel.id);
+    else if(sel&&sel.kind==="wire") deleteWire(sel.idx);
+  }
+  if(e.key==="Escape"){ drag=null; sel=null; render(); renderProps(); }
+});
+function markSel(){
+  nodesEl.querySelectorAll(".node").forEach(el=>{
+    el.classList.toggle("sel", !!(sel&&sel.kind==="node"&&sel.id===el.dataset.id));
+  });
+  renderWires();
+}
+
+/* ═══════════════ palette ═══════════════ */
+function buildPalette(){
+  const box=$("#palette");
+  let h='<section id="runtimeProfile"></section>';
+  for(const gid in GROUPS){
+    const items=Object.values(T).filter(t=>t.group===gid&&!t.fixed);
+    if(!items.length) continue;
+    h+=`<div class="pgroup" data-g="${gid}"><h3><span class="dot" style="background:${GROUPS[gid].color}"></span>${esc(tr(GROUPS[gid].name))}<span class="tw">▾</span></h3><div class="pitems">`;
+    for(const t of items){
+      h+=`<div class="pitem" draggable="true" data-type="${t.id}"><span class="bar" style="background:${GROUPS[gid].color}"></span>${esc(tr(t.name))}</div>`;
+    }
+    h+=`</div></div>`;
+  }
+  box.innerHTML=h;
+  renderRuntimeProfile();
+  box.querySelectorAll(".pgroup>h3").forEach(el=>el.addEventListener("click",()=>el.parentElement.classList.toggle("closed")));
+  box.querySelectorAll(".pitem").forEach(el=>{
+    el.addEventListener("dragstart",e=>{ e.dataTransfer.setData("text/flow-type", el.dataset.type); });
+    el.addEventListener("dblclick",()=>{
+      const r=vp.getBoundingClientRect();
+      const w=s2w(r.left+r.width/2, r.top+r.height/2);
+      const n=addNode(el.dataset.type, w.x-NW/2, w.y-40);
+      sel={kind:"node", id:n.id}; render(); renderProps(); save();
+    });
+  });
+}
+vp.addEventListener("dragover",e=>{ e.preventDefault(); });
+vp.addEventListener("drop",e=>{
+  e.preventDefault();
+  const type=e.dataTransfer.getData("text/flow-type");
+  if(!type||!T[type]) return;
+  const w=s2w(e.clientX,e.clientY);
+  const n=addNode(type, w.x-NW/2, w.y-17);
+  sel={kind:"node", id:n.id}; render(); renderProps(); save();
+});
+
+/* ═══════════════ view ═══════════════ */
+function fit(){
+  const ns=graph().nodes;
+  if(!ns.length){ view={x:80,y:80,k:1}; render(); return; }
+  let x1=1e9,y1=1e9,x2=-1e9,y2=-1e9;
+  for(const n of ns){
+    const t=typeOf(n);
+    const h=HH+PPad*2+(t.ins.length+t.outs.length)*PR+40;
+    x1=Math.min(x1,n.x); y1=Math.min(y1,n.y); x2=Math.max(x2,n.x+NW); y2=Math.max(y2,n.y+h);
+  }
+  const r=vp.getBoundingClientRect();
+  const k=Math.min(1.15, Math.max(0.25, Math.min((r.width-80)/(x2-x1), (r.height-80)/(y2-y1))));
+  view={k, x:(r.width-(x2-x1)*k)/2 - x1*k, y:(r.height-(y2-y1)*k)/2 - y1*k};
+  render();
+}
+
+/* ═══════════════ persistence / files ═══════════════ */
+function serialize(){
+  doc.name=$("#flowname").value||"Agent flow";
+  return JSON.stringify(doc, null, 2);
+}
+function save(){
+  DOCUMENT.revision++;
+  storeLocalDraft(serialize());
+  connQueueAutoPush();
+}
+function ownKeys(value,allowed,label){
+  if(!value||typeof value!=="object"||Array.isArray(value)) throw new Error(label+" must be an object");
+  for(const key of Object.keys(value)) if(!allowed.includes(key)) throw new Error(label+" has unknown field "+key);
+}
+function utf8Bytes(value){
+  let total=0;
+  for(const ch of value){ const cp=ch.codePointAt(0); total+=cp<=0x7f?1:cp<=0x7ff?2:cp<=0xffff?3:4; }
+  return total;
+}
+function rejectDuplicateJSON(raw){
+  let i=0;const space=()=>{while(/\s/.test(raw[i]||""))i++;};
+  const string=()=>{const start=i;if(raw[i++]!=="\"")throw new Error("expected JSON string");while(i<raw.length){if(raw[i]==="\"")return JSON.parse(raw.slice(start,++i));if(raw[i]==="\\")i+=2;else i++;}throw new Error("unterminated JSON string");};
+  const value=()=>{space();if(raw[i]==="{"){i++;space();const seen=new Set();if(raw[i]=== "}"){i++;return;}for(;;){space();const key=string();if(seen.has(key))throw new Error("duplicate JSON member "+key);seen.add(key);space();if(raw[i++]!==":")throw new Error("expected JSON colon");value();space();if(raw[i]=== "}"){i++;return;}if(raw[i++]!==",")throw new Error("expected JSON comma");}}
+    if(raw[i]==="["){i++;space();if(raw[i]==="]"){i++;return;}for(;;){value();space();if(raw[i]==="]"){i++;return;}if(raw[i++]!==",")throw new Error("expected JSON comma");}}
+    if(raw[i]==="\""){string();return;}const start=i;while(i<raw.length&&!/[\s,\]}]/.test(raw[i]))i++;if(start===i)throw new Error("expected JSON value");JSON.parse(raw.slice(start,i));};
+  value();space();if(i!==raw.length)throw new Error("unexpected JSON suffix");
+}
+function validateParam(value,contract,label){
+  if(contract.kind==="number"){
+    if(typeof value!=="number"||!Number.isFinite(value)||Math.abs(value)>1e9) throw new Error(label+" must be a bounded number");
+  }else{
+    if(typeof value!=="string"||utf8Bytes(value)>65536) throw new Error(label+" must be bounded text");
+    if(contract.kind==="select"&&!contract.opts.includes(value)) throw new Error(label+" is not an allowed option");
+  }
+}
+function detachedDocument(value){
+  const raw=typeof value==="string"?value:JSON.stringify(value);
+  if(utf8Bytes(raw)>NODE_LIMITS.max_document_bytes) throw new Error("flow document exceeds its byte limit");
+  if(typeof value==="string")rejectDuplicateJSON(raw);
+  const candidate=typeof value==="string"?JSON.parse(value):JSON.parse(raw);
+  ownKeys(candidate,["version","name","policies","graph","subflows"],"flow document");
+  if(candidate.version!==1||typeof candidate.name!=="string"||utf8Bytes(candidate.name)>512) throw new Error("not a flow.json");
+  if(candidate.policies!==undefined&&(!candidate.policies||typeof candidate.policies!=="object"||Array.isArray(candidate.policies))) throw new Error("policies must be an object");
+  if(candidate.policies!==undefined&&utf8Bytes(JSON.stringify(candidate.policies))>65536) throw new Error("policies exceed their byte limit");
+  if(!candidate.subflows||typeof candidate.subflows!=="object"||Array.isArray(candidate.subflows)) throw new Error("subflows must be an object");
+  const seenIDs=new Set(), seenSubflows=new Set();
+  let nodeCount=0,wireCount=0;
+  const portTypes=t=>Array.isArray(t)?t:[t];
+  const compatible=(input,output)=>portTypes(input).some(type=>portTypes(output).includes(type));
+  const walk=(g,depth,owner)=>{
+    if(depth>NODE_LIMITS.max_depth) throw new Error("subflow nesting exceeds its limit");
+    ownKeys(g,["nodes","wires"],"graph");
+    if(!Array.isArray(g.nodes)||!Array.isArray(g.wires)) throw new Error("graph nodes and wires must be arrays");
+    nodeCount+=g.nodes.length; wireCount+=g.wires.length;
+    if(nodeCount>NODE_LIMITS.max_nodes||wireCount>NODE_LIMITS.max_wires) throw new Error("flow graph exceeds its size limit");
+    const local=new Map();
+    let inputs=0,outputs=0;
+    for(const n of g.nodes){
+      ownKeys(n,["id","type","x","y","params"],"node");
+      if(typeof n.id!=="string"||!/^[A-Za-z][A-Za-z0-9_-]{0,127}$/.test(n.id)||seenIDs.has(n.id)) throw new Error("node id is invalid or duplicated");
+      const type=T[n.type];
+      if(!type||!Number.isFinite(n.x)||!Number.isFinite(n.y)||Math.abs(n.x)>1e6||Math.abs(n.y)>1e6) throw new Error("node type or position is invalid");
+      ownKeys(n.params,type.params.map(p=>p.k),"node params");
+      for(const [key,paramValue] of Object.entries(n.params)) validateParam(paramValue,type.params.find(p=>p.k===key),`node ${n.id} parameter ${key}`);
+      if(type.id==="sub.input") inputs++;
+      if(type.id==="sub.output") outputs++;
+      if(!owner&&type.fixed) throw new Error("fixed subflow nodes are not allowed in the main graph");
+      seenIDs.add(n.id); local.set(n.id,n);
+    }
+    if(owner&&(inputs!==1||outputs!==1)) throw new Error("each subflow requires one input and one output node");
+    const incoming=new Set(),edges=new Set();
+    for(const w of g.wires){
+      ownKeys(w,["from","to"],"wire");
+      if(!Array.isArray(w.from)||w.from.length!==2||!Array.isArray(w.to)||w.to.length!==2) throw new Error("wire endpoints are invalid");
+      const [fromID,fromPort]=w.from,[toID,toPort]=w.to;
+      const from=local.get(fromID),to=local.get(toID);
+      const out=from&&T[from.type].outs.find(p=>p.id===fromPort),input=to&&T[to.type].ins.find(p=>p.id===toPort);
+      const edge=`${fromID}\u0000${fromPort}\u0000${toID}\u0000${toPort}`;
+      const target=`${toID}\u0000${toPort}`;
+      if(!from||!to||from===to||!out||!input||!compatible(input.t,out.t)||edges.has(edge)||(!input.multi&&incoming.has(target))) throw new Error("wire ownership, type or multiplicity is invalid");
+      edges.add(edge); incoming.add(target);
+    }
+    for(const n of g.nodes){
+      if(!T[n.type].hasSub) continue;
+      const nested=candidate.subflows[n.id];
+      if(!nested||seenSubflows.has(n.id)) throw new Error("subtask has no uniquely owned subflow");
+      ownKeys(nested,["name","graph"],"subflow");
+      if(typeof nested.name!=="string"||utf8Bytes(nested.name)>512) throw new Error("subflow name is invalid");
+      seenSubflows.add(n.id); walk(nested.graph,depth+1,n.id);
+    }
+  };
+  walk(candidate.graph,0,null);
+  for(const key of Object.keys(candidate.subflows)) if(!seenSubflows.has(key)) throw new Error("subflow is not owned by a reachable subtask");
+  return candidate;
+}
+function canonicalJSON(value){
+  if(Array.isArray(value)) return `[${value.map(canonicalJSON).join(",")}]`;
+  if(value&&typeof value==="object") return `{${Object.keys(value).sort().map(key=>JSON.stringify(key)+":"+canonicalJSON(value[key])).join(",")}}`;
+  return JSON.stringify(value);
+}
+function load(json){
+  const d=detachedDocument(json);
+  doc=d; path=[]; sel=null;
+  DOCUMENT.revision++;
+  idc=1;
+  $("#flowname").value=doc.name||"Agent flow";
+  render(); renderProps(); fit();
+}
+function toast(msg){
+  const t=$("#toast"); t.textContent=msg; t.classList.add("show");
+  clearTimeout(toast._h); toast._h=setTimeout(()=>t.classList.remove("show"),1800);
+}
+
+/* ═══════════════ Multidex connection ═══════════════ */
+const DOCUMENT={revision:0};
+const CONN={ok:false,auto:false,timer:null,generation:0,base:""};
+const LIVE={es:null,generation:0,base:"",listTimer:null};
+const RUNTIME={config:null,selected:null,pending:false,error:"",draftRevision:0,draftSHA:"",sessions:[],sessionID:"",run:null,form:null,runSequence:0,listSequence:0,runRevision:0,eventRevision:0};
+const DRAFT_QUEUES=new Map();
+function profileKey(flow){ return flow?`${flow.id}@${flow.revision}`:""; }
+function selectedProfile(config=RUNTIME.config){ return config?.profiles?.find(profile=>profile.id===config.selected)||null; }
+function runtimeProfileName(profile){ return `${profile.name||profile.id} · r${profile.revision}`; }
+function servedByMdx(){ return /^https?:$/.test(location.protocol)&&location.pathname.includes("/flow-editor"); }
+function connBase(){
+  if(servedByMdx()) return "";
+  const host=$("#connHost").value.trim().replace(/^https?:\/\//,"").replace(/\/$/,"");
+  return "http://"+(host||"127.0.0.1:11111");
+}
+function currentTarget(){
+  const profile=RUNTIME.selected;
+  return profile?{base:CONN.base,generation:CONN.generation,profile:{id:profile.id,revision:profile.revision},draftRevision:RUNTIME.draftRevision,documentRevision:DOCUMENT.revision}:null;
+}
+function targetCurrent(target){ return !!target&&target.base===CONN.base&&target.generation===CONN.generation&&profileKey(target.profile)===profileKey(RUNTIME.selected); }
+function targetToken(target){ return encodeURIComponent((target.base||location.origin)+"|"+profileKey(target.profile)); }
+function localDraftKey(target){ return target?"mdx-flow-draft-v2:"+targetToken(target):""; }
+function storeLocalDraft(raw){ const target=currentTarget(); if(!target) return; try{ localStorage.setItem(localDraftKey(target),raw); }catch(_){} }
+function readLocalDraft(target){ try{ return localStorage.getItem(localDraftKey(target))||""; }catch(_){ return ""; } }
+function editorHeaders(){
+  const headers={"Content-Type":"application/json"};
+  try{ const prefix="multidex_csrf=",value=document.cookie.split(";").map(v=>v.trim()).find(v=>v.startsWith(prefix)); if(value) headers["X-Multidex-CSRF"]=decodeURIComponent(value.slice(prefix.length)); }catch(_){}
+  return headers;
+}
+function fullConfigUpdate(config,selected,changed){
+  return {expected_revision:config.revision,selected,profiles:config.profiles.map(profile=>({id:profile.id,expected_revision:profile.revision,name:profile.name,system:changed?.id===profile.id?changed.system:profile.system,mode:profile.mode,tool_action_limit:0}))};
+}
+function validConfig(config){
+  if(!config||config.schema!=="mdx-agent-flow-config/1"||!Number.isSafeInteger(config.revision)||config.revision<1||typeof config.selected!=="string"||!/^[A-Za-z][A-Za-z0-9_-]{0,127}$/.test(config.selected)||!Array.isArray(config.profiles)||!config.profiles.length)return false;
+  const ids=new Set();
+  for(const profile of config.profiles){
+    if(!profile||typeof profile!=="object"||typeof profile.id!=="string"||!/^[A-Za-z][A-Za-z0-9_-]{0,127}$/.test(profile.id)||ids.has(profile.id)||!Number.isSafeInteger(profile.revision)||profile.revision<1||typeof profile.name!=="string"||utf8Bytes(profile.name)>256||typeof profile.system!=="string"||!profile.system.trim()||utf8Bytes(profile.system)>8192||typeof profile.mode!=="string"||utf8Bytes(profile.mode)>64||!Number.isSafeInteger(profile.tool_action_limit)||profile.tool_action_limit<0||typeof profile.sha256!=="string")return false;
+    ids.add(profile.id);
+  }
+  return ids.has(config.selected);
+}
+function renderRuntimeProfile(){
+  const box=$("#runtimeProfile"); if(!box) return;
+  const profile=RUNTIME.selected;
+  const key=profileKey(profile),oldSystem=$("#runtimeSystem");
+  if(RUNTIME.form?.key===key&&oldSystem)RUNTIME.form.system=oldSystem.value;
+  if(!RUNTIME.form||RUNTIME.form.key!==key)RUNTIME.form={key,system:profile?.system||"",dirty:false};
+  const focused=document.activeElement?.id,selection=focused==="runtimeSystem"?[oldSystem?.selectionStart,oldSystem?.selectionEnd]:null;
+  const systemView=oldSystem?{scrollTop:oldSystem.scrollTop||0,height:oldSystem.style?.height||((oldSystem.offsetHeight||0)>0?oldSystem.offsetHeight+"px":"")}:null;
+  box.innerHTML=`<label for="runtimeSelect">${esc(tr("New conversations"))}</label><select id="runtimeSelect"></select>
+    <label for="runtimeSystem">${esc(tr("System instruction"))}</label><textarea id="runtimeSystem"></textarea>
+    <label for="runtimeMode">${esc(tr("Mode"))}</label><input id="runtimeMode" readonly>
+    <div class="runtime-actions"><button class="btn primary" id="runtimeSave">${esc(tr("Save settings"))}</button><button class="btn" id="runtimeRefresh">${esc(tr("Refresh"))}</button></div>
+    <p id="runtimeDescription"></p><p class="runtime-meta" id="runtimeIdentity"></p>
+    <p>${esc(tr("Existing conversations keep their flow. The canvas is a draft; editing it does not change the runtime."))}</p>
+    <div class="runtime-actions"><button class="btn" id="legacyImport">${esc(tr("Import legacy draft"))}</button></div>
+    <section id="runtimeRun"><label for="runtimeSession">${esc(tr("Observed run"))}</label><select id="runtimeSession"></select><div id="runtimeRunBody"></div></section>`;
+  const select=$("#runtimeSelect");
+  select.innerHTML=(RUNTIME.config?.profiles||[]).map(item=>`<option value="${esc(profileKey(item))}">${esc(runtimeProfileName(item))}</option>`).join("");
+  select.value=profileKey(profile); select.disabled=RUNTIME.pending||!profile;
+  $("#runtimeSystem").value=RUNTIME.form.system; $("#runtimeSystem").disabled=!profile||RUNTIME.pending;
+  if(systemView?.height)$("#runtimeSystem").style.height=systemView.height;
+  $("#runtimeMode").value=profile?.mode||"chat";
+  $("#runtimeSave").disabled=!profile||RUNTIME.pending;
+  $("#runtimeDescription").textContent=RUNTIME.error||(!profile?tr("Connect to choose a built-in flow"):RUNTIME.pending?tr("Loading…"):tr("Canvas drafts are presentation only."));
+  $("#runtimeIdentity").textContent=profile?`${profileKey(profile)} · ${profile.sha256||""}`:"";
+  const sessions=$("#runtimeSession"); sessions.innerHTML=RUNTIME.sessions.map(item=>`<option value="${esc(item.id)}">${esc(item.id)} · ${esc(item.state||"")}</option>`).join("");
+  sessions.value=RUNTIME.sessionID; sessions.disabled=!RUNTIME.sessions.length;
+  renderRunBody();
+  select.addEventListener("change",()=>{ const next=RUNTIME.config?.profiles.find(item=>profileKey(item)===select.value); if(next) void updateRuntimeSelection(next.id); });
+  $("#runtimeSave").addEventListener("click",()=>void saveRuntimeProfile());
+  $("#runtimeRefresh").addEventListener("click",()=>void connPing());
+  $("#legacyImport").addEventListener("click",()=>void importLegacyDraft());
+  sessions.addEventListener("change",()=>{ RUNTIME.sessionID=sessions.value;RUNTIME.run=null;RUNTIME.runRevision=0;RUNTIME.eventRevision=0;RUNTIME.runSequence++;renderRuntimeProfile();void refreshRun(currentTarget()); });
+  $("#runtimeSystem").addEventListener("input",()=>{RUNTIME.form.system=$("#runtimeSystem").value;RUNTIME.form.dirty=true;});
+  const restore=focused&&$("#"+focused);if(restore?.focus){restore.focus({preventScroll:true});if(selection&&restore.setSelectionRange)restore.setSelectionRange(selection[0],selection[1]);}
+  if(systemView)$("#runtimeSystem").scrollTop=systemView.scrollTop;
+}
+function renderRunBody(){
+  const box=$("#runtimeRunBody"); if(!box) return;
+  if(!RUNTIME.run){ box.innerHTML=`<div class="run-line">${tr(RUNTIME.sessions.length?"Select an observed conversation.":"No runs for this exact profile.")}</div>`; return; }
+  const {snapshot,jobs,turn,jobsUnavailable}=RUNTIME.run;
+  const steps=(turn?.steps||[]).map(step=>`${step.id}:${step.state}${step.request?.tool?`:${step.request.tool}`:""}`).join(" · ");
+  const jobText=(jobs||[]).map(job=>`${job.id}:${job.state}${job.purpose?`:${job.purpose}`:""}`).join(" · ");
+  box.innerHTML=`<div class="run-line mono">${esc(tr("Conversation"))} ${esc(snapshot.id)} · r${esc(snapshot.revision)}</div><div class="run-line mono">${esc(tr("Turn"))} ${esc(turn?.id||"none")} · ${esc(turn?.state||snapshot.state||"")}</div><div class="run-line mono">${esc(steps||tr("No tool steps"))}</div><div class="run-line mono">${esc(jobsUnavailable?tr("Worker jobs unavailable"):jobText||tr("No worker jobs"))}</div>`;
+}
+async function updateRuntimeSelection(id){
+  const target=currentTarget(),config=RUNTIME.config;if(!target||!config||RUNTIME.pending) return;
+  storeLocalDraft(serialize()); RUNTIME.pending=true;renderRuntimeProfile();
+  try{
+    const res=await fetch(target.base+"/api/v1/agent/flow/config",{method:"PUT",headers:editorHeaders(),body:JSON.stringify(fullConfigUpdate(config,id))});
+    const body=await res.json(); if(!res.ok||!validConfig(body)) throw new Error(body?.error||res.status);
+    if(!targetCurrent(target)) return;
+    storeLocalDraft(serialize());
+    CONN.generation++;closeLive();RUNTIME.config=body;RUNTIME.selected=selectedProfile(body);RUNTIME.form=null;RUNTIME.draftRevision=0;RUNTIME.draftSHA="";RUNTIME.sessions=[];RUNTIME.sessionID="";RUNTIME.run=null;RUNTIME.pending=false;RUNTIME.error="";
+    const next=currentTarget();next.documentRevision=DOCUMENT.revision;await loadProfileDraft(next);await loadRunSessions(next);liveStart(next);
+  }catch(err){ if(targetCurrent(target)) RUNTIME.error=tr("Profile selection failed")+": "+err.message; }
+  finally{ if(target.base===CONN.base&&target.generation===CONN.generation){RUNTIME.pending=false;renderRuntimeProfile();} }
+}
+async function saveRuntimeProfile(){
+  const target=currentTarget(),config=RUNTIME.config;if(!target||!config||RUNTIME.pending) return;
+  const system=$("#runtimeSystem").value;
+  if(!system.trim()||utf8Bytes(system)>8192){ RUNTIME.error=tr("System instruction must contain 1–8192 UTF-8 bytes.");renderRuntimeProfile();return; }
+  RUNTIME.pending=true;renderRuntimeProfile();
+  try{
+    const request=fullConfigUpdate(config,config.selected,{id:target.profile.id,system});
+    const res=await fetch(target.base+"/api/v1/agent/flow/config",{method:"PUT",headers:editorHeaders(),body:JSON.stringify(request)});
+    const body=await res.json();if(!res.ok||!validConfig(body)) throw new Error(body?.error||res.status);
+    if(!targetCurrent(target)) return;
+    const accepted=selectedProfile(body),sameIdentity=profileKey(accepted)===profileKey(RUNTIME.selected);
+    if(sameIdentity){RUNTIME.config=body;RUNTIME.selected=accepted;RUNTIME.form={key:profileKey(accepted),system:accepted.system,dirty:false};RUNTIME.pending=false;RUNTIME.error="";renderRuntimeProfile();return;}
+    CONN.generation++;closeLive();RUNTIME.config=body;RUNTIME.selected=accepted;RUNTIME.form=null;RUNTIME.draftRevision=0;RUNTIME.draftSHA="";RUNTIME.sessions=[];RUNTIME.sessionID="";RUNTIME.run=null;RUNTIME.pending=false;RUNTIME.error="";
+    storeLocalDraft(serialize());connQueueAutoPush();const next=currentTarget();await loadRunSessions(next);liveStart(next);
+  }catch(err){if(targetCurrent(target))RUNTIME.error=tr("Settings save failed")+": "+err.message;}
+  finally{if(target.base===CONN.base&&target.generation===CONN.generation){RUNTIME.pending=false;renderRuntimeProfile();}}
+}
+async function loadProfileDraft(target){
+  if(!target) return false;
+  const query=`?profile=${encodeURIComponent(target.profile.id)}&revision=${target.profile.revision}`;
+  try{
+    const res=await fetch(target.base+"/api/v1/agent/flow/draft"+query,{method:"GET"});const body=await res.json();
+    if(!res.ok) throw new Error(body?.error||res.status);if(!targetCurrent(target)) return false;
+    if(profileKey(body.profile)!==profileKey(target.profile)) throw new Error("draft owner differs");
+    RUNTIME.draftRevision=Number(body.revision)||0;RUNTIME.draftSHA=body.sha256||"";
+    const queue=DRAFT_QUEUES.get(draftQueueKey(target));if(queue&&!queue.running&&!queue.pending)queue.revision=RUNTIME.draftRevision;
+    if(DOCUMENT.revision!==target.documentRevision){storeLocalDraft(serialize());return false;}
+    const local=readLocalDraft(target);
+    if(local){try{load(local);return true;}catch(_){}}
+    if(body.document){load(body.document);storeLocalDraft(serialize());return true;}
+    return await buildDefault(target);
+  }catch(err){if(targetCurrent(target))RUNTIME.error=tr("Draft load failed")+": "+err.message;return false;}
+}
+async function pushCaptured(target,raw){
+  if(!target) return false;
+  const expected=Number(target.draftRevision)||0;
+  let intended;
+  try{
+    intended=detachedDocument(raw);
+    const res=await fetch(target.base+"/api/v1/agent/flow/draft",{method:"PUT",headers:editorHeaders(),body:JSON.stringify({profile:target.profile,expected_revision:expected,document:intended})});
+    const body=await res.json();if(!res.ok)throw new Error(body?.error||res.status);
+    if(profileKey(body.profile)!==profileKey(target.profile)||!Number.isSafeInteger(body.revision)||body.revision<expected)throw new Error("draft receipt identity differs");
+    if(!targetCurrent(target)) return {ok:true,revision:body.revision};
+    RUNTIME.draftRevision=Number(body.revision)||0;RUNTIME.draftSHA=body.sha256||"";CONN.ok=true;connStatus("ok",`${tr("Draft saved")} · r${RUNTIME.draftRevision}`);renderRuntimeProfile();return {ok:true,revision:RUNTIME.draftRevision};
+  }catch(err){
+    try{
+      const query=`?profile=${encodeURIComponent(target.profile.id)}&revision=${target.profile.revision}`;
+      const readback=await fetch(target.base+"/api/v1/agent/flow/draft"+query),body=await readback.json();
+      if(readback.ok&&profileKey(body.profile)===profileKey(target.profile)&&body.document&&canonicalJSON(body.document)===canonicalJSON(intended)){
+        if(targetCurrent(target)){RUNTIME.draftRevision=Number(body.revision)||0;RUNTIME.draftSHA=body.sha256||"";CONN.ok=true;connStatus("ok",`${tr("Draft saved")} · r${RUNTIME.draftRevision}`);renderRuntimeProfile();}
+        return {ok:true,revision:Number(body.revision)||expected};
+      }
+    }catch(_){}
+    if(targetCurrent(target)){CONN.ok=false;connStatus("bad",tr("Delivery failed")+": "+err.message);}return {ok:false,revision:expected};
+  }
+}
+function draftQueueKey(target){return target.base+"|"+profileKey(target.profile);}
+function queueDraftSave(target,raw,delay){
+  if(!target)return Promise.resolve(false);
+  const key=draftQueueKey(target);let queue=DRAFT_QUEUES.get(key);
+  if(!queue){queue={revision:Number(target.draftRevision)||0,pending:null,running:false,timer:null,waiters:[]};DRAFT_QUEUES.set(key,queue);}
+  if(!queue.running&&!queue.pending&&Number(target.draftRevision)>queue.revision)queue.revision=Number(target.draftRevision);
+  queue.pending={target:{...target},raw};
+  return new Promise(resolve=>{
+    queue.waiters.push(resolve);if(queue.running)return;
+    clearTimeout(queue.timer);if(delay<=0)void drainDraftQueue(queue);else queue.timer=setTimeout(()=>void drainDraftQueue(queue),delay);
+  });
+}
+async function drainDraftQueue(queue){
+  if(queue.running)return;queue.running=true;let last=false;
+  try{while(queue.pending){
+    const job=queue.pending;queue.pending=null;job.target.draftRevision=queue.revision;
+    const outcome=await pushCaptured(job.target,job.raw);last=!!outcome?.ok;
+    if(!last){queue.pending=null;break;}queue.revision=outcome.revision;
+  }}finally{queue.running=false;const waiters=queue.waiters.splice(0);for(const resolve of waiters)resolve(last);}
+}
+async function connPush(){return queueDraftSave(currentTarget(),serialize(),0);}
+function connQueueAutoPush(){
+  if(!CONN.auto||!CONN.ok) return;
+  void queueDraftSave(currentTarget(),serialize(),900);
+}
+function closeLive(){if(LIVE.es){try{LIVE.es.close();}catch(_){}LIVE.es=null;}clearTimeout(LIVE.listTimer);LIVE.listTimer=null;RUNTIME.listSequence++;LIVE.base="";LIVE.generation=0;}
+function queueRunSessions(target,es=LIVE.es){clearTimeout(LIVE.listTimer);LIVE.listTimer=setTimeout(()=>{LIVE.listTimer=null;if(LIVE.es===es&&targetCurrent(target))void loadRunSessions(target);},100);}
+function liveStart(target){
+  if(!target||LIVE.es&&LIVE.base===target.base&&LIVE.generation===target.generation)return;closeLive();
+  let es;try{es=new EventSource(target.base+"/api/v1/events");}catch(_){return;}
+  LIVE.es=es;LIVE.base=target.base;LIVE.generation=target.generation;
+  es.addEventListener("agent_session_changed",event=>{let payload;try{payload=JSON.parse(event.data);}catch(_){return;}if(LIVE.es!==es||!targetCurrent(target))return;if(payload?.session_id!==RUNTIME.sessionID){queueRunSessions(target,es);return;}const revision=Number(payload.revision)||0;if(revision&&revision<RUNTIME.eventRevision)return;RUNTIME.eventRevision=Math.max(RUNTIME.eventRevision,revision);void refreshRun(target,payload.turn_id||"",revision);});
+  es.addEventListener("connected",()=>{if(LIVE.es===es&&targetCurrent(target))queueRunSessions(target,es);});es.onerror=()=>{};
+}
+async function loadRunSessions(target){
+  if(!target)return;const sequence=++RUNTIME.listSequence;
+  try{const res=await fetch(target.base+"/api/v1/agent/sessions?limit=100");const body=await res.json();if(!res.ok)throw new Error(body?.error||res.status);if(!targetCurrent(target))return;
+    if(sequence!==RUNTIME.listSequence)return;const sessions=(body.sessions||[]).filter(item=>profileKey(item.flow?.profile)===profileKey(target.profile)),selected=RUNTIME.sessions.find(item=>item.id===RUNTIME.sessionID&&profileKey(item.flow?.profile)===profileKey(target.profile));if(selected&&!sessions.some(item=>item.id===selected.id))sessions.push(selected);RUNTIME.sessions=sessions;
+    if(!RUNTIME.sessions.some(item=>item.id===RUNTIME.sessionID)){RUNTIME.sessionID=RUNTIME.sessions[0]?.id||"";RUNTIME.run=null;RUNTIME.runRevision=0;RUNTIME.eventRevision=0;RUNTIME.runSequence++;}
+    renderRuntimeProfile();if(RUNTIME.sessionID)await refreshRun(target);
+  }catch(err){if(sequence===RUNTIME.listSequence&&targetCurrent(target)){RUNTIME.error=tr("Run list failed")+": "+err.message;renderRuntimeProfile();}}
+}
+async function refreshRun(target,turnID="",eventRevision=0){
+  const sessionID=RUNTIME.sessionID,sequence=++RUNTIME.runSequence;if(!target||!sessionID)return;
+  try{const [sessionResult,jobsResult]=await Promise.allSettled([fetch(target.base+`/api/v1/agent/sessions/${encodeURIComponent(sessionID)}?limit=200`),fetch(target.base+`/api/v1/agent/sessions/${encodeURIComponent(sessionID)}/jobs?limit=100`)]);
+    if(sessionResult.status!=="fulfilled")throw sessionResult.reason;const sessionRes=sessionResult.value,snapshot=await sessionRes.json();if(!sessionRes.ok)throw new Error(snapshot?.error||sessionRes.status);
+    let jobsUnavailable=true,jobBody={jobs:[]};if(jobsResult.status==="fulfilled"&&jobsResult.value.ok){jobBody=await jobsResult.value.json();jobsUnavailable=false;}
+    if(sequence!==RUNTIME.runSequence||!targetCurrent(target)||sessionID!==RUNTIME.sessionID||snapshot.id!==sessionID||profileKey(snapshot.flow?.profile)!==profileKey(target.profile))return;
+    const revision=Number(snapshot.revision)||0;if(revision<RUNTIME.runRevision||eventRevision&&revision<eventRevision)return;
+    const turn=turnID?(snapshot.active?.id===turnID?snapshot.active:snapshot.turns?.find(item=>item.id===turnID)):snapshot.active||snapshot.turns?.[snapshot.turns.length-1];
+    if(turnID&&!turn)return;
+    const jobs=(jobBody.jobs||[]).filter(job=>job.parent_session_id===sessionID&&(!turn||job.parent_turn_id===turn.id));RUNTIME.runRevision=revision;RUNTIME.run={snapshot,turn,jobs,jobsUnavailable};renderRuntimeProfile();
+  }catch(err){if(sequence===RUNTIME.runSequence&&targetCurrent(target)&&sessionID===RUNTIME.sessionID){RUNTIME.error=tr("Run read failed")+": "+err.message;renderRuntimeProfile();}}
+}
+async function importLegacyDraft(){
+  const target=currentTarget(),generation=CONN.generation,documentRevision=DOCUMENT.revision;
+  let raw="";try{raw=localStorage.getItem("mdx-flow-draft")||"";}catch(_){}
+  try{if(!raw){if(!target)return;const res=await fetch(target.base+"/api/v1/agent/flow/draft/legacy");const body=await res.json();if(!res.ok)throw new Error(body?.error||res.status);if(!targetCurrent(target)||DOCUMENT.revision!==documentRevision)return;if(!body.available)throw new Error("no legacy draft");raw=body.text;}
+    if(generation!==CONN.generation||target&&!targetCurrent(target)||DOCUMENT.revision!==documentRevision)return;
+    const candidate=detachedDocument(raw);if(!confirm(tr("Import the legacy presentation draft?")))return;load(candidate);save();toast(tr("Scheme loaded"));
+  }catch(err){toast(tr("Could not read: ")+err.message);}
+}
+function connStatus(cls, text){
+  const d=$("#connDot");
+  d.className=""; d.id="connDot"; if(cls) d.classList.add(cls);
+  d.title=text||"";
+  $("#hint").textContent=text||tr("LMB — select and drag · background — pan · wheel — zoom · Del — delete · Esc — cancel · double-click a Subtask — its scheme");
+}
+async function connPing(){
+  const base=connBase(),generation=++CONN.generation,startDocumentRevision=DOCUMENT.revision;clearTimeout(CONN.timer);closeLive();CONN.base=base;CONN.ok=false;RUNTIME.config=null;RUNTIME.selected=null;RUNTIME.form=null;RUNTIME.pending=true;RUNTIME.error="";RUNTIME.sessions=[];RUNTIME.sessionID="";RUNTIME.run=null;renderRuntimeProfile();
+  try{
+    const res=await fetch(base+"/api/v1/agent/flow/config",{method:"GET"}),body=await res.json();if(!res.ok||!validConfig(body))throw new Error(body?.error||res.status);
+    if(generation!==CONN.generation||base!==connBase())return false;
+    RUNTIME.config=body;RUNTIME.selected=selectedProfile(body);CONN.ok=true;connStatus("ok",tr("Connected"));
+    setPref("mdxflow_host", $("#connHost").value.trim());
+    const target=currentTarget();target.documentRevision=startDocumentRevision;await loadProfileDraft(target);await loadRunSessions(target);liveStart(target);
+    return true;
+  }catch(err){
+    if(generation!==CONN.generation||base!==connBase())return false;CONN.ok=false;RUNTIME.error=tr("Connection failed")+": "+err.message;connStatus("bad",tr("Offline"));
+    return false;
+  }finally{
+    if(generation===CONN.generation){RUNTIME.pending=false;renderRuntimeProfile();}
+  }
+}
+
+/* ═══════════════ chrome (retranslatable UI) ═══════════════ */
+function applyChrome(){
+  const tb=$("#tbButtons");
+  tb.innerHTML=`
+    <button class="btn" id="bDefault">${esc(tr("Default scheme"))}</button>
+    <button class="btn" id="bNew">${esc(tr("Clear"))}</button>
+    <button class="btn" id="bOpen">${esc(tr("Open…"))}</button>
+    <button class="btn" id="bCopy">${esc(tr("Copy JSON"))}</button>
+    <button class="btn primary" id="bSave">${esc(tr("Save flow.json"))}</button>`;
+  $("#bConnect").textContent=tr("Connect");
+  $("#bPush").textContent=tr("Save draft on instance");
+  $("#autoLbl").textContent=tr("Auto-save draft");
+  $("#legend").innerHTML=`
+    <span><i style="background:var(--t-text)"></i>${esc(tr("text"))}</span>
+    <span><i style="background:var(--t-data)"></i>${esc(tr("data"))}</span>
+    <span><i style="background:var(--t-reply)"></i>${esc(tr("reply"))}</span>
+    <span><i style="background:var(--t-signal)"></i>${esc(tr("turn"))}</span>`;
+  if(!CONN.ok) connStatus("", "");
+  $("#bSave").addEventListener("click",()=>{
+    const blob=new Blob([serialize()],{type:"application/json"});
+    const a=document.createElement("a");
+    a.href=URL.createObjectURL(blob); a.download="flow.json"; a.click();
+    URL.revokeObjectURL(a.href);
+    toast(tr("flow.json saved"));
+  });
+  $("#bCopy").addEventListener("click",async()=>{
+    try{ await navigator.clipboard.writeText(serialize()); toast(tr("JSON copied")); }
+    catch(_){ toast(tr("Clipboard unavailable — use Save")); }
+  });
+  $("#bOpen").addEventListener("click",()=>$("#fileIn").click());
+  $("#bNew").addEventListener("click",()=>{
+    if(!confirm(tr("Clear the canvas? The current scheme will be forgotten."))) return;
+    doc=emptyDoc(); path=[]; sel=null; idc=1;
+    $("#flowname").value=doc.name; render(); renderProps(); fit(); save();
+  });
+  $("#bDefault").addEventListener("click",async()=>{
+    if(!confirm(tr("Load the example draft? The canvas will be replaced."))) return;
+    if(await buildDefault(currentTarget())){ save(); toast(tr("Default scheme")); }
+  });
+}
+$("#fileIn").addEventListener("change",e=>{
+  const f=e.target.files[0]; if(!f) return;
+  const r=new FileReader(),target=currentTarget(),generation=CONN.generation,documentRevision=DOCUMENT.revision;
+  r.onload=()=>{ try{ if(generation!==CONN.generation||target&&!targetCurrent(target)||DOCUMENT.revision!==documentRevision)return;load(r.result); save(); toast(tr("Scheme loaded")); }catch(err){ toast(tr("Could not read: ")+err.message); } };
+  r.readAsText(f);
+  e.target.value="";
+});
+$("#flowname").addEventListener("input", save);
+$("#bConnect").addEventListener("click", connPing);
+$("#bPush").addEventListener("click", async()=>{ if(await connPush()) setPref("mdxflow_host", $("#connHost").value.trim()); });
+$("#autoChk").addEventListener("change",e=>{
+  CONN.auto=e.target.checked;
+  setPref("mdxflow_auto", CONN.auto?"1":"0");
+  if(CONN.auto) connQueueAutoPush();
+});
+$("#connHost").addEventListener("keydown",e=>{ if(e.key==="Enter") connPing(); });
+$("#connHost").addEventListener("input",()=>{
+  if(servedByMdx()) return;
+  ++CONN.generation;clearTimeout(CONN.timer);closeLive();CONN.ok=false;CONN.base=connBase();RUNTIME.config=null;RUNTIME.selected=null;RUNTIME.pending=false;RUNTIME.error="";RUNTIME.sessions=[];RUNTIME.sessionID="";RUNTIME.run=null;renderRuntimeProfile();connStatus("","");
+});
+
+/* language selector */
+(function initLang(){
+  const sel=$("#langSel");
+  sel.innerHTML=LANGS.map(([code,label])=>`<option value="${code}"${code===LANG?" selected":""}>${label}</option>`).join("");
+  sel.addEventListener("change",()=>{
+    LANG=sel.value; setPref("mdxflow_lang", LANG);
+    applyChrome(); buildPalette(); render(); renderProps();
+  });
+})();
+
+/* ═══════════════ example draft (not an executable runtime) ═══════════════ */
+async function buildDefault(target=currentTarget()){
+  const before=serialize(),base=target?.base??connBase(),generation=target?.generation??CONN.generation;
+  try{
+    const res=await fetch(base+"/flow-editor/flow.default.json");
+    if(!res.ok) throw new Error(res.status);
+    const raw=await res.text();
+    // Do not overwrite edits or a different connection made during the fetch.
+    if((target?!targetCurrent(target):(base!==connBase()||generation!==CONN.generation))||before!==serialize()) return false;
+    load(raw);
+    storeLocalDraft(serialize());
+    return true;
+  }catch(_){ toast(tr("Could not load the example draft")); return false; }
+}
+/* ═══════════════ boot ═══════════════ */
+applyChrome();
+buildPalette();
+/* Served by Multidex → this origin always wins; a cookie from another
+   instance must not point a freshly opened editor elsewhere. */
+$("#connHost").value = servedByMdx() ? location.host : (pref("mdxflow_host") || "127.0.0.1:11111");
+$("#connHost").disabled=servedByMdx();
+CONN.auto = pref("mdxflow_auto")==="1";
+$("#autoChk").checked = CONN.auto;
+// Legacy local drafts remain untouched until the explicit import action.
+doc=emptyDoc();path=[];sel=null;idc=1;render();renderProps();
+if(servedByMdx()) void connPing(); else void buildDefault(null);
+window.addEventListener("resize",()=>render());
+</script>
+</body>
+</html>

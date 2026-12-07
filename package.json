@@ -1,0 +1,10 @@
+{
+  "name": "multidex-app-scripts",
+  "private": true,
+  "description": "Build scripts for Multidex. Not published to npm.",
+  "scripts": {
+    "build": "node scripts/build-app.js",
+    "build:no-engine": "node scripts/build-app.js --no-builtin-engine"
+  },
+  "license": "BSD-3-Clause"
+}

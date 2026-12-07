@@ -1,0 +1,259 @@
+{
+  "schemaVersion": 1,
+  "model": {
+    "repo": "prism-ml/Ternary-Bonsai-2-27B-gguf",
+    "revision": "6ed5e12bf84b7a63069882c91dd9e9218647d17b",
+    "file": "Ternary-Bonsai-2-27B-PQ2_0.gguf",
+    "bytes": 7206168928,
+    "sha256": "3907dc1658db1f78a9826bf8d5bcb8dc65db0d466388937af57f2294fae62ec1"
+  },
+  "nativeAssets": {
+    "wllama.js": {
+      "bytes": 139049,
+      "sha256": "139aee14a5667e868037a1a7e74b580213cca8919215282b6dbf5c801775aacc"
+    },
+    "wllama.wasm": {
+      "bytes": 8042158,
+      "sha256": "258d9d5928bd502fb3c32a93b7e819e399ed89f7d0c7c184f9bab653495c95b3"
+    }
+  },
+  "previousNativeAssets": {
+    "wllama.wasm": {
+      "bytes": 8037377,
+      "sha256": "82c6651bd460281126f38c929c1946c0eafe730ee0d490c2cd4bc76f88754b5c"
+    },
+    "note": "The 27B WebGPU smoke and the WebGPU numerical fixtures below were measured with this WASM and the same JS. The 2026-09-26 dialog park/restore rebuild (prefix.patch only: prefix state ops and the glue/transfer buffers) re-ran just the wasm PQ2 block 128 and 1024 fixtures, with identical comparison counts and maximum errors."
+  },
+  "reference": {
+    "tag": "prism-b10709-9a9394a",
+    "commit": "9a9394a895b96003ca842a6041cb28ac49a108f7",
+    "context": 2048,
+    "messages": [
+      {
+        "role": "system",
+        "content": "You are a helpful assistant."
+      },
+      {
+        "role": "user",
+        "content": "What is the capital of France? Answer with one word."
+      }
+    ],
+    "promptTokenIds": [
+      248045,
+      8678,
+      198,
+      2523,
+      513,
+      264,
+      10631,
+      17313,
+      13,
+      248046,
+      198,
+      248045,
+      846,
+      198,
+      3710,
+      369,
+      279,
+      6511,
+      314,
+      9338,
+      30,
+      21134,
+      440,
+      799,
+      3299,
+      13,
+      248046,
+      198,
+      248045,
+      74455,
+      198,
+      248068,
+      271,
+      248069,
+      271
+    ],
+    "expectedText": "Paris",
+    "generatedTokensIncludingEOS": [
+      57590,
+      248046
+    ]
+  },
+  "webgpu": {
+    "adapter": "Intel xe-lpg",
+    "firstLoad": {
+      "nGraphSplits": 1,
+      "opsOnCpu": 0,
+      "layersGpu": {
+        "offloaded": 65,
+        "total": 65
+      },
+      "flashAttention": false,
+      "cacheTypeK": "f32",
+      "cacheTypeV": "f32",
+      "webgpuExecutionMode": "webgpu-f16",
+      "modelBufferBytes": 7195055882
+    },
+    "secondLoad": {
+      "nGraphSplits": 1,
+      "opsOnCpu": 0,
+      "layersGpu": {
+        "offloaded": 65,
+        "total": 65
+      },
+      "flashAttention": false,
+      "cacheTypeK": "f32",
+      "cacheTypeV": "f32",
+      "webgpuExecutionMode": "webgpu-f16",
+      "modelBufferBytes": 7195055882
+    },
+    "first": {
+      "text": "Paris",
+      "reasoningText": "",
+      "tokenIds": [
+        57590
+      ],
+      "tokenTrace": [
+        {
+          "selected": {
+            "id": 57590,
+            "logprob": -0.0007645429577678442
+          },
+          "topCandidates": [
+            {
+              "id": 57590,
+              "logprob": -0.0007645429577678442
+            },
+            {
+              "id": 4132,
+              "logprob": -7.943528652191162
+            },
+            {
+              "id": 248046,
+              "logprob": -9.386270523071289
+            },
+            {
+              "id": 47358,
+              "logprob": -9.632192611694336
+            },
+            {
+              "id": 760,
+              "logprob": -9.900426864624023
+            }
+          ]
+        }
+      ],
+      "finishReason": null,
+      "toolCalls": [],
+      "usage": {
+        "promptTokens": 35,
+        "completionTokens": 1,
+        "totalTokens": 36
+      },
+      "timings": {
+        "promptTokensPerSecond": 1.262801196125293,
+        "predictedTokensPerSecond": 1000000
+      },
+      "prefixCache": null
+    },
+    "second": {
+      "text": "Paris",
+      "reasoningText": "",
+      "tokenIds": [
+        57590
+      ],
+      "tokenTrace": [
+        {
+          "selected": {
+            "id": 57590,
+            "logprob": -0.0007645429577678442
+          },
+          "topCandidates": [
+            {
+              "id": 57590,
+              "logprob": -0.0007645429577678442
+            },
+            {
+              "id": 4132,
+              "logprob": -7.943528652191162
+            },
+            {
+              "id": 248046,
+              "logprob": -9.386270523071289
+            },
+            {
+              "id": 47358,
+              "logprob": -9.632192611694336
+            },
+            {
+              "id": 760,
+              "logprob": -9.900426864624023
+            }
+          ]
+        }
+      ],
+      "finishReason": null,
+      "toolCalls": [],
+      "usage": {
+        "promptTokens": 35,
+        "completionTokens": 1,
+        "totalTokens": 36
+      },
+      "timings": {
+        "promptTokensPerSecond": 1.2317255478987976,
+        "predictedTokensPerSecond": 1000000
+      },
+      "prefixCache": null
+    },
+    "cacheOnlyReload": {
+      "modelId": "27b_v2_pq2",
+      "downloadBytes": 7206168928,
+      "fromCache": true
+    },
+    "networkModelDownloads": 0
+  },
+  "numericalFixtures": [
+    {
+      "type": "PQ2",
+      "block": 128,
+      "backend": "wasm",
+      "comparisons": 1542,
+      "maxLogprobError": 2.574920654296875e-05
+    },
+    {
+      "type": "PQ2",
+      "block": 1024,
+      "backend": "wasm",
+      "comparisons": 1285,
+      "maxLogprobError": 0.00096893310546875
+    },
+    {
+      "type": "PQ2",
+      "block": 1024,
+      "backend": "webgpu-f16",
+      "comparisons": 1285,
+      "maxLogprobError": 0.0007162094116210938
+    },
+    {
+      "type": "PQ2",
+      "block": 1024,
+      "backend": "webgpu-f32",
+      "comparisons": 1285,
+      "maxLogprobError": 2.384185791015625e-06
+    },
+    {
+      "type": "Q1",
+      "backend": "webgpu",
+      "comparisons": 1542,
+      "maxLogprobError": 4.76837158203125e-07
+    },
+    {
+      "type": "Q2",
+      "backend": "webgpu",
+      "comparisons": 1542,
+      "maxLogprobError": 4.76837158203125e-07
+    }
+  ]
+}

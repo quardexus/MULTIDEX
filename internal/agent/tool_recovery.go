@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026 Quardexus
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+
+	"github.com/quardexus/multidex/internal/inference"
+)
+
+func toolReplyFailure(code string, err error) ToolReceipt {
+	receipt := toolFailure(code, err)
+	if code == "invalid_tool_call" || code == "incomplete_tool_reply" {
+		receipt.Error.Hint = toolReplyFormatHint
+	}
+	return receipt
+}
+
+func toolInputFailure(mode, name string, input map[string]interface{}, err error) ToolReceipt {
+	receipt := toolFailure("invalid_args", err)
+	if hasAutomaticMemory(mode) {
+		if name == "instructions.read" {
+			receipt.Error.Hint = instructionTopicHint(mode)
+			return receipt
+		}
+		schema, _ := json.Marshal(input)
+		hint := "Correct all arguments using this input schema: " + string(schema)
+		if len(hint) > 512 {
+			hint = "Read instructions.read with topic " + toolTopic(name) + " for the exact input schema, then correct all arguments together."
+		}
+		receipt.Error.Hint = hint
+	}
+	return receipt
+}
+
+func appendToolObservation(messages []inference.Message, step ToolStep, notice string) []inference.Message {
+	return append(messages, inference.Message{Role: "assistant", Content: step.Reply},
+		inference.Message{Role: "user", Content: toolObservationWithProgress(step, notice)})
+}
+
+// Exhaustion is still bounded, but the user gets an explanation of the actual
+// completed and remaining work instead of an empty turn. This last generation
+// cannot dispatch tools, including tools emitted by the provider's own runner.
+func (s *Service) finishToolResponse(ctx context.Context, conv *conversation, run *activeTurn, turn Turn, system string, messages []inference.Message, code, detail string) (inference.Result, error) {
+	notice := executionLimitNotice(detail)
+	messages = append(messages, notice)
+	if run.quotaLoop != nil {
+		run.quotaLoop.FinalCode, run.quotaLoop.FinalDetail = code, detail
+	}
+	return s.finishToolResponseWithMessages(ctx, conv, run, turn, system, messages, code, detail)
+}
+
+func executionLimitNotice(detail string) inference.Message {
+	return inference.Message{Role: "user", Content: "[Multidex execution limit] No further tool calls can execute in this turn. Answer the user in ordinary text using the receipts already collected. State what was completed and what remains unresolved; do not claim unfinished work succeeded. Reason: " + detail}
+}
+
+func (s *Service) finishToolResponseWithMessages(ctx context.Context, conv *conversation, run *activeTurn, turn Turn, system string, messages []inference.Message, code, detail string) (inference.Result, error) {
+	callContext := ctx
+	var result inference.Result
+	var err error
+	for {
+		result, err = s.generate(callContext, conv, run, turn, system, messages, true)
+		var pressure *contextPressure
+		if !errors.As(err, &pressure) {
+			break
+		}
+		working, compactErr := s.attemptAutomaticContext(ctx, conv, run, turn)
+		if compactErr != nil {
+			return result, compactErr
+		}
+		canContinue := automaticContextSeriesContinues(conv, run, turn.Context, messages, working)
+		assembly := working.Assembly
+		turn.Context = &assembly
+		messages = working.Messages
+		if loop := run.quotaLoop; loop != nil {
+			review := planReconciliation{pending: loop.PlanReviewPending, candidate: loop.PlanReviewCandidate}
+			messages = review.withCandidate(messages)
+		}
+		messages = append(messages, executionLimitNotice(detail))
+		callContext = ctx
+		if !canContinue {
+			callContext = context.WithValue(ctx, automaticContextAttemptKey{}, true)
+		}
+	}
+	if err != nil {
+		return result, err
+	}
+	request, parseErr := parseToolReplyForTurn(result.Text, turn.Mode, conv, run)
+	if request != nil || parseErr != nil || (incompleteFinish(result.FinishReason) && possibleToolReply(result.Text)) {
+		s.update(conv, run, func(current *Turn, _ *LiveState) { current.PendingReply = result.Text; current.Draft = "" })
+		result.Text = ""
+		return result, &Error{Code: code, Detail: detail}
+	}
+	continuedMessages, continued, steeringErr := s.applyQueuedSteeringAfter(ctx, conv, run, messages, &result)
+	if steeringErr != nil {
+		return result, steeringErr
+	}
+	if continued {
+		// A new user input can still receive an answer inside this flow, but
+		// does not reset exhausted error-recovery attempts.
+		return s.finishToolResponse(ctx, conv, run, turn, system, continuedMessages, code, detail)
+	}
+	return result, nil
+}
+
+// Certainty and side effects are separate. A lost read can be retried; a lost
+// write requires reconciliation. Only host-recorded contracts determine this.
+func toolStepMayMutate(step ToolStep) bool {
+	if step.Request == nil || step.Intent == nil {
+		return true
+	}
+	switch step.Request.Name {
+	case "instructions.read", "apps.list", "apps.describe", "results.read", "file.read", "schedules.list", "history.search", "history.read", "sources.versions", "sources.list", "sources.read", "sources.search", "ui.windows", "workers.list", "workers.get", "context.status":
+		return false
+	case "apps.call":
+		var contract struct {
+			Tool struct {
+				SideEffects string `json:"side_effects"`
+			} `json:"contract"`
+		}
+		return json.Unmarshal(step.Intent.Contract, &contract) != nil || contract.Tool.SideEffects != "read"
+	case "ui.call":
+		var args struct {
+			Action string `json:"action"`
+		}
+		if json.Unmarshal(step.Intent.Args, &args) == nil {
+			switch args.Action {
+			case "snapshot", "query", "wait_for":
+				return false
+			}
+		}
+	}
+	return true
+}

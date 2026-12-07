@@ -1,0 +1,149 @@
+{
+  "release": "0.7.23",
+  "date": "2026-09-27",
+  "nativeAssets": {
+    "wllama.js": {
+      "bytes": 139049,
+      "sha256": "139aee14a5667e868037a1a7e74b580213cca8919215282b6dbf5c801775aacc"
+    },
+    "wllama.wasm": {
+      "bytes": 8042264,
+      "sha256": "0829d9fd7043d582bac6c47f6fc4b1e85c9146dc58601843366d6ec663577f56"
+    }
+  },
+  "model": {
+    "repo": "prism-ml/Ternary-Bonsai-2-27B-gguf",
+    "revision": "6ed5e12bf84b7a63069882c91dd9e9218647d17b",
+    "file": "Ternary-Bonsai-2-27B-PQ2_0.gguf",
+    "bytes": 7206168928,
+    "sha256": "3907dc1658db1f78a9826bf8d5bcb8dc65db0d466388937af57f2294fae62ec1"
+  },
+  "queue": {
+    "maxInflightBatches": 2,
+    "kernelsPerBatch": 64,
+    "waitTimeoutMs": 30000
+  },
+  "reproducibility": {
+    "sourcePatchReplay": true,
+    "independentTreeMatchesContract": true
+  },
+  "fullModelSmoke": {
+    "adapter": "Intel xe-lpg",
+    "elapsedMs": 348406,
+    "networkModelDownloads": 0,
+    "cacheOnlyReload": true,
+    "firstLoad": {
+      "context": {
+        "size": 163840,
+        "trainingSize": 262144,
+        "layerCount": 64,
+        "vocabularySize": 248320,
+        "batchSize": 8,
+        "microBatchSize": 8
+      },
+      "tuning": {
+        "nBatch": 8,
+        "nUbatch": 8,
+        "flashAttention": true,
+        "cacheTypeK": "q4_0",
+        "cacheTypeV": "q4_0",
+        "kvBufferBytes": 3019898880,
+        "wasmFlavor": "jspi",
+        "wasmSha256": "0829d9fd7043d582bac6c47f6fc4b1e85c9146dc58601843366d6ec663577f56",
+        "compatWorkerSha256": null
+      },
+      "nGraphSplits": 1,
+      "opsOnCpu": 0,
+      "layersGpu": {
+        "offloaded": 65,
+        "total": 65
+      },
+      "executionMode": "webgpu-f16"
+    },
+    "secondLoad": {
+      "context": {
+        "size": 163840,
+        "trainingSize": 262144,
+        "layerCount": 64,
+        "vocabularySize": 248320,
+        "batchSize": 8,
+        "microBatchSize": 8
+      },
+      "tuning": {
+        "nBatch": 8,
+        "nUbatch": 8,
+        "flashAttention": true,
+        "cacheTypeK": "q4_0",
+        "cacheTypeV": "q4_0",
+        "kvBufferBytes": 3019898880,
+        "wasmFlavor": "jspi",
+        "wasmSha256": "0829d9fd7043d582bac6c47f6fc4b1e85c9146dc58601843366d6ec663577f56",
+        "compatWorkerSha256": null
+      },
+      "nGraphSplits": 1,
+      "opsOnCpu": 0,
+      "layersGpu": {
+        "offloaded": 65,
+        "total": 65
+      },
+      "executionMode": "webgpu-f16"
+    },
+    "first": {
+      "text": "Paris",
+      "tokenIds": [
+        57590
+      ],
+      "usage": {
+        "promptTokens": 35,
+        "completionTokens": 1,
+        "totalTokens": 36
+      },
+      "promptTokensPerSecond": 0.6516952529996416
+    },
+    "second": {
+      "text": "Paris",
+      "tokenIds": [
+        57590
+      ],
+      "usage": {
+        "promptTokens": 35,
+        "completionTokens": 1,
+        "totalTokens": 36
+      },
+      "promptTokensPerSecond": 0.8164129989837524
+    }
+  },
+  "numericalFixtures": [
+    {
+      "type": "PQ2",
+      "block": 1024,
+      "backend": "webgpu-f16",
+      "comparisons": 1285,
+      "maxLogprobError": 0.0007162094116210938
+    },
+    {
+      "type": "PQ2",
+      "block": 1024,
+      "backend": "webgpu-f32",
+      "comparisons": 1285,
+      "maxLogprobError": 0.000002384185791015625
+    }
+  ],
+  "prefixRegression": {
+    "backend": "webgpu",
+    "quantizations": [
+      "Q1",
+      "Q2"
+    ],
+    "diskRestore": true,
+    "liveContinuation": true,
+    "parkedDialogRestore": true,
+    "stopReplacement": true,
+    "workerRestart": true
+  },
+  "limitations": [
+    "The full-model smoke uses a 35-token prompt; the original multi-hour 14284-token call was not reproduced.",
+    "This smoke verifies the model weight cache; system-prefix disk reuse is tested separately with tiny Q1/Q2 fixtures.",
+    "No recovery of partially evaluated dynamic history after a native crash is promised."
+  ]
+}

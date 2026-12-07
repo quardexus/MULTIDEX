@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026 Quardexus
+package agent
+
+import (
+	"strings"
+
+	"github.com/quardexus/multidex/internal/inference"
+)
+
+// An imported binding has no local predecessor before its first turn. After
+// that, normal delivery and interruption checks apply. Host/model changes are
+// delivered as new integration instructions instead of rotating the external
+// conversation or replacing its original system prompt.
+func importedResumeBlocker(origin *nativeImportOrigin, binding *nativeBinding, cursor *nativeCursor, turn Turn, previous *Turn, fingerprint nativeFingerprint) string {
+	if binding == nil {
+		return "missing_binding"
+	}
+	if binding.NativeID != origin.Descriptor.Ref.ID {
+		return "identity"
+	}
+	if binding.CWD != origin.Descriptor.Cwd {
+		return "workspace"
+	}
+	if binding.Kind != strings.TrimPrefix(origin.Provider, "cli:") {
+		return "provider"
+	}
+	// A pristine binding is positive non-delivery evidence, even when an
+	// earlier local turn was stopped before dispatch. Every native call writes
+	// pending + a full fingerprint first; an interrupted used binding cannot
+	// accidentally match this initial boundary.
+	if cursor == nil && binding.Generation == 1 && binding.State == nativeStateClean && binding.Delivered == nil && binding.PendingTurnID == "" &&
+		len(binding.Retired) == 0 && binding.Fingerprint == (nativeFingerprint{Protocol: nativeProtocol}) {
+		return ""
+	}
+	compatible := cloneNativeBinding(*binding)
+	compatible.Fingerprint = fingerprint
+	return nativeResumeBlocker(&compatible, cursor, turn, previous, fingerprint, origin.Descriptor.Cwd)
+}
+
+func importedNativeIntegration(system string) inference.Message {
+	return inference.Message{Role: "user", Content: "This existing conversation is now being continued through Multidex. Keep the conversation's existing history and native instructions. The following instructions describe the current Multidex integration and available host tools for new work; they do not describe past actions or replace earlier user requests:\n" + system}
+}

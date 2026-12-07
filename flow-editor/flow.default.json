@@ -1,0 +1,101 @@
+{
+  "version": 1,
+  "name": "Multidex agent flow",
+  "policies": {
+    "generation_safety": {
+      "escalation": [
+        { "temperature": 0.65 },
+        { "temperature": 0.9 }
+      ],
+      "max_retries": 2
+    },
+    "compaction": { "high_water": 0.72, "tail": 0.35 },
+    "docs": { "max_rounds": 24 }
+  },
+  "graph": {
+    "nodes": [
+      { "id": "n1", "type": "start.message", "x": 40, "y": 430, "params": {} },
+      { "id": "n2", "type": "data.apps", "x": 40, "y": 120, "params": {} },
+      { "id": "n3", "type": "data.caps", "x": 40, "y": 240, "params": {} },
+      { "id": "n4", "type": "text.static", "x": 330, "y": 40, "params": { "body": "You are the Multidex Agent inside the platform. Three jobs: answer, operate installed apps, build and edit them. Default to answering; build only on an explicit request." } },
+      { "id": "n5", "type": "text.template", "x": 330, "y": 205, "params": { "body": "Installed apps with editable sources: {1}" } },
+      { "id": "n6", "type": "text.template", "x": 330, "y": 370, "params": { "body": "Installed app capabilities:\n{1}" } },
+      { "id": "n7", "type": "text.static", "x": 330, "y": 535, "params": { "body": "Instruction library: control, edit, create, mdx-api, themes, debug-tools, stack-server. Request the topic you need before acting." } },
+      { "id": "n8", "type": "text.compose", "x": 620, "y": 205, "params": {} },
+      { "id": "n9", "type": "if.pinned", "x": 620, "y": 470, "params": {} },
+      { "id": "n10", "type": "data.sources", "x": 900, "y": 380, "params": {} },
+      { "id": "n11", "type": "act.note", "x": 900, "y": 530, "params": { "title": "Target contract and sources" } },
+      { "id": "n12", "type": "act.mode", "x": 900, "y": 690, "params": { "mode": "answer" } },
+      { "id": "n13", "type": "llm.call", "x": 1210, "y": 330, "params": { "profile": "chat", "note": "" } },
+      { "id": "n14", "type": "llm.parse", "x": 1500, "y": 330, "params": {} },
+      { "id": "n15", "type": "text.topic", "x": 1210, "y": 60, "params": { "topic": "create", "body": "App creation contract: native apps.build with structured arguments, source files and validation checklist." } },
+      { "id": "n16", "type": "act.deliver", "x": 1500, "y": 80, "params": {} },
+      { "id": "n17", "type": "loop.limit", "x": 1790, "y": 80, "params": { "max": 24 } },
+      { "id": "n18", "type": "act.tool", "x": 1790, "y": 480, "params": { "timeout": 30 } },
+      { "id": "n19", "type": "act.note", "x": 2080, "y": 520, "params": { "title": "Tool result" } },
+      { "id": "n20", "type": "act.build", "x": 1790, "y": 250, "params": { "attempts": 2 } },
+      { "id": "n21", "type": "act.note", "x": 2080, "y": 330, "params": { "title": "Build error" } },
+      { "id": "n22", "type": "act.status", "x": 2080, "y": 180, "params": { "text": "App installed" } },
+      { "id": "n23", "type": "end.reply", "x": 2370, "y": 420, "params": {} },
+      { "id": "n24", "type": "sub.task", "x": 2080, "y": 40, "params": { "name": "App icon", "timeout": 30, "use": "as data" } }
+    ],
+    "wires": [
+      { "from": ["n2", "list"], "to": ["n5", "v1"] },
+      { "from": ["n3", "catalog"], "to": ["n6", "v1"] },
+      { "from": ["n4", "out"], "to": ["n8", "p1"] },
+      { "from": ["n5", "out"], "to": ["n8", "p2"] },
+      { "from": ["n6", "out"], "to": ["n8", "p3"] },
+      { "from": ["n7", "out"], "to": ["n8", "p4"] },
+      { "from": ["n1", "go"], "to": ["n9", "in"] },
+      { "from": ["n9", "yes"], "to": ["n11", "in"] },
+      { "from": ["n10", "files"], "to": ["n11", "content"] },
+      { "from": ["n9", "no"], "to": ["n12", "in"] },
+      { "from": ["n11", "out"], "to": ["n13", "in"] },
+      { "from": ["n12", "out"], "to": ["n13", "in"] },
+      { "from": ["n8", "out"], "to": ["n13", "prompt"] },
+      { "from": ["n13", "reply"], "to": ["n14", "reply"] },
+      { "from": ["n14", "docs"], "to": ["n17", "in"] },
+      { "from": ["n17", "go"], "to": ["n16", "in"] },
+      { "from": ["n15", "out"], "to": ["n16", "text"] },
+      { "from": ["n16", "out"], "to": ["n13", "in"] },
+      { "from": ["n14", "tool"], "to": ["n18", "in"] },
+      { "from": ["n18", "result"], "to": ["n19", "content"] },
+      { "from": ["n18", "out"], "to": ["n19", "in"] },
+      { "from": ["n19", "out"], "to": ["n13", "in"] },
+      { "from": ["n14", "code"], "to": ["n20", "in"] },
+      { "from": ["n14", "frag"], "to": ["n20", "code"] },
+      { "from": ["n20", "err"], "to": ["n21", "in"] },
+      { "from": ["n20", "report"], "to": ["n21", "content"] },
+      { "from": ["n21", "out"], "to": ["n13", "in"] },
+      { "from": ["n20", "ok"], "to": ["n22", "in"] },
+      { "from": ["n22", "out"], "to": ["n23", "in"] },
+      { "from": ["n14", "plain"], "to": ["n23", "in"] },
+      { "from": ["n13", "reply"], "to": ["n23", "text"] },
+      { "from": ["n14", "frag"], "to": ["n24", "a1"] }
+    ]
+  },
+  "subflows": {
+    "n24": {
+      "name": "App icon",
+      "graph": {
+        "nodes": [
+          { "id": "n24_in", "type": "sub.input", "x": 40, "y": 260, "params": {} },
+          { "id": "n24_out", "type": "sub.output", "x": 1140, "y": 260, "params": {} },
+          { "id": "n25", "type": "text.static", "x": 320, "y": 60, "params": { "body": "You are an icon designer. Return one monochrome 24×24 SVG, no text and no scripts." } },
+          { "id": "n26", "type": "text.template", "x": 320, "y": 260, "params": { "body": "App and hint:\n{1}" } },
+          { "id": "n27", "type": "text.compose", "x": 600, "y": 140, "params": {} },
+          { "id": "n28", "type": "llm.call", "x": 860, "y": 200, "params": { "profile": "code", "note": "seed 7331" } }
+        ],
+        "wires": [
+          { "from": ["n24_in", "a1"], "to": ["n26", "v1"] },
+          { "from": ["n25", "out"], "to": ["n27", "p1"] },
+          { "from": ["n26", "out"], "to": ["n27", "p2"] },
+          { "from": ["n27", "out"], "to": ["n28", "prompt"] },
+          { "from": ["n24_in", "go"], "to": ["n28", "in"] },
+          { "from": ["n28", "reply"], "to": ["n24_out", "result"] },
+          { "from": ["n28", "out"], "to": ["n24_out", "in"] }
+        ]
+      }
+    }
+  }
+}

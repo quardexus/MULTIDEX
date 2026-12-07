@@ -1,0 +1,42 @@
+# Local build output and packaged applications.
+/bin/
+/bin-*/
+/dist/
+/release-staging*/
+/release-upload/
+/release-smoke-artifacts/
+*.exe
+*.lnk
+*.dex
+*.qdex
+/cmd/app/*.syso
+/cmd/app/resource/*.bin
+/internal/inference/enginedist/dist.zip
+
+# Local development dependencies, caches and disposable reports.
+/.stand/
+/.release-deps/
+node_modules/
+__pycache__/
+*.pyc
+/coverage.out
+/coverage.html
+/internal/web/webapp.zip
+go.work.sum
+*.pre-*-[0-9]*T[0-9]*
+.tmp_*_backup.json
+
+# Runtime state and local signing material. Keep tracked example configs and
+# public trust pins; do not use a blanket *.json or *.pem exclusion.
+.keys/
+agent-providers.json
+multidex-app.log
+/multistor/
+/identity.json
+/trusted_peers.json
+/trusted_authors.json
+/bus-grants.json
+/bus-consents.json
+/bus-seed.json
+/bus-journal.jsonl
+/internal/api/dexus.yml

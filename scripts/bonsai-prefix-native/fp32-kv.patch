@@ -1,0 +1,599 @@
+diff --git a/cpp/wllama.cpp b/cpp/wllama.cpp
+--- a/cpp/wllama.cpp
++++ b/cpp/wllama.cpp
+@@ -106,7 +106,7 @@
+       printStr(GGML_LOG_LEVEL_INFO, "Using async file read");
+     }
+ 
+-    return "{\"success\":true}";
++    return "{\"success\":true,\"fp32_quantized_kv\":\"q4_0-flash/1\"}";
+   }
+   catch (std::exception &e)
+   {
+diff --git a/llama.cpp/ggml/src/ggml-webgpu/ggml-webgpu-shader-lib.hpp b/llama.cpp/ggml/src/ggml-webgpu/ggml-webgpu-shader-lib.hpp
+--- a/llama.cpp/ggml/src/ggml-webgpu/ggml-webgpu-shader-lib.hpp
++++ b/llama.cpp/ggml/src/ggml-webgpu/ggml-webgpu-shader-lib.hpp
+@@ -637,6 +637,30 @@
+ 
+ inline constexpr uint32_t GGML_WEBGPU_FLASH_ATTN_TILE_KV_VEC_WIDTH = 4u;
+ inline constexpr uint32_t GGML_WEBGPU_FLASH_ATTN_TILE_Q_TILE       = 4u;
++inline constexpr uint32_t GGML_WEBGPU_FLASH_ATTN_TILE_ROW_LANES    = 32u;
++inline constexpr uint32_t GGML_WEBGPU_FLASH_ATTN_TILE_WG_SIZE      =
++    GGML_WEBGPU_FLASH_ATTN_TILE_Q_TILE * GGML_WEBGPU_FLASH_ATTN_TILE_ROW_LANES;
++
++inline bool ggml_webgpu_flash_attn_can_use_subgroup_tile(bool supports_subgroups,
++                                                        uint32_t min_subgroup_size,
++                                                        uint32_t max_subgroup_size,
++                                                        uint32_t max_wg_size) {
++    return supports_subgroups && min_subgroup_size > 0 && max_subgroup_size >= min_subgroup_size &&
++           max_subgroup_size <= max_wg_size / GGML_WEBGPU_FLASH_ATTN_TILE_Q_TILE;
++}
++
++inline bool ggml_webgpu_flash_attn_can_use_workgroup_tile(uint32_t max_wg_size,
++                                                         const ggml_tensor * Q,
++                                                         const ggml_tensor * K,
++                                                         const ggml_tensor * V) {
++    // The reduction scratch fits the output-row storage already budgeted below.
++    return max_wg_size >= GGML_WEBGPU_FLASH_ATTN_TILE_WG_SIZE &&
++           K->type == GGML_TYPE_Q4_0 && V->type == GGML_TYPE_Q4_0 &&
++           Q->ne[0] >= GGML_WEBGPU_FLASH_ATTN_TILE_ROW_LANES &&
++           V->ne[0] >= GGML_WEBGPU_FLASH_ATTN_TILE_ROW_LANES &&
++           Q->ne[0] % GGML_WEBGPU_FLASH_ATTN_TILE_ROW_LANES == 0 &&
++           V->ne[0] % GGML_WEBGPU_FLASH_ATTN_TILE_ROW_LANES == 0;
++}
+ 
+ inline size_t ggml_webgpu_flash_attn_tensor_offset(const ggml_tensor * tensor) {
+     constexpr uintptr_t ptr_base_addr = 0x1000u;
+@@ -2757,6 +2781,11 @@
+         ggml_webgpu_flash_attn_decisions decisions = {};
+         decisions.use_sg_matrix                    = can_use_subgroup_matrix;
+         decisions.q_tile = decisions.use_sg_matrix ? context.sg_mat_m : GGML_WEBGPU_FLASH_ATTN_TILE_Q_TILE;
++        const bool use_workgroup_tile = !decisions.use_sg_matrix &&
++            !ggml_webgpu_flash_attn_can_use_subgroup_tile(context.supports_subgroups, context.min_subgroup_size,
++                                                         context.max_subgroup_size, context.max_wg_size);
++        GGML_ASSERT(!use_workgroup_tile || ggml_webgpu_flash_attn_can_use_workgroup_tile(
++            context.max_wg_size, context.src0, context.src1, context.src2));
+ 
+         ggml_webgpu_flash_attn_pipeline_key key = {};
+         key.common =
+@@ -2773,7 +2802,7 @@
+                                 std::min(max_kv_tile, context.sg_mat_n * GGML_WEBGPU_FLASH_ATTN_PREFERRED_KV_SG_TILES) :
+                                 std::min(GGML_WEBGPU_FLASH_ATTN_TILE_MAX_KV_TILE, max_kv_tile);
+         decisions.wg_size =
+-            decisions.use_sg_matrix ?
++            use_workgroup_tile ? GGML_WEBGPU_FLASH_ATTN_TILE_WG_SIZE : decisions.use_sg_matrix ?
+                 std::max(context.max_subgroup_size, GGML_WEBGPU_FLASH_ATTN_PREFERRED_WG_SIZE) :
+                 std::min(context.max_wg_size, std::max(GGML_WEBGPU_FLASH_ATTN_PREFERRED_WG_SIZE,
+                                                        GGML_WEBGPU_FLASH_ATTN_TILE_Q_TILE * context.max_subgroup_size));
+@@ -2793,13 +2822,22 @@
+         std::string              variant = decisions.use_sg_matrix ? "flash_attn" : "flash_attn_tile";
+         std::vector<std::string> defines = ggml_webgpu_flash_attn_common_defines(key.common, variant, decisions.q_tile,
+                                                                                  decisions.kv_tile, decisions.wg_size);
++        if (!supports_f16) {
++            defines.push_back("F32_KV_COMPAT");
++        }
+         const char *             shader_src = nullptr;
+         if (!key.use_sg_matrix) {
+             shader_src = wgsl_flash_attn_tile;
+-            defines.push_back("MIN_SUBGROUP_SIZE=" + std::to_string(context.min_subgroup_size) + "u");
+-            defines.push_back("MAX_SUBGROUP_SIZE=" + std::to_string(context.max_subgroup_size) + "u");
+-            variant += "_tile_sg" + std::to_string(context.min_subgroup_size) + "_" +
+-                       std::to_string(context.max_subgroup_size);
++            const uint32_t min_row_lanes = use_workgroup_tile ? GGML_WEBGPU_FLASH_ATTN_TILE_ROW_LANES : context.min_subgroup_size;
++            const uint32_t max_row_lanes = use_workgroup_tile ? GGML_WEBGPU_FLASH_ATTN_TILE_ROW_LANES : context.max_subgroup_size;
++            defines.push_back("MIN_SUBGROUP_SIZE=" + std::to_string(min_row_lanes) + "u");
++            defines.push_back("MAX_SUBGROUP_SIZE=" + std::to_string(max_row_lanes) + "u");
++            if (use_workgroup_tile) {
++                defines.push_back("USE_WORKGROUP_REDUCTION");
++                variant += "_tile_workgroup";
++            } else {
++                variant += "_tile_sg" + std::to_string(min_row_lanes) + "_" + std::to_string(max_row_lanes);
++            }
+         } else {
+             shader_src = wgsl_flash_attn;
+             defines.push_back(std::string("SG_MAT_M=") + std::to_string(context.sg_mat_m));
+@@ -2832,6 +2870,9 @@
+         std::string              variant = "flash_attn_vec";
+         std::vector<std::string> defines =
+             ggml_webgpu_flash_attn_common_defines(key.common, variant, 1u, decisions.kv_tile, decisions.wg_size);
++        if (!supports_f16) {
++            defines.push_back("F32_KV_COMPAT");
++        }
+         if (key.common.has_mask) {
+             defines.push_back("BLK");
+             variant.resize(variant.size() - (sizeof("_mask") - 1));
+@@ -2866,6 +2907,9 @@
+ 
+         std::vector<std::string> defines;
+         std::string              variant = "flash_attn_vec_blk";
++        if (!supports_f16) {
++            defines.push_back("F32_KV_COMPAT");
++        }
+ 
+         defines.push_back(std::string("KV_TILE=") + std::to_string(key.kv_tile));
+         variant += std::string("_kvt") + std::to_string(key.kv_tile);
+diff --git a/llama.cpp/ggml/src/ggml-webgpu/ggml-webgpu.cpp b/llama.cpp/ggml/src/ggml-webgpu/ggml-webgpu.cpp
+--- a/llama.cpp/ggml/src/ggml-webgpu/ggml-webgpu.cpp
++++ b/llama.cpp/ggml/src/ggml-webgpu/ggml-webgpu.cpp
+@@ -1793,7 +1793,9 @@
+                                                   (uint32_t) ggml_blck_size(V->type);
+     const bool     kv_vec_head_dims_aligned = Q->ne[0] % k_vec_head_align == 0 && V->ne[0] % v_vec_head_align == 0;
+ 
+-    return global_ctx->capabilities.supports_subgroups && (Q->ne[1] < GGML_WEBGPU_FLASH_ATTN_VEC_MAX_SEQ_LEN) &&
++    return global_ctx->capabilities.supports_subgroups && global_ctx->capabilities.min_subgroup_size > 0 &&
++           global_ctx->capabilities.max_subgroup_size >= global_ctx->capabilities.min_subgroup_size &&
++           (Q->ne[1] < GGML_WEBGPU_FLASH_ATTN_VEC_MAX_SEQ_LEN) &&
+            kv_vec_head_dims_aligned && k_vec_type_supported && v_vec_type_supported && k_float_vec4_aligned &&
+            v_float_vec4_aligned;
+ }
+@@ -1824,7 +1826,8 @@
+     op.shader_lib_ctx.dst                      = dst;
+     op.shader_lib_ctx.supports_subgroups       = ctx->global_ctx->capabilities.supports_subgroups;
+     op.shader_lib_ctx.supports_subgroup_matrix = ctx->global_ctx->capabilities.supports_subgroup_matrix;
+-    op.shader_lib_ctx.max_wg_size              = ctx->global_ctx->capabilities.limits.maxComputeInvocationsPerWorkgroup;
++    op.shader_lib_ctx.max_wg_size              = std::min(ctx->global_ctx->capabilities.limits.maxComputeInvocationsPerWorkgroup,
++                                                       ctx->global_ctx->capabilities.limits.maxComputeWorkgroupSizeX);
+     op.shader_lib_ctx.wg_mem_limit_bytes       = ctx->global_ctx->capabilities.limits.maxComputeWorkgroupStorageSize;
+     op.shader_lib_ctx.sg_mat_m                 = ctx->global_ctx->capabilities.sg_mat_m;
+     op.shader_lib_ctx.sg_mat_n                 = ctx->global_ctx->capabilities.sg_mat_n;
+@@ -3875,6 +3878,11 @@
+     // that allocate per-lane register arrays must size them for the minimum.
+     ctx->webgpu_global_ctx->capabilities.min_subgroup_size = info.subgroupMinSize;
+     ctx->webgpu_global_ctx->capabilities.max_subgroup_size = info.subgroupMaxSize;
++    GGML_LOG_INFO("ggml_webgpu: attention limits: subgroups=%d subgroup_min=%u subgroup_max=%u workgroup=%u workgroup_x=%u storage=%u\n",
++                  ctx->webgpu_global_ctx->capabilities.supports_subgroups, info.subgroupMinSize, info.subgroupMaxSize,
++                  ctx->webgpu_global_ctx->capabilities.limits.maxComputeInvocationsPerWorkgroup,
++                  ctx->webgpu_global_ctx->capabilities.limits.maxComputeWorkgroupSizeX,
++                  ctx->webgpu_global_ctx->capabilities.limits.maxComputeWorkgroupStorageSize);
+     // Initialize device
+     std::vector<wgpu::FeatureName> required_features;
+     if (ctx->webgpu_global_ctx->capabilities.supports_f16) {
+@@ -4090,7 +4098,7 @@
+     }
+ }
+ 
+-static bool ggml_webgpu_f32_compat_type_supported(ggml_type type) {
++static bool ggml_webgpu_f32_compat_type_supported(ggml_type type, bool quantized_kv = false) {
+     // The no-ShaderF16 path is intentionally scoped to the Bonsai model
+     // formats whose kernels are validated below. Do not treat every
+     // non-quantized type as safe: BF16/F16 and less common scalar formats can
+@@ -4100,7 +4108,7 @@
+     // while recurrent-cache SET_ROWS uses I64 indices that its dedicated
+     // shader already decodes without floating-point arithmetic.
+     return type == GGML_TYPE_F32 || type == GGML_TYPE_I32 || type == GGML_TYPE_I64 ||
+-           type == GGML_TYPE_Q1_0 || type == GGML_TYPE_Q2_0 || type == GGML_TYPE_PQ2_0 || type == GGML_TYPE_BF16;
++           type == GGML_TYPE_Q1_0 || type == GGML_TYPE_Q2_0 || type == GGML_TYPE_PQ2_0 || type == GGML_TYPE_BF16 || (quantized_kv && type == GGML_TYPE_Q4_0);
+ }
+ 
+ static bool ggml_backend_webgpu_device_supports_op(ggml_backend_dev_t dev, const ggml_tensor * op) {
+@@ -4113,18 +4121,25 @@
+     if (!ctx->webgpu_global_ctx->capabilities.supports_f16) {
+         // These templates declare raw storage arrays as f16. Widening those
+         // declarations would change byte addressing, so they must never enter
+-        // the generic arithmetic-only transform. Flash Attention is also
+-        // disabled because the FP32 fallback uses an f32 KV cache.
+-        if (op->op == GGML_OP_CONV_2D || op->op == GGML_OP_IM2COL ||
+-            op->op == GGML_OP_FLASH_ATTN_EXT) {
++        // the generic arithmetic-only transform. Quantized KV is packed u32;
++        // its half scales and attention mask use explicit packed-half reads.
++        if (op->op == GGML_OP_CONV_2D || op->op == GGML_OP_IM2COL) {
+             return false;
+         }
+-        if (op->type == GGML_TYPE_F16 || !ggml_webgpu_f32_compat_type_supported(op->type)) {
++        const bool quantized_kv = op->op == GGML_OP_SET_ROWS || op->op == GGML_OP_FLASH_ATTN_EXT ||
++                                  op->op == GGML_OP_NONE || op->op == GGML_OP_VIEW ||
++                                  op->op == GGML_OP_RESHAPE || op->op == GGML_OP_PERMUTE ||
++                                  op->op == GGML_OP_TRANSPOSE;
++        if (!ggml_webgpu_f32_compat_type_supported(op->type, quantized_kv)) {
+             return false;
+         }
+-        for (const ggml_tensor * src : op->src) {
++        for (size_t i = 0; i < GGML_MAX_SRC; ++i) {
++            const ggml_tensor * src = op->src[i];
++            if (i == 3 && op->op == GGML_OP_FLASH_ATTN_EXT && src != nullptr && src->type == GGML_TYPE_F16) {
++                continue; // The mask retains two-byte storage; shaders unpack it explicitly.
++            }
+             if (src != nullptr &&
+-                (src->type == GGML_TYPE_F16 || !ggml_webgpu_f32_compat_type_supported(src->type))) {
++                !ggml_webgpu_f32_compat_type_supported(src->type, quantized_kv)) {
+                 return false;
+             }
+         }
+@@ -4277,7 +4292,11 @@
+             break;
+         case GGML_OP_FLASH_ATTN_EXT:
+             {
+-                if (!ctx->webgpu_global_ctx->capabilities.supports_f16) {
++                if (!ctx->webgpu_global_ctx->capabilities.supports_f16 &&
++                    (src1->type != GGML_TYPE_Q4_0 || src2->type != GGML_TYPE_Q4_0)) {
++                    break;
++                }
++                if (op->src[3] != nullptr && op->src[3]->type != GGML_TYPE_F16) {
+                     break;
+                 }
+                 // conservative support checks for whether the more resource-intensive shader paths
+@@ -4317,10 +4336,12 @@
+                                                        (uint32_t) ggml_blck_size(src2->type);
+                 const bool     tile_kv_head_dims_aligned =
+                     src0->ne[0] % k_tile_head_align == 0 && src2->ne[0] % v_tile_head_align == 0;
+-                const bool tile_can_dispatch_all_q_rows =
+-                    capabilities.limits.maxComputeInvocationsPerWorkgroup >=
+-                    GGML_WEBGPU_FLASH_ATTN_TILE_Q_TILE * capabilities.max_subgroup_size;
+-                const bool use_tile = !use_subgroup_matrix && capabilities.supports_subgroups && float_vec4_aligned &&
++                const uint32_t max_wg_size = std::min(capabilities.limits.maxComputeInvocationsPerWorkgroup,
++                                                     capabilities.limits.maxComputeWorkgroupSizeX);
++                const bool tile_can_dispatch_all_q_rows = ggml_webgpu_flash_attn_can_use_subgroup_tile(
++                    capabilities.supports_subgroups, capabilities.min_subgroup_size, capabilities.max_subgroup_size,
++                    max_wg_size) || ggml_webgpu_flash_attn_can_use_workgroup_tile(max_wg_size, src0, src1, src2);
++                const bool use_tile = !use_subgroup_matrix && float_vec4_aligned &&
+                                       tile_kv_head_dims_aligned && tile_can_dispatch_all_q_rows;
+ 
+                 if (!use_subgroup_matrix && !use_tile) {
+diff --git a/llama.cpp/ggml/src/ggml-webgpu/wgsl-shaders/flash_attn_tile.wgsl b/llama.cpp/ggml/src/ggml-webgpu/wgsl-shaders/flash_attn_tile.wgsl
+--- a/llama.cpp/ggml/src/ggml-webgpu/wgsl-shaders/flash_attn_tile.wgsl
++++ b/llama.cpp/ggml/src/ggml-webgpu/wgsl-shaders/flash_attn_tile.wgsl
+@@ -1,5 +1,15 @@
+ enable f16;
++
++// The native attention mask remains packed F16 even when arithmetic is F32.
++#ifdef F32_KV_COMPAT
++#define MASK_STORAGE_TYPE u32
++#else
++#define MASK_STORAGE_TYPE f16
++#endif
++
++#ifndef USE_WORKGROUP_REDUCTION
+ enable subgroups;
++#endif
+ 
+ #define BYTE_HELPERS
+ #include "common_decls.tmpl"
+@@ -97,23 +107,23 @@
+ 
+ #if defined(MASK) && defined(SINKS)
+ #ifdef KV_OVERLAP
+-@group(0) @binding(2) var<storage, read_write> mask: array<f16>;
++@group(0) @binding(2) var<storage, read_write> mask: array<MASK_STORAGE_TYPE>;
+ @group(0) @binding(3) var<storage, read_write> sinks: array<f32>;
+ #define DST_BINDING 4
+ #define PARAMS_BINDING 5
+ #else
+-@group(0) @binding(3) var<storage, read_write> mask: array<f16>;
++@group(0) @binding(3) var<storage, read_write> mask: array<MASK_STORAGE_TYPE>;
+ @group(0) @binding(4) var<storage, read_write> sinks: array<f32>;
+ #define DST_BINDING 5
+ #define PARAMS_BINDING 6
+ #endif
+ #elif defined(MASK)
+ #ifdef KV_OVERLAP
+-@group(0) @binding(2) var<storage, read_write> mask: array<f16>;
++@group(0) @binding(2) var<storage, read_write> mask: array<MASK_STORAGE_TYPE>;
+ #define DST_BINDING 3
+ #define PARAMS_BINDING 4
+ #else
+-@group(0) @binding(3) var<storage, read_write> mask: array<f16>;
++@group(0) @binding(3) var<storage, read_write> mask: array<MASK_STORAGE_TYPE>;
+ #define DST_BINDING 4
+ #define PARAMS_BINDING 5
+ #endif
+@@ -150,6 +160,38 @@
+ var<workgroup> q_shmem: array<Q_TYPE, Q_TILE * HEAD_DIM_QK>;
+ var<workgroup> kv_shmem: array<f16, kv_shmem_size>;
+ var<workgroup> p_shmem: array<f16, Q_TILE * KV_TILE>;
++
++#ifdef USE_WORKGROUP_REDUCTION
++var<workgroup> reduction_shmem: array<f32, WG_SIZE>;
++
++fn row_max_workgroup(value: f32, lane: u32) -> f32 {
++    reduction_shmem[lane] = value;
++    workgroupBarrier();
++    for (var stride = MIN_SUBGROUP_SIZE / 2u; stride > 0u; stride /= 2u) {
++        if (lane % MIN_SUBGROUP_SIZE < stride) {
++            reduction_shmem[lane] = max(reduction_shmem[lane], reduction_shmem[lane + stride]);
++        }
++        workgroupBarrier();
++    }
++    let result = reduction_shmem[lane - lane % MIN_SUBGROUP_SIZE];
++    workgroupBarrier();
++    return result;
++}
++
++fn row_sum_workgroup(value: f32, lane: u32) -> f32 {
++    reduction_shmem[lane] = value;
++    workgroupBarrier();
++    for (var stride = MIN_SUBGROUP_SIZE / 2u; stride > 0u; stride /= 2u) {
++        if (lane % MIN_SUBGROUP_SIZE < stride) {
++            reduction_shmem[lane] += reduction_shmem[lane + stride];
++        }
++        workgroupBarrier();
++    }
++    let result = reduction_shmem[lane - lane % MIN_SUBGROUP_SIZE];
++    workgroupBarrier();
++    return result;
++}
++#endif
+ 
+ #define QUANT_SHMEM kv_shmem
+ #define QUANT_OUT_TYPE f16
+@@ -192,11 +234,19 @@
+ 
+ @compute @workgroup_size(WG_SIZE)
+ fn main(@builtin(workgroup_id) wg_id: vec3<u32>,
++#ifdef USE_WORKGROUP_REDUCTION
++        @builtin(local_invocation_id) local_id: vec3<u32>) {
++    let subgroup_id: u32 = local_id.x / MIN_SUBGROUP_SIZE;
++    let subgroup_size: u32 = MIN_SUBGROUP_SIZE;
++    let num_subgroups: u32 = WG_SIZE / MIN_SUBGROUP_SIZE;
++    let sg_inv_id: u32 = local_id.x % MIN_SUBGROUP_SIZE;
++#else
+         @builtin(local_invocation_id) local_id: vec3<u32>,
+         @builtin(subgroup_id) subgroup_id: u32,
+         @builtin(subgroup_size) subgroup_size: u32,
+         @builtin(num_subgroups) num_subgroups: u32,
+         @builtin(subgroup_invocation_id) sg_inv_id: u32) {
++#endif
+     if (subgroup_size == 0u || num_subgroups < Q_TILE) {
+         return;
+     }
+@@ -306,14 +356,18 @@
+ #endif
+ #ifdef MASK
+                 let mask_idx = mask_global_offset + subgroup_id * params.seq_len_kv + global_k_row;
+-                dot_val += slope * f32(mask[mask_idx]);
++                dot_val += slope * load_mask_f32(mask_idx);
+ #endif
+                 local_scores[slot] = dot_val;
+                 local_max = max(local_max, dot_val);
+             }
+         }
+ 
++#ifdef USE_WORKGROUP_REDUCTION
++        let tile_max = row_max_workgroup(local_max, local_id.x);
++#else
+         let tile_max = subgroupMax(local_max);
++#endif
+         let new_max = max(row_max, tile_max);
+         let cur_exp = exp(row_max - new_max);
+         exp_sum *= cur_exp;
+@@ -339,7 +393,11 @@
+ 
+         workgroupBarrier();
+ 
++#ifdef USE_WORKGROUP_REDUCTION
++        let tile_sum = row_sum_workgroup(local_sum, local_id.x);
++#else
+         let tile_sum = subgroupAdd(local_sum);
++#endif
+         exp_sum += tile_sum;
+         row_max = new_max;
+ 
+@@ -395,3 +453,14 @@
+         }
+     }
+ }
++
++#ifdef MASK
++
++fn load_mask_f32(index: u32) -> f32 {
++#ifdef F32_KV_COMPAT
++    return unpack2x16float(mask[index / 2u])[index % 2u];
++#else
++    return f32(mask[index]);
++#endif
++}
++#endif
+diff --git a/llama.cpp/ggml/src/ggml-webgpu/wgsl-shaders/flash_attn_vec_blk.wgsl b/llama.cpp/ggml/src/ggml-webgpu/wgsl-shaders/flash_attn_vec_blk.wgsl
+--- a/llama.cpp/ggml/src/ggml-webgpu/wgsl-shaders/flash_attn_vec_blk.wgsl
++++ b/llama.cpp/ggml/src/ggml-webgpu/wgsl-shaders/flash_attn_vec_blk.wgsl
+@@ -1,5 +1,13 @@
+ diagnostic(off, subgroup_uniformity);
+ enable f16;
++
++// The native attention mask remains packed F16 even when arithmetic is F32.
++#ifdef F32_KV_COMPAT
++#define MASK_STORAGE_TYPE u32
++#else
++#define MASK_STORAGE_TYPE f16
++#endif
++
+ 
+ #define KV_TILE 32
+ #define WG_SIZE 32
+@@ -15,7 +23,7 @@
+     nblk1: u32,
+ };
+ 
+-@group(0) @binding(0) var<storage, read_write> mask: array<f16>;
++@group(0) @binding(0) var<storage, read_write> mask: array<MASK_STORAGE_TYPE>;
+ @group(0) @binding(1) var<storage, read_write> blk: array<u32>;
+ @group(0) @binding(2) var<uniform> params: Params;
+ 
+@@ -61,7 +69,7 @@
+             if (k_col >= params.seq_len_kv) {
+                 continue;
+             }
+-            let mv = f32(mask[row_base + k_col]);
++            let mv = load_mask_f32(row_base + k_col);
+             local_min = min(local_min, mv);
+             local_max = max(local_max, mv);
+             local_any = 1u;
+@@ -99,3 +107,11 @@
+         blk[blk_idx] = state;
+     }
+ }
++
++fn load_mask_f32(index: u32) -> f32 {
++#ifdef F32_KV_COMPAT
++    return unpack2x16float(mask[index / 2u])[index % 2u];
++#else
++    return f32(mask[index]);
++#endif
++}
+diff --git a/llama.cpp/ggml/src/ggml-webgpu/wgsl-shaders/flash_attn_vec_split.wgsl b/llama.cpp/ggml/src/ggml-webgpu/wgsl-shaders/flash_attn_vec_split.wgsl
+--- a/llama.cpp/ggml/src/ggml-webgpu/wgsl-shaders/flash_attn_vec_split.wgsl
++++ b/llama.cpp/ggml/src/ggml-webgpu/wgsl-shaders/flash_attn_vec_split.wgsl
+@@ -1,5 +1,13 @@
+ diagnostic(off, subgroup_uniformity);
+ enable f16;
++
++// The native attention mask remains packed F16 even when arithmetic is F32.
++#ifdef F32_KV_COMPAT
++#define MASK_STORAGE_TYPE u32
++#else
++#define MASK_STORAGE_TYPE f16
++#endif
++
+ enable subgroups;
+ 
+ #define BYTE_HELPERS
+@@ -111,7 +119,7 @@
+ #endif
+ #if defined(MASK) && defined(SINKS)
+ #ifdef KV_OVERLAP
+-@group(0) @binding(2) var<storage, read_write> mask: array<f16>;
++@group(0) @binding(2) var<storage, read_write> mask: array<MASK_STORAGE_TYPE>;
+ @group(0) @binding(3) var<storage, read_write> sinks: array<f32>;
+ #ifdef BLK
+ #define BLK_BINDING 4
+@@ -124,7 +132,7 @@
+ #define PARAMS_BINDING 6
+ #endif
+ #else
+-@group(0) @binding(3) var<storage, read_write> mask: array<f16>;
++@group(0) @binding(3) var<storage, read_write> mask: array<MASK_STORAGE_TYPE>;
+ @group(0) @binding(4) var<storage, read_write> sinks: array<f32>;
+ #ifdef BLK
+ #define BLK_BINDING 5
+@@ -139,7 +147,7 @@
+ #endif
+ #elif defined(MASK)
+ #ifdef KV_OVERLAP
+-@group(0) @binding(2) var<storage, read_write> mask: array<f16>;
++@group(0) @binding(2) var<storage, read_write> mask: array<MASK_STORAGE_TYPE>;
+ #ifdef BLK
+ #define BLK_BINDING 3
+ #define TMP_BINDING 4
+@@ -151,7 +159,7 @@
+ #define PARAMS_BINDING 5
+ #endif
+ #else
+-@group(0) @binding(3) var<storage, read_write> mask: array<f16>;
++@group(0) @binding(3) var<storage, read_write> mask: array<MASK_STORAGE_TYPE>;
+ #ifdef BLK
+ #define BLK_BINDING 4
+ #define TMP_BINDING 5
+@@ -426,7 +434,7 @@
+               let global_k_col = kv_tile + elem_idx;
+               let mask_in_bounds = q_row_start < params.seq_len_q && global_k_col < params.seq_len_kv;
+               let mask_idx = mask_global_offset + global_k_col;
+-              mask_shmem[elem_idx] = select(0.0f, f32(mask[mask_idx]), mask_in_bounds);
++              mask_shmem[elem_idx] = select(0.0f, load_mask_f32(mask_idx), mask_in_bounds);
+           }
+       }
+ #else
+@@ -617,3 +625,14 @@
+         }
+     }
+ }
++
++#ifdef MASK
++
++fn load_mask_f32(index: u32) -> f32 {
++#ifdef F32_KV_COMPAT
++    return unpack2x16float(mask[index / 2u])[index % 2u];
++#else
++    return f32(mask[index]);
++#endif
++}
++#endif
+diff --git a/src/wllama.ts b/src/wllama.ts
+--- a/src/wllama.ts
++++ b/src/wllama.ts
+@@ -545,6 +545,17 @@
+       );
+     }
+ 
++    // Precision and KV storage are independent. Only a native runtime that
++    // explicitly implements FP32 Flash/Q4 may bypass the legacy F32 KV path.
++    const useLegacyF32WebGPUCompat = useF32WebGPUCompat &&
++      startResult.fp32_quantized_kv !== 'q4_0-flash/1';
++    if (useLegacyF32WebGPUCompat && (params.cache_type_k === 'q4_0' ||
++      params.cache_type_v === 'q4_0' || params.flash_attn)) {
++      throw new WllamaError(
++        'Native FP32 compact KV capability q4_0-flash/1 is missing; model allocation was not started.'
++      );
++    }
++
+     // load the model
+     this.logger().debug('Loading model...');
+     const loadResult: GlueMsgLoadRes = await this.proxy.wllamaAction('load', {
+@@ -575,15 +586,15 @@
+       yarn_beta_fast: params.yarn_beta_fast,
+       yarn_beta_slow: params.yarn_beta_slow,
+       yarn_orig_ctx: params.yarn_orig_ctx,
+-      cache_type_k: useF32WebGPUCompat
++      cache_type_k: useLegacyF32WebGPUCompat
+         ? 'f32'
+         : (params.cache_type_k as string),
+-      cache_type_v: useF32WebGPUCompat
++      cache_type_v: useLegacyF32WebGPUCompat
+         ? 'f32'
+         : (params.cache_type_v as string),
+       n_parallel: 1, // only support single sequence for now
+       kv_unified: false, // TODO: support kv unified cache
+-      flash_attn: useF32WebGPUCompat ? false : params.flash_attn,
++      flash_attn: useLegacyF32WebGPUCompat ? false : params.flash_attn,
+       swa_full: params.swa_full,
+       chat_template: params.chat_template,
+       jinja: params.jinja,
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -24,7 +24,6 @@
+     -sEXPORT_ES6=0
+     -sMODULARIZE=0
+     -sINITIAL_MEMORY=128MB
+-    -sMAXIMUM_MEMORY=4096MB
+     -sSTACK_SIZE=5MB
+     -sALLOW_MEMORY_GROWTH=1
+     -sFORCE_FILESYSTEM=1
+@@ -32,6 +31,9 @@
+     -sEXPORTED_RUNTIME_METHODS=ccall,cwrap,HEAPU8,MEMFS,FS,mmapAlloc,ENV,wasmMemory
+     -sNO_EXIT_RUNTIME=1
+     -sIMPORTED_MEMORY=1
++    # Emscripten 6 no longer includes this worker bootstrap API by default.
++    # Keep its default incoming APIs and honor the raw native-worker Blob.
++    -sINCOMING_MODULE_JS_API=ENVIRONMENT,arguments,canvas,dynamicLibraries,elementPointerLock,instantiateWasm,locateFile,monitorRunDependencies,noExitRuntime,noInitialRun,onAbort,onExit,onRuntimeInitialized,postRun,preInit,preRun,print,printErr,setStatus,statusMessage,stderr,stdin,stdout,thisProgram,wasm,websocket,mainScriptUrlOrBlob
+     -sPTHREAD_POOL_SIZE=Module[\"pthreadPoolSize\"]
+     -sUSE_PTHREADS=1
+     -pthread
+@@ -47,6 +49,7 @@
+ )
+ 
+ if (WLLAMA_COMPAT)
++    list(APPEND WLLAMA_LINK_OPTIONS -sMAXIMUM_MEMORY=4096MB)
+     # no wasm exception (not compatible with asyncify - asyncify is needed for firefox and safari)
+     # no mem64 (not compatible with safari)
+     list(APPEND WLLAMA_COMPILE_OPTIONS
+@@ -59,6 +62,9 @@
+         -sASYNCIFY_ADD=['wllama_start','wllama_action']
+     )
+ else()
++    # Memory64 hybrid inference can exceed 4 GiB of CPU weights and compact KV.
++    # This is a growth ceiling; the initial allocation remains 128 MiB.
++    list(APPEND WLLAMA_LINK_OPTIONS -sMAXIMUM_MEMORY=8192MB)
+     list(APPEND WLLAMA_COMPILE_OPTIONS
+         -sMEMORY64=1
+         -fwasm-exceptions
+diff --git a/src/workers-code/llama-cpp.js b/src/workers-code/llama-cpp.js
+--- a/src/workers-code/llama-cpp.js
++++ b/src/workers-code/llama-cpp.js
+@@ -121,7 +121,7 @@
+ //      https://github.com/godotengine/godot/issues/70621
+ const getWasmMemory = () => {
+   let minBytes = 128 * 1024 * 1024;
+-  let maxBytes = 4096 * 1024 * 1024;
++  let maxBytes = (isCompat ? 4096 : 8192) * 1024 * 1024;
+   let stepBytes = 128 * 1024 * 1024;
+   while (maxBytes > minBytes) {
+     try {

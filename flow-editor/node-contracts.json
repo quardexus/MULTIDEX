@@ -1,0 +1,1034 @@
+{
+  "schema": "mdx-flow-editor-nodes/1",
+  "limits": {
+    "max_depth": 8,
+    "max_nodes": 512,
+    "max_wires": 2048,
+    "max_document_bytes": 1048576
+  },
+  "types": [
+    {
+      "id": "start.message",
+      "group": "start",
+      "ins": [],
+      "outs": [
+        {
+          "id": "text",
+          "n": "text",
+          "t": "data"
+        },
+        {
+          "id": "go",
+          "n": "turn",
+          "t": "signal"
+        }
+      ],
+      "params": []
+    },
+    {
+      "id": "start.session",
+      "group": "start",
+      "ins": [],
+      "outs": [
+        {
+          "id": "go",
+          "n": "turn",
+          "t": "signal"
+        }
+      ],
+      "params": []
+    },
+    {
+      "id": "start.build",
+      "group": "start",
+      "ins": [],
+      "outs": [
+        {
+          "id": "ok",
+          "n": "success",
+          "t": "signal"
+        },
+        {
+          "id": "err",
+          "n": "error",
+          "t": "signal"
+        },
+        {
+          "id": "report",
+          "n": "report",
+          "t": "data"
+        }
+      ],
+      "params": []
+    },
+    {
+      "id": "start.stop",
+      "group": "start",
+      "ins": [],
+      "outs": [
+        {
+          "id": "go",
+          "n": "turn",
+          "t": "signal"
+        }
+      ],
+      "params": []
+    },
+    {
+      "id": "data.apps",
+      "group": "data",
+      "ins": [],
+      "outs": [
+        {
+          "id": "list",
+          "n": "list",
+          "t": "data"
+        }
+      ],
+      "params": []
+    },
+    {
+      "id": "data.caps",
+      "group": "data",
+      "ins": [],
+      "outs": [
+        {
+          "id": "catalog",
+          "n": "catalog",
+          "t": "data"
+        }
+      ],
+      "params": []
+    },
+    {
+      "id": "data.sources",
+      "group": "data",
+      "ins": [
+        {
+          "id": "app",
+          "n": "app",
+          "t": "data"
+        }
+      ],
+      "outs": [
+        {
+          "id": "files",
+          "n": "files",
+          "t": "data"
+        }
+      ],
+      "params": []
+    },
+    {
+      "id": "data.langs",
+      "group": "data",
+      "ins": [],
+      "outs": [
+        {
+          "id": "list",
+          "n": "list",
+          "t": "data"
+        }
+      ],
+      "params": []
+    },
+    {
+      "id": "data.state",
+      "group": "data",
+      "ins": [],
+      "outs": [
+        {
+          "id": "mode",
+          "n": "mode",
+          "t": "data"
+        },
+        {
+          "id": "target",
+          "n": "target",
+          "t": "data"
+        }
+      ],
+      "params": []
+    },
+    {
+      "id": "text.static",
+      "group": "text",
+      "ins": [],
+      "outs": [
+        {
+          "id": "out",
+          "n": "text",
+          "t": "text"
+        }
+      ],
+      "params": [
+        {
+          "k": "body",
+          "n": "Content",
+          "kind": "textarea",
+          "d": ""
+        }
+      ]
+    },
+    {
+      "id": "text.template",
+      "group": "text",
+      "ins": [
+        {
+          "id": "v1",
+          "n": "value {1}",
+          "t": "data"
+        },
+        {
+          "id": "v2",
+          "n": "value {2}",
+          "t": "data"
+        }
+      ],
+      "outs": [
+        {
+          "id": "out",
+          "n": "text",
+          "t": "text"
+        }
+      ],
+      "params": [
+        {
+          "k": "body",
+          "n": "Template",
+          "kind": "textarea",
+          "d": "Installed apps: {1}"
+        }
+      ]
+    },
+    {
+      "id": "text.topic",
+      "group": "text",
+      "ins": [],
+      "outs": [
+        {
+          "id": "out",
+          "n": "text",
+          "t": "text"
+        }
+      ],
+      "params": [
+        {
+          "k": "topic",
+          "n": "Topic name",
+          "kind": "text",
+          "d": "create"
+        },
+        {
+          "k": "body",
+          "n": "Body",
+          "kind": "textarea",
+          "d": ""
+        }
+      ]
+    },
+    {
+      "id": "text.compose",
+      "group": "text",
+      "ins": [
+        {
+          "id": "p1",
+          "n": "part 1",
+          "t": "text"
+        },
+        {
+          "id": "p2",
+          "n": "part 2",
+          "t": "text"
+        },
+        {
+          "id": "p3",
+          "n": "part 3",
+          "t": "text"
+        },
+        {
+          "id": "p4",
+          "n": "part 4",
+          "t": "text"
+        }
+      ],
+      "outs": [
+        {
+          "id": "out",
+          "n": "prompt",
+          "t": "text"
+        }
+      ],
+      "params": []
+    },
+    {
+      "id": "if.mode",
+      "group": "logic",
+      "ins": [
+        {
+          "id": "in",
+          "n": "turn",
+          "t": "signal",
+          "multi": true
+        }
+      ],
+      "outs": [
+        {
+          "id": "answer",
+          "n": "answer",
+          "t": "signal"
+        },
+        {
+          "id": "control",
+          "n": "control",
+          "t": "signal"
+        },
+        {
+          "id": "build",
+          "n": "build",
+          "t": "signal"
+        }
+      ],
+      "params": []
+    },
+    {
+      "id": "if.pinned",
+      "group": "logic",
+      "ins": [
+        {
+          "id": "in",
+          "n": "turn",
+          "t": "signal",
+          "multi": true
+        }
+      ],
+      "outs": [
+        {
+          "id": "yes",
+          "n": "yes",
+          "t": "signal"
+        },
+        {
+          "id": "no",
+          "n": "no",
+          "t": "signal"
+        }
+      ],
+      "params": []
+    },
+    {
+      "id": "if.intent",
+      "group": "logic",
+      "ins": [
+        {
+          "id": "in",
+          "n": "turn",
+          "t": "signal",
+          "multi": true
+        },
+        {
+          "id": "text",
+          "n": "text",
+          "t": "data"
+        }
+      ],
+      "outs": [
+        {
+          "id": "create",
+          "n": "create",
+          "t": "signal"
+        },
+        {
+          "id": "edit",
+          "n": "edit",
+          "t": "signal"
+        },
+        {
+          "id": "no",
+          "n": "just a question",
+          "t": "signal"
+        }
+      ],
+      "params": []
+    },
+    {
+      "id": "if.delivered",
+      "group": "logic",
+      "ins": [
+        {
+          "id": "in",
+          "n": "turn",
+          "t": "signal",
+          "multi": true
+        }
+      ],
+      "outs": [
+        {
+          "id": "yes",
+          "n": "yes",
+          "t": "signal"
+        },
+        {
+          "id": "no",
+          "n": "no",
+          "t": "signal"
+        }
+      ],
+      "params": [
+        {
+          "k": "topic",
+          "n": "Topic name",
+          "kind": "text",
+          "d": "create"
+        }
+      ]
+    },
+    {
+      "id": "loop.limit",
+      "group": "logic",
+      "ins": [
+        {
+          "id": "in",
+          "n": "turn",
+          "t": "signal",
+          "multi": true
+        }
+      ],
+      "outs": [
+        {
+          "id": "go",
+          "n": "continue",
+          "t": "signal"
+        },
+        {
+          "id": "stop",
+          "n": "limit",
+          "t": "signal"
+        }
+      ],
+      "params": [
+        {
+          "k": "max",
+          "n": "Max repeats",
+          "kind": "number",
+          "d": 3
+        }
+      ]
+    },
+    {
+      "id": "gate.once",
+      "group": "logic",
+      "ins": [
+        {
+          "id": "in",
+          "n": "turn",
+          "t": "signal",
+          "multi": true
+        }
+      ],
+      "outs": [
+        {
+          "id": "first",
+          "n": "first time",
+          "t": "signal"
+        },
+        {
+          "id": "again",
+          "n": "already was",
+          "t": "signal"
+        }
+      ],
+      "params": []
+    },
+    {
+      "id": "act.mode",
+      "group": "action",
+      "ins": [
+        {
+          "id": "in",
+          "n": "turn",
+          "t": "signal",
+          "multi": true
+        }
+      ],
+      "outs": [
+        {
+          "id": "out",
+          "n": "turn",
+          "t": "signal"
+        }
+      ],
+      "params": [
+        {
+          "k": "mode",
+          "n": "Mode",
+          "kind": "select",
+          "opts": [
+            "answer",
+            "control",
+            "build"
+          ],
+          "d": "answer"
+        }
+      ]
+    },
+    {
+      "id": "act.pin",
+      "group": "action",
+      "ins": [
+        {
+          "id": "in",
+          "n": "turn",
+          "t": "signal",
+          "multi": true
+        },
+        {
+          "id": "app",
+          "n": "app",
+          "t": "data"
+        }
+      ],
+      "outs": [
+        {
+          "id": "out",
+          "n": "selected",
+          "t": "signal"
+        }
+      ],
+      "params": []
+    },
+    {
+      "id": "act.deliver",
+      "group": "action",
+      "ins": [
+        {
+          "id": "in",
+          "n": "turn",
+          "t": "signal",
+          "multi": true
+        },
+        {
+          "id": "text",
+          "n": "text",
+          "t": "text"
+        }
+      ],
+      "outs": [
+        {
+          "id": "out",
+          "n": "turn",
+          "t": "signal"
+        }
+      ],
+      "params": []
+    },
+    {
+      "id": "act.note",
+      "group": "action",
+      "ins": [
+        {
+          "id": "in",
+          "n": "turn",
+          "t": "signal",
+          "multi": true
+        },
+        {
+          "id": "content",
+          "n": "content",
+          "t": [
+            "text",
+            "data"
+          ]
+        }
+      ],
+      "outs": [
+        {
+          "id": "out",
+          "n": "turn",
+          "t": "signal"
+        }
+      ],
+      "params": [
+        {
+          "k": "title",
+          "n": "Note title",
+          "kind": "text",
+          "d": ""
+        }
+      ]
+    },
+    {
+      "id": "act.tool",
+      "group": "action",
+      "ins": [
+        {
+          "id": "in",
+          "n": "turn",
+          "t": "signal",
+          "multi": true
+        },
+        {
+          "id": "call",
+          "n": "call",
+          "t": "data"
+        }
+      ],
+      "outs": [
+        {
+          "id": "result",
+          "n": "result",
+          "t": "data"
+        },
+        {
+          "id": "out",
+          "n": "turn",
+          "t": "signal"
+        }
+      ],
+      "params": [
+        {
+          "k": "timeout",
+          "n": "Timeout, s",
+          "kind": "number",
+          "d": 30
+        }
+      ]
+    },
+    {
+      "id": "act.build",
+      "group": "action",
+      "ins": [
+        {
+          "id": "in",
+          "n": "turn",
+          "t": "signal",
+          "multi": true
+        },
+        {
+          "id": "code",
+          "n": "data",
+          "t": "data"
+        }
+      ],
+      "outs": [
+        {
+          "id": "ok",
+          "n": "success",
+          "t": "signal"
+        },
+        {
+          "id": "err",
+          "n": "error",
+          "t": "signal"
+        },
+        {
+          "id": "report",
+          "n": "report",
+          "t": "data"
+        }
+      ],
+      "params": [
+        {
+          "k": "attempts",
+          "n": "Repair attempts",
+          "kind": "number",
+          "d": 2
+        }
+      ]
+    },
+    {
+      "id": "act.ask",
+      "group": "action",
+      "ins": [
+        {
+          "id": "in",
+          "n": "turn",
+          "t": "signal",
+          "multi": true
+        },
+        {
+          "id": "options",
+          "n": "options",
+          "t": "data"
+        }
+      ],
+      "outs": [
+        {
+          "id": "answer",
+          "n": "reply",
+          "t": "data"
+        }
+      ],
+      "params": []
+    },
+    {
+      "id": "act.status",
+      "group": "action",
+      "ins": [
+        {
+          "id": "in",
+          "n": "turn",
+          "t": "signal",
+          "multi": true
+        }
+      ],
+      "outs": [
+        {
+          "id": "out",
+          "n": "turn",
+          "t": "signal"
+        }
+      ],
+      "params": [
+        {
+          "k": "text",
+          "n": "Text",
+          "kind": "text",
+          "d": ""
+        }
+      ]
+    },
+    {
+      "id": "llm.call",
+      "group": "model",
+      "ins": [
+        {
+          "id": "prompt",
+          "n": "prompt",
+          "t": "text"
+        },
+        {
+          "id": "in",
+          "n": "turn",
+          "t": "signal",
+          "multi": true
+        }
+      ],
+      "outs": [
+        {
+          "id": "reply",
+          "n": "reply",
+          "t": "reply"
+        },
+        {
+          "id": "out",
+          "n": "turn",
+          "t": "signal"
+        }
+      ],
+      "params": [
+        {
+          "k": "profile",
+          "n": "Profile",
+          "kind": "select",
+          "opts": [
+            "chat",
+            "control",
+            "code"
+          ],
+          "d": "chat"
+        },
+        {
+          "k": "note",
+          "n": "Note",
+          "kind": "text",
+          "d": ""
+        }
+      ]
+    },
+    {
+      "id": "llm.parse",
+      "group": "model",
+      "ins": [
+        {
+          "id": "reply",
+          "n": "reply",
+          "t": "reply"
+        }
+      ],
+      "outs": [
+        {
+          "id": "docs",
+          "n": "asks instructions",
+          "t": "signal"
+        },
+        {
+          "id": "pick",
+          "n": "picks target",
+          "t": "signal"
+        },
+        {
+          "id": "tool",
+          "n": "calls tool",
+          "t": "signal"
+        },
+        {
+          "id": "code",
+          "n": "sent code",
+          "t": "signal"
+        },
+        {
+          "id": "plain",
+          "n": "plain text",
+          "t": "signal"
+        },
+        {
+          "id": "frag",
+          "n": "fragment",
+          "t": "data"
+        }
+      ],
+      "params": []
+    },
+    {
+      "id": "mem.set",
+      "group": "memory",
+      "ins": [
+        {
+          "id": "in",
+          "n": "turn",
+          "t": "signal",
+          "multi": true
+        },
+        {
+          "id": "val",
+          "n": "value",
+          "t": "data"
+        }
+      ],
+      "outs": [
+        {
+          "id": "out",
+          "n": "turn",
+          "t": "signal"
+        }
+      ],
+      "params": [
+        {
+          "k": "key",
+          "n": "Name",
+          "kind": "text",
+          "d": ""
+        }
+      ]
+    },
+    {
+      "id": "mem.get",
+      "group": "memory",
+      "ins": [],
+      "outs": [
+        {
+          "id": "val",
+          "n": "value",
+          "t": "data"
+        }
+      ],
+      "params": [
+        {
+          "k": "key",
+          "n": "Name",
+          "kind": "text",
+          "d": ""
+        }
+      ]
+    },
+    {
+      "id": "mem.count",
+      "group": "memory",
+      "ins": [
+        {
+          "id": "inc",
+          "n": "plus",
+          "t": "signal",
+          "multi": true
+        }
+      ],
+      "outs": [
+        {
+          "id": "val",
+          "n": "value",
+          "t": "data"
+        }
+      ],
+      "params": [
+        {
+          "k": "key",
+          "n": "Name",
+          "kind": "text",
+          "d": ""
+        }
+      ]
+    },
+    {
+      "id": "end.reply",
+      "group": "end",
+      "ins": [
+        {
+          "id": "in",
+          "n": "turn",
+          "t": "signal",
+          "multi": true
+        },
+        {
+          "id": "text",
+          "n": "text",
+          "t": [
+            "reply",
+            "text"
+          ]
+        }
+      ],
+      "outs": [],
+      "params": []
+    },
+    {
+      "id": "end.fail",
+      "group": "end",
+      "ins": [
+        {
+          "id": "in",
+          "n": "turn",
+          "t": "signal",
+          "multi": true
+        }
+      ],
+      "outs": [],
+      "params": [
+        {
+          "k": "msg",
+          "n": "Message",
+          "kind": "text",
+          "d": ""
+        }
+      ]
+    },
+    {
+      "id": "end.pause",
+      "group": "end",
+      "ins": [
+        {
+          "id": "in",
+          "n": "turn",
+          "t": "signal",
+          "multi": true
+        }
+      ],
+      "outs": [],
+      "params": []
+    },
+    {
+      "id": "sub.task",
+      "group": "sub",
+      "ins": [
+        {
+          "id": "in",
+          "n": "turn",
+          "t": "signal",
+          "multi": true
+        },
+        {
+          "id": "a1",
+          "n": "input 1",
+          "t": [
+            "data",
+            "text"
+          ]
+        },
+        {
+          "id": "a2",
+          "n": "input 2",
+          "t": [
+            "data",
+            "text"
+          ]
+        }
+      ],
+      "outs": [
+        {
+          "id": "result",
+          "n": "result",
+          "t": "data"
+        },
+        {
+          "id": "out",
+          "n": "turn",
+          "t": "signal"
+        }
+      ],
+      "params": [
+        {
+          "k": "name",
+          "n": "Name",
+          "kind": "text",
+          "d": "Subtask"
+        },
+        {
+          "k": "timeout",
+          "n": "Timeout, s",
+          "kind": "number",
+          "d": 30
+        },
+        {
+          "k": "use",
+          "n": "Result use",
+          "kind": "select",
+          "opts": [
+            "as data",
+            "note to chat",
+            "show to user"
+          ],
+          "d": "as data"
+        }
+      ],
+      "hasSub": true
+    },
+    {
+      "id": "sub.input",
+      "group": "sub",
+      "ins": [],
+      "outs": [
+        {
+          "id": "a1",
+          "n": "input 1",
+          "t": "data"
+        },
+        {
+          "id": "a2",
+          "n": "input 2",
+          "t": "data"
+        },
+        {
+          "id": "go",
+          "n": "turn",
+          "t": "signal"
+        }
+      ],
+      "params": [],
+      "fixed": true
+    },
+    {
+      "id": "sub.output",
+      "group": "sub",
+      "ins": [
+        {
+          "id": "result",
+          "n": "result",
+          "t": [
+            "data",
+            "reply",
+            "text"
+          ]
+        },
+        {
+          "id": "in",
+          "n": "turn",
+          "t": "signal",
+          "multi": true
+        }
+      ],
+      "outs": [],
+      "params": [],
+      "fixed": true
+    }
+  ]
+}

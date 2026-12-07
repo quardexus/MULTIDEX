@@ -1,0 +1,819 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://multidex.cloud/schemas/qbox-2.0.schema.json",
+  "title": "QBOX 2.0 manifest",
+  "description": "Structural schema. qdex.DecodePackageManifest additionally enforces duplicate-key, byte-size, target/reference/provenance/path and binary-header constraints. Signature verification is independent.",
+  "type": "object",
+  "required": [
+    "format_version",
+    "name",
+    "version",
+    "compatibility",
+    "package"
+  ],
+  "properties": {
+    "format_version": {
+      "const": "2.0"
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,127}$"
+    },
+    "version": {
+      "$ref": "#/$defs/semver"
+    },
+    "compatibility": {
+      "$ref": "#/$defs/compatibility"
+    },
+    "package": {
+      "$ref": "#/$defs/package"
+    }
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "token": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$"
+    },
+    "hash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "semver": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+    },
+    "targetID": {
+      "enum": [
+        "windows-amd64",
+        "windows-arm64",
+        "linux-amd64",
+        "linux-arm64",
+        "darwin-amd64",
+        "darwin-arm64",
+        "docker-linux-amd64",
+        "docker-linux-arm64",
+        "docker-windows-amd64",
+        "docker-windows-arm64"
+      ]
+    },
+    "path": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "description": "Portable relative path. Go validation additionally rejects traversal, aliases, device names, control characters and file/directory collisions."
+    },
+    "provider": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-z][a-z0-9]*(?:[./_-][a-z0-9]+)*[./][a-z0-9]+(?:[./_-][a-z0-9]+)*$"
+        },
+        "version": {
+          "$ref": "#/$defs/semver"
+        }
+      },
+      "required": [
+        "id",
+        "version"
+      ],
+      "additionalProperties": false
+    },
+    "compatibility": {
+      "type": "object",
+      "properties": {
+        "targets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/targetID"
+          },
+          "maxItems": 10,
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "min_host_version": {
+          "$ref": "#/$defs/semver"
+        },
+        "required_features": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/token"
+          },
+          "maxItems": 64,
+          "minItems": 1,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "targets"
+      ],
+      "additionalProperties": false
+    },
+    "component": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/token"
+        },
+        "role": {
+          "enum": [
+            "frontend",
+            "backend"
+          ]
+        },
+        "provider": {
+          "$ref": "#/$defs/provider"
+        },
+        "profile": {
+          "$ref": "#/$defs/token"
+        }
+      },
+      "required": [
+        "id",
+        "role",
+        "provider",
+        "profile"
+      ],
+      "additionalProperties": false
+    },
+    "target": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/targetID"
+        },
+        "min_os_version": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^(0|[1-9][0-9]*)(?:\\.(0|[1-9][0-9]*)){0,3}$"
+        },
+        "abi": {
+          "$ref": "#/$defs/token"
+        },
+        "required_features": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/token"
+          },
+          "maxItems": 64,
+          "minItems": 0,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "artifact": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/token"
+        },
+        "path": {
+          "$ref": "#/$defs/path"
+        },
+        "sha256": {
+          "$ref": "#/$defs/hash"
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 17179869184
+        },
+        "role": {
+          "enum": [
+            "executable",
+            "script",
+            "frontend",
+            "source",
+            "data",
+            "library",
+            "lock",
+            "container-image"
+          ]
+        },
+        "component": {
+          "$ref": "#/$defs/token"
+        },
+        "targets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/targetID"
+          },
+          "maxItems": 10,
+          "minItems": 0,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "id",
+        "path",
+        "sha256",
+        "size",
+        "role",
+        "targets"
+      ],
+      "additionalProperties": false
+    },
+    "requirement": {
+      "type": "object",
+      "properties": {
+        "provider": {
+          "$ref": "#/$defs/provider"
+        },
+        "id": {
+          "$ref": "#/$defs/token"
+        },
+        "version": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "targets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/targetID"
+          },
+          "maxItems": 10,
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "lock_artifact": {
+          "$ref": "#/$defs/token"
+        },
+        "integrity_sha256": {
+          "$ref": "#/$defs/hash"
+        }
+      },
+      "required": [
+        "id",
+        "required",
+        "targets"
+      ],
+      "additionalProperties": false
+    },
+    "requirements": {
+      "type": "object",
+      "properties": {
+        "build": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/requirement"
+          },
+          "maxItems": 64,
+          "minItems": 0
+        },
+        "runtime": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/requirement"
+          },
+          "maxItems": 64,
+          "minItems": 0
+        },
+        "native": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/requirement"
+          },
+          "maxItems": 64,
+          "minItems": 0
+        },
+        "external": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/requirement"
+          },
+          "maxItems": 64,
+          "minItems": 0
+        }
+      },
+      "required": [
+        "build",
+        "runtime",
+        "native",
+        "external"
+      ],
+      "additionalProperties": false
+    },
+    "readiness": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "http",
+            "process"
+          ]
+        },
+        "path": {
+          "const": "/health"
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 600000
+        }
+      },
+      "required": [
+        "kind",
+        "timeout_ms"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "http"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "path"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "path"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "shutdown": {
+      "type": "object",
+      "properties": {
+        "grace_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 60000
+        }
+      },
+      "required": [
+        "grace_ms"
+      ],
+      "additionalProperties": false
+    },
+    "limits": {
+      "type": "object",
+      "properties": {
+        "memory_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "processes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1024
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "launch": {
+      "type": "object",
+      "properties": {
+        "runtime_args": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 8192
+          },
+          "maxItems": 254
+        },
+        "target": {
+          "$ref": "#/$defs/targetID"
+        },
+        "executable": {
+          "$ref": "#/$defs/token"
+        },
+        "runtime": {
+          "$ref": "#/$defs/token"
+        },
+        "entrypoint": {
+          "$ref": "#/$defs/token"
+        },
+        "args": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 8192
+          },
+          "maxItems": 256,
+          "minItems": 0
+        },
+        "cwd": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "env_refs": {
+          "type": "object",
+          "maxProperties": 64,
+          "propertyNames": {
+            "pattern": "^[A-Z_][A-Z0-9_]{0,127}$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/token"
+          }
+        },
+        "readiness": {
+          "$ref": "#/$defs/readiness"
+        },
+        "shutdown": {
+          "$ref": "#/$defs/shutdown"
+        },
+        "limits": {
+          "$ref": "#/$defs/limits"
+        },
+        "container": {
+          "$ref": "#/$defs/container"
+        }
+      },
+      "required": [
+        "target",
+        "args",
+        "cwd",
+        "readiness",
+        "shutdown"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "executable"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "runtime"
+                ]
+              },
+              {
+                "required": [
+                  "entrypoint"
+                ]
+              }
+            ]
+          },
+          "allOf": [
+            {
+              "not": {
+                "required": [
+                  "container"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "required": [
+            "runtime",
+            "entrypoint"
+          ],
+          "not": {
+            "required": [
+              "executable"
+            ]
+          },
+          "allOf": [
+            {
+              "not": {
+                "required": [
+                  "container"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "required": [
+            "container"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "executable"
+                ]
+              },
+              {
+                "required": [
+                  "runtime"
+                ]
+              },
+              {
+                "required": [
+                  "entrypoint"
+                ]
+              },
+              {
+                "required": [
+                  "runtime_args"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "omission": {
+      "type": "object",
+      "properties": {
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "choice_ref": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "reason",
+        "choice_ref"
+      ],
+      "additionalProperties": false
+    },
+    "source": {
+      "type": "object",
+      "properties": {
+        "policy": {
+          "enum": [
+            "include",
+            "omit"
+          ]
+        },
+        "artifacts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/token"
+          },
+          "maxItems": 10000,
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "snapshot_sha256": {
+          "$ref": "#/$defs/hash"
+        },
+        "omission": {
+          "$ref": "#/$defs/omission"
+        }
+      },
+      "required": [
+        "policy",
+        "artifacts",
+        "snapshot_sha256"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "policy": {
+                "const": "include"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "artifacts": {
+                "minItems": 1
+              }
+            },
+            "not": {
+              "required": [
+                "omission"
+              ]
+            }
+          },
+          "else": {
+            "properties": {
+              "artifacts": {
+                "maxItems": 0
+              }
+            },
+            "required": [
+              "omission"
+            ]
+          }
+        }
+      ]
+    },
+    "build": {
+      "type": "object",
+      "properties": {
+        "recipe_sha256": {
+          "$ref": "#/$defs/hash"
+        },
+        "providers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/provider"
+          },
+          "maxItems": 64,
+          "minItems": 0
+        },
+        "toolchains": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/provider"
+          },
+          "maxItems": 64,
+          "minItems": 0
+        },
+        "locks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/token"
+          },
+          "maxItems": 128,
+          "minItems": 0,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "recipe_sha256",
+        "providers",
+        "toolchains",
+        "locks"
+      ],
+      "additionalProperties": false
+    },
+    "evidence": {
+      "type": "object",
+      "properties": {
+        "target": {
+          "$ref": "#/$defs/targetID"
+        },
+        "artifact": {
+          "$ref": "#/$defs/token"
+        },
+        "artifact_sha256": {
+          "$ref": "#/$defs/hash"
+        },
+        "source_sha256": {
+          "$ref": "#/$defs/hash"
+        },
+        "recipe_sha256": {
+          "$ref": "#/$defs/hash"
+        },
+        "kind": {
+          "enum": [
+            "built",
+            "runtime",
+            "contract",
+            "functional"
+          ]
+        },
+        "issuer": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "receipt_sha256": {
+          "$ref": "#/$defs/hash"
+        },
+        "tests": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "maxItems": 256,
+          "minItems": 0,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "target",
+        "artifact",
+        "artifact_sha256",
+        "source_sha256",
+        "recipe_sha256",
+        "kind",
+        "issuer",
+        "receipt_sha256",
+        "tests"
+      ],
+      "additionalProperties": false
+    },
+    "package": {
+      "type": "object",
+      "properties": {
+        "components": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/component"
+          },
+          "maxItems": 16,
+          "minItems": 1
+        },
+        "targets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/target"
+          },
+          "maxItems": 10,
+          "minItems": 1
+        },
+        "artifacts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/artifact"
+          },
+          "maxItems": 10000,
+          "minItems": 1
+        },
+        "launches": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/launch"
+          },
+          "maxItems": 10,
+          "minItems": 0
+        },
+        "requirements": {
+          "$ref": "#/$defs/requirements"
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        },
+        "build": {
+          "$ref": "#/$defs/build"
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/evidence"
+          },
+          "maxItems": 256,
+          "minItems": 0
+        },
+        "extensions": {
+          "type": "object",
+          "maxProperties": 32,
+          "propertyNames": {
+            "type": "string",
+            "maxLength": 128,
+            "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*\\.[a-z0-9]+(?:[._-][a-z0-9]+)*$"
+          },
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "components",
+        "targets",
+        "artifacts",
+        "launches",
+        "requirements",
+        "source",
+        "build",
+        "evidence"
+      ],
+      "additionalProperties": false
+    },
+    "container": {
+      "type": "object",
+      "properties": {
+        "image_artifact": {
+          "$ref": "#/$defs/token"
+        },
+        "image_id": {
+          "type": "string",
+          "pattern": "^sha256:[a-f0-9]{64}$"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "data_path": {
+          "type": "string",
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "image_artifact",
+        "image_id",
+        "port"
+      ],
+      "additionalProperties": false
+    }
+  }
+}
