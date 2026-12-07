@@ -3012,7 +3012,7 @@ var oauthCallbackTemplate = template.Must(template.New("oauth-callback").Parse(`
          border: 1px solid rgba(0, 231, 255, .18); background: rgba(14, 21, 33, .92);
          box-shadow: 0 24px 64px rgba(0, 0, 0, .55); }
   .badge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px;
-           font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
+           font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
            margin-bottom: 14px; }
   .badge--ok { color: #00e7ff; background: rgba(0, 231, 255, .1); border: 1px solid rgba(0, 231, 255, .28); }
   .badge--err { color: #ff6b81; background: rgba(255, 95, 120, .1); border: 1px solid rgba(255, 95, 120, .28); }
