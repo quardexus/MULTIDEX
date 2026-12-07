@@ -3017,7 +3017,19 @@ var oauthCallbackTemplate = template.Must(template.New("oauth-callback").Parse(`
   <p>{{.Body}}{{if .Handle}} <span class="handle">@{{.Handle}}</span>{{end}}</p>
   {{if .Detail}}<p class="detail">{{.Detail}}</p>{{end}}
 </main>
+{{with .CloseScript}}<script>{{.}}</script>{{end}}
 </body></html>`))
+
+// profileCallbackCloseScript closes the return tab after 10 s. Browsers allow it for a tab whose history holds only
+// this page or that a script opened; otherwise the tab stays, as its text already allows.
+const profileCallbackCloseScript = `setTimeout(function(){window.close()},10000)`
+
+// profileCallbackCSP allows no script but the close script, by its hash.
+var profileCallbackCSP = func() string {
+	sum := sha256.Sum256([]byte(profileCallbackCloseScript))
+	return "default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) +
+		"'; base-uri 'none'; frame-ancestors 'none'"
+}()
 
 // profileCallbackDefaults are the English texts of the OAuth return page, used when a locale file cannot be read.
 // The page speaks every UI language from the same locale files as the webapp (AUTH-10).
@@ -3043,15 +3055,16 @@ var profileCallbackDefaults = map[string]string{
 }
 
 type profileCallbackPage struct {
-	Lang    string
-	Dir     string
-	Title   string
-	Badge   string
-	Heading string
-	Body    string
-	Detail  string
-	Handle  string
-	OK      bool
+	Lang        string
+	Dir         string
+	Title       string
+	Badge       string
+	Heading     string
+	Body        string
+	Detail      string
+	Handle      string
+	OK          bool
+	CloseScript template.JS
 }
 
 // profileCallbackTranslator returns the language the return page speaks and its translations. The page opens in the
@@ -3149,10 +3162,12 @@ func renderProfileCallbackPage(lang string, tr func(string) string, outcome oaut
 		page.Heading = page.Title
 		page.Body = tr("profile.callback_close_body")
 		page.Handle = outcome.Username
+		page.CloseScript = profileCallbackCloseScript
 	case outcome.AlreadyHandled:
 		page.Title = tr("profile.callback_handled_heading")
 		page.Heading = page.Title
 		page.Body = tr("profile.callback_close_body")
+		page.CloseScript = profileCallbackCloseScript
 	default:
 		page.Title = tr("profile.callback_title_failed")
 		page.Badge = tr("profile.callback_badge_error")
@@ -3169,7 +3184,7 @@ func (s *Server) handleProfileOAuthCallback(w http.ResponseWriter, r *http.Reque
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("X-Frame-Options", "DENY")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'")
+	w.Header().Set("Content-Security-Policy", profileCallbackCSP)
 	w.Header().Add("Vary", "Accept-Language")
 
 	q := r.URL.Query()
