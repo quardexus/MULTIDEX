@@ -736,6 +736,7 @@ func NewServer(cfg *config.Config, webFS fs.FS, options ...ServerOption) (*Serve
 		securityDir,
 		func(name string, payload interface{}) { s.bus.Publish(name, payload) },
 	)
+	s.profileAuth.warmTitlesOnSignIn = true
 	if err := reconcileStagedModuleRemovals(s.installedAppsDir(), s.securityDir, s.dexus.ListModules(), func(alias string, module dexussrv.ModuleInfo) (string, error) {
 		current, err := s.dexus.GetModuleConfig(alias)
 		if err != nil {

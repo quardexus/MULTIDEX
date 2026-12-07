@@ -411,6 +411,52 @@ func (s *Server) handleProfileAppearance(w http.ResponseWriter, r *http.Request)
 	jsonOK(w, appearance)
 }
 
+// warmTitles reads the titles and the active title's frame of an account that has just signed in into the style
+// cache, so the profile shows them, and the title menu opens, without waiting for IAM.
+func (m *profileAuthManager) warmTitles() {
+	if !m.warmTitlesOnSignIn || m.styleCache == nil {
+		return
+	}
+	m.mu.Lock()
+	epoch := m.sessionGen
+	m.mu.Unlock()
+	m.background.Add(1)
+	go func() {
+		defer m.background.Done()
+		origin, lifecycle, ok := m.capturePresentationLifecycle(epoch)
+		if !ok {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 2*profileRequestBudget)
+		defer cancel()
+		raw, err := m.presentationJSON(ctx, epoch, http.MethodGet, "/v1/account/appearance", nil)
+		if err != nil {
+			return
+		}
+		appearance, err := normalizeProfileAppearance(raw)
+		if err != nil || !m.presentationLifecycleMatches(origin, lifecycle) {
+			return
+		}
+		m.styleCache.ReconcileAppearance(origin, lifecycle.userID, appearance)
+		active := appearance.ActiveTitle
+		if active == nil || active.PackageHash == nil || *active.PackageHash == "" {
+			return
+		}
+		if _, hit := m.styleCache.GetPackage(origin, lifecycle.userID, active.ID, *active.PackageHash); hit {
+			return
+		}
+		q := url.Values{}
+		q.Set("title_id", active.ID)
+		raw, err = m.presentationJSON(ctx, epoch, http.MethodGet, "/v1/account/appearance/package?"+q.Encode(), nil)
+		if err != nil {
+			return
+		}
+		if pkg, err := normalizeAvatarPackage(raw, active.ID, *active.PackageHash); err == nil && m.presentationLifecycleMatches(origin, lifecycle) {
+			_ = m.styleCache.PutPackage(origin, lifecycle.userID, pkg)
+		}
+	}()
+}
+
 func (s *Server) handleProfileAppearanceCached(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	epoch, err := presentationEpoch(r)

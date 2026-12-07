@@ -899,6 +899,15 @@ export function createProfilePresentation({ request, onChange, onProfileChanged,
                     committedResult = lastLatest;
                     break;
                   }
+                  // The menu shows the account's current titles at once; a title it no longer has ends the attempt.
+                  if (lastLatest && lastLatest.enabled !== false) {
+                    const target = targetId === null ? null : lastLatest.titles.find(t => t.id === targetId);
+                    pruneMemoryPackages(lastLatest);
+                    success('appearance');
+                    if (targetId !== null && !target) break;
+                    state.appearance = { ...lastLatest, active_title_id: targetId, active_title: target };
+                    emit();
+                  }
                 }
                 if (attempt < MAX_RETRIES && valid() && desiredSelection.seq === targetSeq) {
                   await delayRetry();

@@ -268,6 +268,11 @@ type profileAuthManager struct {
 	onRefresh     func(*profileUserInfo)
 	onSignOut     func()
 	publisherView func() publisherAttestationView
+
+	// warmTitlesOnSignIn caches the titles right after an interactive sign-in (the server turns it on); background
+	// holds that work so tests can wait for it.
+	warmTitlesOnSignIn bool
+	background         sync.WaitGroup
 }
 
 // WithAuthService configures the IAM authentication service endpoint and
@@ -647,9 +652,12 @@ func (m *profileAuthManager) commitInteractiveSession(intent uint64, accessToken
 	user, applied, err := m.commitSessionWithGuard(accessToken, refreshToken, apiUser, oauthProfile, claims, true, func() bool {
 		return m.authIntent == intent
 	})
-	if err == nil && applied && m.onSignIn != nil {
-		// A sign-in of the last minutes lets IAM bind a new publisher key.
-		m.onSignIn()
+	if err == nil && applied {
+		m.warmTitles()
+		if m.onSignIn != nil {
+			// A sign-in of the last minutes lets IAM bind a new publisher key.
+			m.onSignIn()
+		}
 	}
 	return user, applied, err
 }
@@ -676,8 +684,11 @@ func (m *profileAuthManager) commitOAuthSession(flowID, expectedStatus string, i
 		}
 	}
 	m.oauthMu.Unlock()
-	if err == nil && applied && m.onSignIn != nil {
-		m.onSignIn()
+	if err == nil && applied {
+		m.warmTitles()
+		if m.onSignIn != nil {
+			m.onSignIn()
+		}
 	}
 	return user, applied, err
 }
