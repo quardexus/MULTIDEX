@@ -1255,7 +1255,10 @@
 .mdx-profile-inbox-heading > button { margin-inline-start: auto; }
 .mdx-profile-inbox-history { align-self: flex-start; }
 .mdx-profile-unread-count { min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: rgba(var(--mdx-accent), .12); color: var(--neon-1); font: 500 11px/20px 'Inter', sans-serif; text-align: center; }
-.mdx-profile-inbox-list { max-height: 220px; overflow: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 6px; }
+/* One height for loading, empty and loaded states: the dialog keeps its size and position. */
+.mdx-profile-inbox-scroll { flex-shrink: 0; height: 220px; overflow: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 6px; }
+.mdx-profile-inbox-scroll > .mdx-profile-presentation-note { margin: auto; text-align: center; }
+.mdx-profile-inbox-list { display: flex; flex-direction: column; gap: 6px; }
 .mdx-profile-inbox-list.is-loading { overflow: hidden; }
 .mdx-profile-notification-skeleton {
   flex-shrink: 0;

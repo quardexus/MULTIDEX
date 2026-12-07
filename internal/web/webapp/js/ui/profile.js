@@ -181,7 +181,7 @@ const presentation = createProfilePresentation({
       const focus = activeEl?.getAttribute('data-profile-focus');
       const action = activeEl?.getAttribute('data-action');
       const fixedFocus = ['mdx-profile-close','mdx-profile-danger-btn'].find(name => activeEl?.classList.contains(name));
-      const scroll = dialogEl.querySelector('.mdx-profile-inbox-list')?.scrollTop || 0;
+      const scroll = dialogEl.querySelector('.mdx-profile-inbox-scroll')?.scrollTop || 0;
       const dialogScroll = dialogEl.scrollTop;
       const returnTitleFocus = Boolean(
         pendingTitleFocus
@@ -194,7 +194,7 @@ const presentation = createProfilePresentation({
       );
       if (pendingTitleFocus && !presentation.state.selectionBusy) pendingTitleFocus = null;
       renderDialog();
-      const list = dialogEl.querySelector('.mdx-profile-inbox-list');
+      const list = dialogEl.querySelector('.mdx-profile-inbox-scroll');
       if (list) list.scrollTop = scroll;
       dialogEl.scrollTop = dialogScroll;
       if (returnTitleFocus) {
@@ -2595,7 +2595,8 @@ function renderProfileInvites() {
 
 function renderProfileNotifications() {
   const details=presentation.state;
-  if (details.inbox.enabled === false || (details.inbox.enabled == null && !details.inboxError)) return null;
+  // Shown from the start: a section appearing with the first answer would push the dialog down.
+  if (details.inbox.enabled === false) return null;
   const blocked=busy || state.offline || !state.iamReachable || state.tokenUnverifiable;
   const readBlocked=busy || state.tokenUnverifiable;
   const nodes=[el('div',{className:'mdx-profile-inbox-heading'},[
@@ -2603,10 +2604,13 @@ function renderProfileNotifications() {
     el('span',{className:'mdx-profile-unread-count',textContent:String(details.inbox.unread_count),'aria-label':t('profile.unread','Unread')}),
     el('button',{type:'button',className:'mdx-profile-link-btn','data-profile-focus':'refresh-inbox',disabled:blocked||details.inboxLoading,textContent:t('profile.refresh_notifications','Refresh'),onClick:()=>void presentation.refresh({force:true,invites:true})}),
   ])];
-  if(details.inboxError) nodes.push(el('div',{className:'mdx-profile-presentation-error',role:'status',textContent:t('profile.notifications_unavailable','Notifications are currently unavailable.')}));
+  // Every state shares one fixed-height box, so loading, an empty inbox and arriving notifications never resize the dialog.
+  const box=[];
+  if(details.inboxError) box.push(el('div',{className:'mdx-profile-presentation-error',role:'status',textContent:t('profile.notifications_unavailable','Notifications are currently unavailable.')}));
   // Placeholders only before a view's first answer; later refreshes keep what is shown.
-  if (details.inboxLoading && !details.inboxReady && !details.inbox.notifications.length) {
-    nodes.push(el('div', {
+  const empty=!details.inbox.notifications.length;
+  if (!details.inboxReady && !details.inboxError && empty) {
+    box.push(el('div', {
       className: 'mdx-profile-inbox-list is-loading',
       role: 'status',
       'aria-busy': 'true',
@@ -2617,10 +2621,10 @@ function renderProfileNotifications() {
       el('div', { className: 'mdx-profile-notification-skeleton', 'aria-hidden': 'true' }),
       el('div', { className: 'mdx-profile-notification-skeleton', 'aria-hidden': 'true' }),
     ]));
-  } else if (!details.inbox.notifications.length) {
-    nodes.push(el('p',{className:'mdx-profile-presentation-note',textContent:details.inboxError?'':t('profile.no_notifications','You are all caught up.')}));
+  } else if (empty && !details.inboxError) {
+    box.push(el('p',{className:'mdx-profile-presentation-note',textContent:t('profile.no_notifications','You are all caught up.')}));
   }
-  if(details.inbox.notifications.length) nodes.push(el('div',{className:'mdx-profile-inbox-list',role:'list'},details.inbox.notifications.map(item=>el('article',{
+  if(!empty) box.push(el('div',{className:'mdx-profile-inbox-list',role:'list'},details.inbox.notifications.map(item=>el('article',{
     className:`mdx-profile-notification${item.read_at?'':' is-unread'}`,role:'listitem',dataset:{notificationId:item.id},
   },[
     el('p',{className:'mdx-profile-notification-text',textContent:item.text}),
@@ -2629,7 +2633,8 @@ function renderProfileNotifications() {
       !item.read_at?el('button',{type:'button',className:'mdx-profile-link-btn','data-profile-focus':`read-${item.id}`,disabled:readBlocked,'aria-disabled':String(readBlocked),textContent:t('profile.mark_read','Mark as read'),onClick:()=>void presentation.read(item.id)}):null,
     ]),
   ]))));
-  if(details.inbox.next_cursor) nodes.push(el('button',{type:'button',className:'mdx-profile-more','data-profile-focus':'more-notifications',disabled:blocked||details.inboxLoading,textContent:details.inboxLoading?t('profile.working','Please wait…'):t('profile.more_notifications','Show more'),onClick:()=>void presentation.more()}));
+  if(details.inbox.next_cursor) box.push(el('button',{type:'button',className:'mdx-profile-more','data-profile-focus':'more-notifications',disabled:blocked||details.inboxLoading,textContent:details.inboxLoading?t('profile.working','Please wait…'):t('profile.more_notifications','Show more'),onClick:()=>void presentation.more()}));
+  nodes.push(el('div',{className:'mdx-profile-inbox-scroll'},box));
   nodes.push(el('button',{type:'button',className:'mdx-profile-link-btn mdx-profile-inbox-history','data-profile-focus':'notification-view',
     textContent:details.inboxMode==='history'?t('profile.show_unread_notifications','Show unread'):t('profile.all_notifications','View all notifications'),
     onClick:()=>void presentation.viewNotifications(details.inboxMode==='history'?'unread':'history')}));
@@ -2659,7 +2664,7 @@ function renderDialog() {
   const typing = typingToCarry();
   const preserveScroll=renderedView===activeView && renderedAccountKey===profileAccountKey();
   const dialogScroll=preserveScroll?dialogEl.scrollTop:0;
-  const inboxScroll=preserveScroll?dialogEl.querySelector('.mdx-profile-inbox-list')?.scrollTop||0:0;
+  const inboxScroll=preserveScroll?dialogEl.querySelector('.mdx-profile-inbox-scroll')?.scrollTop||0:0;
   const headerChildren = [
     el('div', { className: 'mdx-profile-header-title' }, [
       el('h2', { id: 'mdxProfileDialogTitle', className: 'mdx-profile-title', textContent: dialogHeading() }),
@@ -2896,7 +2901,7 @@ function renderDialog() {
   snapDialogPosition();
   syncProviderPolling();
   dialogEl.scrollTop=dialogScroll;
-  const inbox=dialogEl.querySelector('.mdx-profile-inbox-list');if(inbox)inbox.scrollTop=inboxScroll;
+  const inbox=dialogEl.querySelector('.mdx-profile-inbox-scroll');if(inbox)inbox.scrollTop=inboxScroll;
 }
 
 // Keep the same form's values through pending, error, language and background
