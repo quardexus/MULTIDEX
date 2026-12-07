@@ -2641,14 +2641,25 @@ function renderProfileNotifications() {
   return el('section',{className:'mdx-profile-inbox','aria-label':t('profile.notifications','Notifications')},nodes);
 }
 
+let snapAfterFonts = false;
+
 function snapDialogPosition() {
   if (!dialogEl?.open) return;
   // Row actions (Change, Set password) end their rows; whole-pixel widths keep the pills before them on the pixel
-  // phase they had without an action, so their text renders the same.
+  // phase they had without an action, so their text renders the same. Not while a web font loads: the label would
+  // wrap once the font arrives and grow the dialog, so the widths wait for the fonts.
   for (const action of dialogEl.querySelectorAll('.mdx-profile-row-action')) {
     action.style.width = '';
     const width = action.getBoundingClientRect().width;
-    if (width) action.style.width = `${Math.ceil(width)}px`;
+    if (!width) continue;
+    if (document.fonts?.status === 'loading') {
+      if (!snapAfterFonts) {
+        snapAfterFonts = true;
+        document.fonts.ready.then(() => { snapAfterFonts = false; snapDialogPosition(); });
+      }
+      continue;
+    }
+    action.style.width = `${Math.ceil(width)}px`;
   }
   dialogEl.style.marginTop = '';
   dialogEl.style.marginBottom = '';
