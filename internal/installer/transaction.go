@@ -536,7 +536,7 @@ func (tx *InstallTransaction) Rollback() error {
 	var errs []error
 	tx.closeStagedRoot()
 	if tx.activated {
-		if err := tx.modulesRoot.RemoveAll(tx.Result.Manifest.Name); err != nil {
+		if err := removeTree(tx.modulesRoot, tx.Result.Manifest.Name); err != nil {
 			errs = append(errs, fmt.Errorf("remove activated app: %w", err))
 		}
 	}
@@ -545,7 +545,7 @@ func (tx *InstallTransaction) Rollback() error {
 			errs = append(errs, fmt.Errorf("restore previous app: %w", err))
 		}
 	}
-	if err := tx.modulesRoot.RemoveAll(tx.stageBase); err != nil {
+	if err := removeTree(tx.modulesRoot, tx.stageBase); err != nil {
 		errs = append(errs, fmt.Errorf("remove install staging directory: %w", err))
 	}
 	tx.sweepOrphanedWorkingDirs()
@@ -565,7 +565,7 @@ func (tx *InstallTransaction) removeWorkingDir(base, what string) {
 	if base == "" || tx.modulesRoot == nil {
 		return
 	}
-	if err := tx.modulesRoot.RemoveAll(base); err != nil {
+	if err := removeTree(tx.modulesRoot, base); err != nil {
 		log.Printf("Warning: could not remove %s %s: %v", what, filepath.Join(tx.modulesDir, base), err)
 	}
 }
