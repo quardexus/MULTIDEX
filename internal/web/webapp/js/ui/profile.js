@@ -3735,20 +3735,19 @@ export function initProfile() {
       }
       return;
     }
-    if (state.authenticated && presentation.state.pendingReadsCount > 0) {
-      void presentation.syncPendingReads();
-    }
+    if (state.authenticated) void presentation.refresh({ invites: true });
   });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) return;
     if (dialogEl?.open && isOAuthProviderView()) refreshAuthProviders();
     if (!state.authenticated) return;
-    if (dialogEl?.open) void presentation.refresh({ invites: true });
-    else if (presentation.state.pendingReadsCount > 0) void presentation.syncPendingReads();
+    void presentation.refresh({ invites: true });
   });
+  // Notifications and invites stay current while the page is visible, with the
+  // profile window open or closed; reads stay quiet until something changes.
   setInterval(() => {
     if (!state.authenticated) return;
-    if (dialogEl?.open && !document.hidden) void presentation.refresh({ invites: true });
+    if (!document.hidden) void presentation.refresh({ invites: true });
     else if (presentation.state.pendingReadsCount > 0) void presentation.syncPendingReads();
   }, 30000);
 
