@@ -14,11 +14,17 @@ import {
   profileMessageText,
 } from './profile-messages.js';
 import {
+  INVITE_CODE_LENGTH,
   USERNAME_MAX_LENGTH,
+  extractInviteCode,
   formatHandle,
+  formatInviteCodeInput,
+  inviteCodeCaret,
+  inviteCodeCharsBefore,
   isProfileCode,
   normalizeLoginInput,
   profileMonogram,
+  resolveInviteKeyChar,
   resolveUsernameKeyChar,
   sanitizeUsernameInput,
   validateUsername,
@@ -1035,7 +1041,7 @@ function buildInviteCodeField({ id, initialValue = '', required = false, onInput
     type: 'text',
     className: `mdx-profile-input mdx-profile-input--invite${errAttr.classSuffix}`,
     'aria-invalid': errAttr.invalid,
-    value: initialValue,
+    value: formatInviteCodeInput(initialValue),
     autocomplete: 'off',
     autocapitalize: 'characters',
     autocorrect: 'off',
@@ -1044,7 +1050,68 @@ function buildInviteCodeField({ id, initialValue = '', required = false, onInput
     placeholder: t('profile.invite_code_placeholder', 'QX-XXXX-XXXX-XXXX'),
     required: Boolean(required),
     disabled: busy,
-    onInput: e => { onInput?.(e.target.value); },
+  });
+  // The user types only letters and digits; the prefix and dashes follow.
+  const prefixEnd = () => (input.value.startsWith('QX-') ? 3 : 0);
+  const reformat = deleting => {
+    const caret = input.selectionStart ?? input.value.length;
+    const count = inviteCodeCharsBefore(input.value.slice(0, caret));
+    const next = formatInviteCodeInput(input.value, { deleting });
+    if (next === input.value) return;
+    input.value = next;
+    const position = inviteCodeCaret(next, count);
+    if (document.activeElement === input) input.setSelectionRange(position, position);
+  };
+  const insert = text => {
+    input.setRangeText(text, input.selectionStart ?? input.value.length, input.selectionEnd ?? input.value.length, 'end');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  // Edits never land inside the QX- prefix.
+  const skipPrefix = () => {
+    const prefix = prefixEnd(), start = input.selectionStart;
+    if (start != null && start < prefix) input.setSelectionRange(prefix, Math.max(prefix, input.selectionEnd));
+  };
+  input.addEventListener('keydown', e => {
+    const mapped = resolveInviteKeyChar(e);
+    if (!mapped && e.key !== 'Backspace' && e.key !== 'Delete') return;
+    skipPrefix();
+    const start = input.selectionStart, end = input.selectionEnd;
+    if (start != null && start === end) {
+      if (e.key === 'Backspace' && start > 0 && start === prefixEnd()) {
+        // Nothing but the prefix before the caret: it goes only with an empty code.
+        e.preventDefault();
+        if (input.value === 'QX-') {
+          input.select();
+          insert('');
+        }
+        return;
+      }
+      // Step over a dash so Backspace and Delete remove a code character.
+      if (e.key === 'Backspace' && input.value[start - 1] === '-') input.setSelectionRange(start - 1, start - 1);
+      if (e.key === 'Delete' && input.value[start] === '-') input.setSelectionRange(start + 1, start + 1);
+    }
+    if (!mapped) return;
+    if (start === end && inviteCodeCharsBefore(input.value) >= INVITE_CODE_LENGTH) {
+      e.preventDefault();
+      return;
+    }
+    if (e.key.toUpperCase() === mapped) return;
+    e.preventDefault();
+    insert(mapped);
+  });
+  input.addEventListener('input', e => {
+    if (e.isComposing) return;
+    reformat(String(e.inputType || '').startsWith('delete'));
+    onInput?.(input.value);
+  });
+  input.addEventListener('paste', e => {
+    const text = e.clipboardData?.getData('text') || '';
+    if (!text) return;
+    e.preventDefault();
+    const code = extractInviteCode(text);
+    if (code) input.select();
+    else skipPrefix();
+    insert(code ? 'QX' + code : text);
   });
   const wrapper = el('div', { className: 'mdx-profile-field' }, [
     el('label', {

@@ -105,3 +105,66 @@ export function profileMonogram(user) {
 export function isProfileCode(value) {
   return typeof value === 'string' && /^[0-9]{6}$/.test(value.trim());
 }
+
+export const INVITE_CODE_LENGTH = 12;
+
+const inviteChars = raw => String(raw ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const inviteBody = clean => (clean.startsWith('QX') ? clean.slice(2) : clean).slice(0, INVITE_CODE_LENGTH);
+
+// Formats typed or pasted text as QX-XXXX-XXXX-XXXX: the prefix and dashes are
+// added, other separators dropped. A lone "Q" waits, it may begin the prefix.
+export function formatInviteCodeInput(raw, { deleting = false } = {}) {
+  const clean = inviteChars(raw);
+  if (clean === 'Q') return deleting ? '' : 'Q';
+  const body = inviteBody(clean);
+  if (!body) return clean === 'QX' && !deleting ? 'QX-' : '';
+  return 'QX-' + body.match(/.{1,4}/g).join('-');
+}
+
+// Code characters in text before the caret, to keep the caret after reformatting.
+export function inviteCodeCharsBefore(raw) {
+  const clean = inviteChars(raw);
+  return clean === 'Q' ? 1 : inviteBody(clean).length;
+}
+
+export function inviteCodeCaret(formatted, count) {
+  const start = formatted.startsWith('QX-') ? 3 : 0;
+  let seen = 0;
+  for (let i = start; i < formatted.length && count > 0; i++) {
+    if (formatted[i] !== '-' && ++seen === count) return i + 1;
+  }
+  return count > 0 ? formatted.length : start;
+}
+
+// Finds an invite code in pasted text, with or without the QX prefix.
+export function extractInviteCode(text) {
+  const value = String(text ?? '').toUpperCase();
+  const prefixed = /QX[\s_-]*([A-Z0-9]{4})[\s_-]*([A-Z0-9]{4})[\s_-]*([A-Z0-9]{4})(?![A-Z0-9])/.exec(value);
+  if (prefixed) return prefixed.slice(1).join('');
+  const grouped = /(?:^|[^A-Z0-9])([A-Z0-9]{4})[\s_-]+([A-Z0-9]{4})[\s_-]+([A-Z0-9]{4})(?![A-Z0-9])/.exec(value);
+  if (grouped) return grouped.slice(1).join('');
+  const bare = /(?:^|[^A-Z0-9])([A-Z0-9]{12})(?![A-Z0-9])/.exec(value);
+  return bare ? bare[1] : null;
+}
+
+// Maps a key press to an invite code character by physical key, so the code
+// can be typed in any keyboard layout. Null for shortcuts and editing keys.
+export function resolveInviteKeyChar(event) {
+  if (!event || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) {
+    return null;
+  }
+  const key = typeof event.key === 'string' ? event.key : '';
+  const code = typeof event.code === 'string' ? event.code : '';
+  if (/^[a-zA-Z0-9]$/.test(key)) {
+    return key.toUpperCase();
+  }
+  if (key.length > 1 && key !== 'Process' && key !== 'Unidentified') {
+    return null;
+  }
+  const letter = /^Key([A-Z])$/.exec(code);
+  if (letter) {
+    return letter[1];
+  }
+  const digit = !event.shiftKey && /^(?:Digit|Numpad)([0-9])$/.exec(code);
+  return digit ? digit[1] : null;
+}
