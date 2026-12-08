@@ -1315,7 +1315,7 @@
   "profile.notifications_unavailable": "Bildirimler şu anda kullanılamıyor.",
   "profile.no_notifications": "Yeni bildirim yok.",
   "profile.mark_read": "Okundu olarak işaretle",
-  "profile.all_notifications": "Tüm bildirimleri göster",
+  "profile.all_notifications": "Tümünü göster",
   "profile.show_unread_notifications": "Okunmamışları göster",
   "profile.more_notifications": "Daha fazla göster",
   "profile.err_invite_required": "Hesap oluşturmak için davet kodu gereklidir.",

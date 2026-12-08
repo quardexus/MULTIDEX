@@ -35,7 +35,7 @@ var (
 	avatarStyleValueRe  = regexp.MustCompile(`^(?:#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})|-?(?:[0-9]{1,6}(?:\.[0-9]{1,4})?|\.[0-9]{1,4})(?:px|em|%|s|ms|deg)?)$`)
 	// The templates Multidex has; an unknown one refuses the whole style.
 	avatarStyleFrames = map[string]bool{"": true, "orbit": true, "sovereign": true, "tidal": true}
-	avatarStyleBacks  = map[string]bool{"": true, "binary_rain": true, "tidal_wave": true}
+	avatarStyleBacks  = map[string]bool{"": true, "binary_rain": true, "tidal_wave": true, "constellation": true}
 )
 
 type profileTitleSwatch struct {

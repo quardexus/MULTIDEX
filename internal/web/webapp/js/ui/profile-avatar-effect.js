@@ -9,7 +9,7 @@
 
 const STYLE_FORMAT = 'mdx-title-style/1';
 const FRAMES = new Set(['orbit', 'sovereign', 'tidal']);
-const BACKS = new Set(['binary_rain', 'tidal_wave']);
+const BACKS = new Set(['binary_rain', 'tidal_wave', 'constellation']);
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const NAME_RE = /^[a-z][a-z0-9-]{0,47}$/;
 const VALUE_RE = /^(?:#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})|-?(?:[0-9]{1,6}(?:\.[0-9]{1,4})?|\.[0-9]{1,4})(?:px|em|%|s|ms|deg)?)$/;
@@ -22,6 +22,7 @@ const docSeeds = new WeakMap();
 const observedDocs = new WeakSet();
 const appliedValues = new WeakMap();
 let tidalGradientSeq = 0;
+let constellationSeq = 0;
 
 function documentSeed(doc) {
   let seed = docSeeds.get(doc);
@@ -188,6 +189,108 @@ function tidalWaveMarkup(doc, values) {
   return canvas;
 }
 
+// Constellation values: stars (how many burn at once), star-life, link-opacity.
+const SPARK_PATH = 'M0 -2.4 L.42 -.42 L2.4 0 L.42 .42 L0 2.4 L-.42 .42 L-2.4 0 L-.42 -.42Z';
+
+function constellationMarkup(doc, values) {
+  const box = doc.createElement('span');
+  box.className = 'mdx-profile-constellation';
+  const svg = svgNode(doc, 'svg', { viewBox: '0 0 40 40', 'aria-hidden': 'true' });
+  const glowId = `mdx-cst-glow-${++constellationSeq}`;
+  const defs = svgNode(doc, 'defs');
+  const glow = svgNode(doc, 'radialGradient', { id: glowId });
+  glow.append(svgNode(doc, 'stop', { offset: '0', class: 'mdx-cst-glow-in' }), svgNode(doc, 'stop', { offset: '1', class: 'mdx-cst-glow-out' }));
+  defs.append(glow);
+  const links = svgNode(doc, 'g', { class: 'mdx-cst-links' });
+  const stars = svgNode(doc, 'g', { class: 'mdx-cst-stars' });
+  svg.append(defs, links, stars);
+  box.append(svg);
+
+  const count = Math.round(number(values, 'stars', 5, { min: 2, max: 9 }));
+  const life = number(values, 'star-life', 2.8, { min: 1, max: 10 });
+  const view = doc.defaultView;
+  const alive = [];
+
+  const place = () => {
+    const living = alive.filter(star => !star.dying);
+    let best = null, bestGap = -1;
+    for (let i = 0; i < 16; i++) {
+      const p = { x: 4 + Math.random() * 32, y: 4 + Math.random() * 32 };
+      const gap = living.length ? Math.min(...living.map(star => Math.hypot(star.x - p.x, star.y - p.y))) : 99;
+      if (gap > bestGap) { best = p; bestGap = gap; }
+    }
+    return best;
+  };
+  const addStar = p => {
+    const star = { ...p, links: [], dying: false };
+    star.node = svgNode(doc, 'g', { class: 'mdx-cst-star', transform: `translate(${p.x.toFixed(2)} ${p.y.toFixed(2)})` });
+    star.node.append(svgNode(doc, 'circle', { class: 'mdx-cst-halo', r: 3.4, fill: `url(#${glowId})` }));
+    const spark = svgNode(doc, 'path', { class: 'mdx-cst-spark', d: SPARK_PATH });
+    spark.style.setProperty('--mdx-cst-glint', `${(1.4 + Math.random() * 1.2).toFixed(2)}s`);
+    spark.style.setProperty('--mdx-cst-glint-delay', `${(0.75 + Math.random() * 0.6).toFixed(2)}s`);
+    star.node.append(spark);
+    stars.append(star.node);
+    return star;
+  };
+  // A new star links to its nearest one or two living neighbours, never to all of them.
+  const connect = star => {
+    const near = alive.filter(other => !other.dying)
+      .map(other => ({ other, d: Math.hypot(other.x - star.x, other.y - star.y) }))
+      .filter(entry => entry.d < 24).sort((a, b) => a.d - b.d);
+    near.slice(0, near.length > 1 && Math.random() < 0.5 ? 2 : 1).forEach(({ other }, index) => {
+      const line = svgNode(doc, 'line', {
+        class: 'mdx-cst-link', pathLength: 1,
+        x1: other.x.toFixed(2), y1: other.y.toFixed(2), x2: star.x.toFixed(2), y2: star.y.toFixed(2),
+      });
+      line.style.animationDelay = `${0.15 + index * 0.25}s`;
+      links.append(line);
+      other.links.push(line);
+      star.links.push(line);
+    });
+  };
+
+  if (!view || view.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    box.dataset.still = 'true';
+    for (let i = 0; i < count; i++) {
+      const star = addStar(place());
+      connect(star);
+      alive.push(star);
+    }
+    return box;
+  }
+
+  const kill = star => {
+    if (star.dying) return;
+    star.dying = true;
+    star.node.dataset.dying = 'true';
+    for (const line of star.links) line.dataset.dying = 'true';
+    view.setTimeout(() => {
+      star.node.remove();
+      for (const line of star.links) line.remove();
+      alive.splice(alive.indexOf(star), 1);
+    }, 950);
+  };
+  // Runs while the layer is in the document and stops once it is removed.
+  let mounted = false, waits = 0;
+  const tick = () => {
+    if (!svg.isConnected) {
+      if (mounted || ++waits > 20) return;
+      view.setTimeout(tick, 250);
+      return;
+    }
+    mounted = true;
+    if (!doc.hidden && alive.filter(star => !star.dying).length < count) {
+      const star = addStar(place());
+      connect(star);
+      alive.push(star);
+      view.setTimeout(() => kill(star), life * (0.8 + Math.random() * 0.4) * 1000);
+    }
+    view.setTimeout(tick, (life / count) * 1000 * (0.75 + Math.random() * 0.5));
+  };
+  view.setTimeout(tick, Math.random() * 400);
+  return box;
+}
+
 function createLayer(doc, { layer, kind, values, size, theme, hash }) {
   const host = doc.createElement('span');
   host.className = `${LAYER_CLASS} ${LAYER_CLASS}--${layer}`;
@@ -207,7 +310,8 @@ function createLayer(doc, { layer, kind, values, size, theme, hash }) {
     host.dataset.back = kind;
     const backNode = doc.createElement('span');
     backNode.className = 'avatar-back';
-    backNode.append(kind === 'tidal_wave' ? tidalWaveMarkup(doc, values) : rainMarkup(doc, values));
+    backNode.append(kind === 'tidal_wave' ? tidalWaveMarkup(doc, values)
+      : kind === 'constellation' ? constellationMarkup(doc, values) : rainMarkup(doc, values));
     host.append(backNode);
   }
   return host;

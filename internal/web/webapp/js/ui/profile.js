@@ -202,19 +202,23 @@ const presentation = createProfilePresentation({
         return;
       }
       const restore = focus
-        ? [...dialogEl.querySelectorAll('[data-profile-focus]')].find(n => n.getAttribute('data-profile-focus') === focus) || (focus.startsWith('read-') ? dialogEl.querySelector('[data-profile-focus="refresh-inbox"]') : null)
+        ? [...dialogEl.querySelectorAll('[data-profile-focus]')].find(n => n.getAttribute('data-profile-focus') === focus) || (focus.startsWith('read-') ? dialogEl.querySelector('[data-profile-focus="notification-view"]') : null)
         : action ? [...dialogEl.querySelectorAll('[data-action]')].find(n => n.getAttribute('data-action') === action)
         : fixedFocus ? dialogEl.querySelector(`.${fixedFocus}`) : null;
       restore?.focus({ preventScroll: true });
     }
   },
 });
+let sawSignedOut = false;
 function syncPresentation() {
   const next = state.authenticated && state.user ? {
     key: `${state.authBaseUrl}|${state.user.id}`,
     epoch: state.profileEpoch,
   } : null;
+  if (!next) sawSignedOut = true;
   if (presentation.sync(next)) {
+    // A sign-in in this window reads the invites at once: the first open already knows them.
+    if (next && sawSignedOut) void presentation.loadInvites();
     titleMenuOpen = false;
     invitesExpanded = false;
     copiedInviteIds.clear();
@@ -2406,9 +2410,31 @@ async function copyInviteCode(code, btn = null) {
   }
 }
 
+// Per account: the profile showed invites, so a reopened one keeps the block while they reload.
+const INVITES_SEEN_KEY = 'mdx.profile.invites-seen.v1';
+function seenInvites() {
+  try { return JSON.parse(localStorage.getItem(INVITES_SEEN_KEY) || '{}') || {}; } catch { return {}; }
+}
+function rememberInvites(inv) {
+  const key = profileAccountKey();
+  if (!key) return;
+  const seen = seenInvites();
+  const before = JSON.stringify(seen[key] ?? null);
+  if (inv.enabled !== false && inv.member) seen[key] = { wave: inv.grants_wave_name || null };
+  else delete seen[key];
+  if (JSON.stringify(seen[key] ?? null) === before) return;
+  try { localStorage.setItem(INVITES_SEEN_KEY, JSON.stringify(seen)); } catch { /* storage may be unavailable */ }
+}
+function rememberedInvites() {
+  const key = profileAccountKey();
+  const seen = key ? seenInvites()[key] : null;
+  return seen ? { enabled: true, member: true, grants_wave_name: seen.wave, pending: true } : null;
+}
+
 function renderProfileInvites() {
   const details = presentation.state;
-  const inv = details.invites;
+  if (details.invites) rememberInvites(details.invites);
+  const inv = details.invites || (details.invitesError ? null : rememberedInvites());
   const blocked = busy || state.offline || !state.iamReachable || state.tokenUnverifiable;
   if (!inv) {
     if (!details.invitesError) return null;
@@ -2482,7 +2508,9 @@ function renderProfileInvites() {
     }));
   }
 
-  if (!inv.unlocked) {
+  if (inv.pending) {
+    bodyNodes.push(el('p', { className: 'mdx-profile-presentation-note', role: 'status', textContent: t('profile.working', 'Please wait…') }));
+  } else if (!inv.unlocked) {
     const req = Math.max(1, inv.required_days || 7);
     const cur = Math.min(req, Math.max(0, inv.online_days || 0));
     const pct = Math.round((cur / req) * 100);
@@ -2602,7 +2630,9 @@ function renderProfileNotifications() {
   const nodes=[el('div',{className:'mdx-profile-inbox-heading'},[
     el('h3',{className:'mdx-profile-inbox-title',textContent:t('profile.notifications','Notifications')}),
     el('span',{className:'mdx-profile-unread-count',textContent:String(details.inbox.unread_count),'aria-label':t('profile.unread','Unread')}),
-    el('button',{type:'button',className:'mdx-profile-link-btn','data-profile-focus':'refresh-inbox',disabled:blocked||details.inboxLoading,textContent:t('profile.refresh_notifications','Refresh'),onClick:()=>void presentation.refresh({force:true,invites:true})}),
+    el('button',{type:'button',className:'mdx-profile-link-btn mdx-profile-inbox-history','data-profile-focus':'notification-view',
+      textContent:details.inboxMode==='history'?t('profile.show_unread_notifications','Show unread'):t('profile.all_notifications','View all'),
+      onClick:()=>void presentation.viewNotifications(details.inboxMode==='history'?'unread':'history')}),
   ])];
   // Every state shares one fixed-height box, so loading, an empty inbox and arriving notifications never resize the dialog.
   const box=[];
@@ -2617,8 +2647,6 @@ function renderProfileNotifications() {
       'aria-label': t('profile.working', 'Please wait…'),
       dataset: { inboxSkeleton: 'true' },
     }, [
-      el('div', { className: 'mdx-profile-notification-skeleton', 'aria-hidden': 'true' }),
-      el('div', { className: 'mdx-profile-notification-skeleton', 'aria-hidden': 'true' }),
       el('div', { className: 'mdx-profile-notification-skeleton', 'aria-hidden': 'true' }),
     ]));
   } else if (empty && !details.inboxError) {
@@ -2635,9 +2663,6 @@ function renderProfileNotifications() {
   ]))));
   if(details.inbox.next_cursor) box.push(el('button',{type:'button',className:'mdx-profile-more','data-profile-focus':'more-notifications',disabled:blocked||details.inboxLoading,textContent:details.inboxLoading?t('profile.working','Please wait…'):t('profile.more_notifications','Show more'),onClick:()=>void presentation.more()}));
   nodes.push(el('div',{className:'mdx-profile-inbox-scroll'},box));
-  nodes.push(el('button',{type:'button',className:'mdx-profile-link-btn mdx-profile-inbox-history','data-profile-focus':'notification-view',
-    textContent:details.inboxMode==='history'?t('profile.show_unread_notifications','Show unread'):t('profile.all_notifications','View all notifications'),
-    onClick:()=>void presentation.viewNotifications(details.inboxMode==='history'?'unread':'history')}));
   return el('section',{className:'mdx-profile-inbox','aria-label':t('profile.notifications','Notifications')},nodes);
 }
 

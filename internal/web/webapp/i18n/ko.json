@@ -1315,7 +1315,7 @@
   "profile.notifications_unavailable": "현재 알림을 사용할 수 없습니다.",
   "profile.no_notifications": "새 알림이 없습니다.",
   "profile.mark_read": "읽음으로 표시",
-  "profile.all_notifications": "모든 알림 보기",
+  "profile.all_notifications": "모두 보기",
   "profile.show_unread_notifications": "읽지 않은 알림 표시",
   "profile.more_notifications": "더 보기",
   "profile.err_invite_required": "계정을 만들려면 초대 코드가 필요합니다.",

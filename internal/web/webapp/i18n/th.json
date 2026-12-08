@@ -1315,7 +1315,7 @@
   "profile.notifications_unavailable": "การแจ้งเตือนยังไม่พร้อมใช้งาน",
   "profile.no_notifications": "ไม่มีการแจ้งเตือนใหม่",
   "profile.mark_read": "ทำเครื่องหมายว่าอ่านแล้ว",
-  "profile.all_notifications": "ดูการแจ้งเตือนทั้งหมด",
+  "profile.all_notifications": "ดูทั้งหมด",
   "profile.show_unread_notifications": "แสดงที่ยังไม่ได้อ่าน",
   "profile.more_notifications": "แสดงเพิ่มเติม",
   "profile.err_invite_required": "ต้องใช้รหัสเชิญเพื่อสร้างบัญชี",

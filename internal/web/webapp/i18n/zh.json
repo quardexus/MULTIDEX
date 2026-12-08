@@ -1315,7 +1315,7 @@
   "profile.notifications_unavailable": "通知暂时不可用。",
   "profile.no_notifications": "暂无新通知。",
   "profile.mark_read": "标为已读",
-  "profile.all_notifications": "查看所有通知",
+  "profile.all_notifications": "查看全部",
   "profile.show_unread_notifications": "显示未读",
   "profile.more_notifications": "显示更多",
   "profile.err_invite_required": "创建账户需要邀请码。",

@@ -1315,7 +1315,7 @@
   "profile.notifications_unavailable": "Le notifiche non sono disponibili.",
   "profile.no_notifications": "Nessuna nuova notifica.",
   "profile.mark_read": "Segna come letta",
-  "profile.all_notifications": "Mostra tutte le notifiche",
+  "profile.all_notifications": "Mostra tutte",
   "profile.show_unread_notifications": "Mostra non lette",
   "profile.more_notifications": "Mostra altro",
   "profile.err_invite_required": "È necessario un codice invito per creare un account.",

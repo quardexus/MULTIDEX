@@ -1315,7 +1315,7 @@
   "profile.notifications_unavailable": "Mitteilungen sind derzeit nicht verfügbar.",
   "profile.no_notifications": "Keine neuen Mitteilungen.",
   "profile.mark_read": "Als gelesen markieren",
-  "profile.all_notifications": "Alle Benachrichtigungen anzeigen",
+  "profile.all_notifications": "Alle anzeigen",
   "profile.show_unread_notifications": "Ungelesene anzeigen",
   "profile.more_notifications": "Mehr anzeigen",
   "profile.err_invite_required": "Für die Kontoerstellung ist ein Einladungscode erforderlich.",

@@ -1315,7 +1315,7 @@
   "profile.notifications_unavailable": "Оповещения временно недоступны.",
   "profile.no_notifications": "Новых оповещений нет.",
   "profile.mark_read": "Прочитано",
-  "profile.all_notifications": "Все оповещения",
+  "profile.all_notifications": "Все",
   "profile.show_unread_notifications": "Непрочитанные",
   "profile.more_notifications": "Показать ещё",
   "profile.err_invite_required": "Для создания аккаунта нужен инвайт-код.",

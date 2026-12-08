@@ -1315,7 +1315,7 @@
   "profile.notifications_unavailable": "現在、通知を利用できません。",
   "profile.no_notifications": "新しい通知はありません。",
   "profile.mark_read": "既読にする",
-  "profile.all_notifications": "すべての通知を表示",
+  "profile.all_notifications": "すべて表示",
   "profile.show_unread_notifications": "未読を表示",
   "profile.more_notifications": "さらに表示",
   "profile.err_invite_required": "アカウントを作成するには招待コードが必要です。",

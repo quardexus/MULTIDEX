@@ -1315,7 +1315,7 @@
   "profile.notifications_unavailable": "Les notifications sont indisponibles.",
   "profile.no_notifications": "Aucune nouvelle notification.",
   "profile.mark_read": "Marquer comme lue",
-  "profile.all_notifications": "Voir toutes les notifications",
+  "profile.all_notifications": "Tout voir",
   "profile.show_unread_notifications": "Afficher les non lues",
   "profile.more_notifications": "Afficher plus",
   "profile.err_invite_required": "Un code d’invitation est requis pour créer un compte.",

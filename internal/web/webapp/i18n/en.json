@@ -1315,7 +1315,7 @@
   "profile.notifications_unavailable": "Notifications are currently unavailable.",
   "profile.no_notifications": "You are all caught up.",
   "profile.mark_read": "Mark as read",
-  "profile.all_notifications": "View all notifications",
+  "profile.all_notifications": "View all",
   "profile.show_unread_notifications": "Show unread",
   "profile.more_notifications": "Show more",
   "profile.err_invite_required": "An invite code is required to create an account.",
