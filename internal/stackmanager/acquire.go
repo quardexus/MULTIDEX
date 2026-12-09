@@ -26,6 +26,10 @@ import (
 
 const acquireMetadataLimit int64 = 16 << 20
 const acquireMetadataTimeout = 60 * time.Second
+
+// A slow CDN or a dropped connection must not fail a whole SDK install on its first metadata read.
+var acquireMetadataAttempts, acquireMetadataBackoff = 3, 2 * time.Second
+
 const acquireArchiveLimit int64 = 2 << 30
 const acquireExpandedLimit int64 = 8 << 30
 const acquireFileLimit int64 = 512 << 20
@@ -451,6 +455,34 @@ func (a *ManagedAcquirer) request(ctx context.Context, value string, custom bool
 	return response, nil
 }
 func (a *ManagedAcquirer) metadata(ctx context.Context, value string) ([]byte, error) {
+	for attempt := 1; ; attempt++ {
+		raw, err := a.metadataOnce(ctx, value)
+		if err == nil || attempt >= acquireMetadataAttempts || !retryableMetadataError(ctx, err) {
+			return raw, err
+		}
+		timer := time.NewTimer(time.Duration(attempt) * acquireMetadataBackoff)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, err
+		case <-timer.C:
+		}
+	}
+}
+
+// Transport and read failures and HTTP 429/5xx are worth another read; refusals and bounds are not.
+func retryableMetadataError(ctx context.Context, err error) bool {
+	if ctx.Err() != nil {
+		return false
+	}
+	var failure *Failure
+	if errors.As(err, &failure) {
+		return failure.Retryable
+	}
+	return true
+}
+
+func (a *ManagedAcquirer) metadataOnce(ctx context.Context, value string) ([]byte, error) {
 	reqCtx, cancel := context.WithTimeout(ctx, acquireMetadataTimeout)
 	defer cancel()
 	response, err := a.request(reqCtx, value, false)
