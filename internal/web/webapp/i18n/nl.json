@@ -22,7 +22,6 @@
   "package.targets": "Doelen",
   "package.min_host": "Minimale Multidex",
   "package.features": "Vereiste mogelijkheden",
-  "package.checked_target": "Gecontroleerd voor",
   "development.title": "Ontwikkelomgevingen",
   "development.refresh": "Vernieuwen",
   "development.detect": "Detecteren",

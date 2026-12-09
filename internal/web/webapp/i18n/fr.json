@@ -22,7 +22,6 @@
   "package.targets": "Cibles",
   "package.min_host": "Multidex minimum",
   "package.features": "Fonctionnalités requises",
-  "package.checked_target": "Vérifié pour",
   "development.title": "Environnements de développement",
   "development.refresh": "Actualiser",
   "development.detect": "Détecter",

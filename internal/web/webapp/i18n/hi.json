@@ -22,7 +22,6 @@
   "package.targets": "लक्ष्य",
   "package.min_host": "न्यूनतम Multidex",
   "package.features": "आवश्यक क्षमताएँ",
-  "package.checked_target": "इसके लिए जाँचा गया",
   "development.title": "विकास वातावरण",
   "development.refresh": "रीफ़्रेश",
   "development.detect": "पता लगाएँ",

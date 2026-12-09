@@ -72,6 +72,9 @@
      Its metadata must span both columns instead of the 32px icon track. */
   #remote-store-list .app-card-info { grid-column: 1 / -1; }
   #remote-store-list .app-card-size { position: static; transform: none; margin-top: 0; }
+  /* On a phone the store install row stays under the metadata, as before. */
+  #remote-store-list .app-card-large--store > .app-card-info { display: flex; flex-direction: column; align-items: stretch; }
+  #remote-store-list .app-card-large--store .app-card-actions--stacked { order: 1; margin-top: 10px; }
   .modules-table-wrap { width: 100%; max-width: 100%; overscroll-behavior-x: contain; }
   .settings-row { flex-wrap: wrap; align-items: flex-start; gap: 10px 14px; }
   .settings-row > div { flex: 1 1 180px; min-width: 0; }

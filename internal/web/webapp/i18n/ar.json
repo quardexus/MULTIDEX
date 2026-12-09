@@ -22,7 +22,6 @@
   "package.targets": "الأهداف",
   "package.min_host": "أدنى إصدار Multidex",
   "package.features": "الإمكانات المطلوبة",
-  "package.checked_target": "تم الفحص لـ",
   "development.title": "بيئات التطوير",
   "development.refresh": "تحديث",
   "development.detect": "اكتشاف",

@@ -22,7 +22,6 @@
   "package.targets": "Целевые платформы",
   "package.min_host": "Минимальная версия Multidex",
   "package.features": "Нужные возможности",
-  "package.checked_target": "Проверено для",
   "development.title": "Среды разработки",
   "development.refresh": "Обновить",
   "development.detect": "Обнаружить",

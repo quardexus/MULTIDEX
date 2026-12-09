@@ -753,7 +753,7 @@ function renderRemoteCatalog(products) {
     const state = remoteInstallState(product, versions);
 
     return `
-      <div class="app-card-large" data-product-idx="${idx}">
+      <div class="app-card-large app-card-large--store" data-product-idx="${idx}">
         <div class="app-card-info">
           <div class="remote-card-head">
             <div class="app-card-icon">${getModuleIcon(product.name)}</div>
@@ -766,16 +766,16 @@ function renderRemoteCatalog(products) {
               </div>
             </div>
           </div>
+          <div class="app-card-actions app-card-actions--stacked">
+            <button class="btn btn--sm ${state.mode === 'add_os' ? '' : 'btn--success '}install-remote-app" ${(state.disabled || _remoteInstalls.has(product.name)) ? 'disabled' : ''} data-product-idx="${idx}" data-action-mode="${state.mode}" title="${esc(state.label)}"><span class="remote-install-label">${esc(state.label)}</span><span class="remote-install-percent" dir="ltr" hidden></span></button>
+            ${hasRelease ? `<span class="app-card-size"${Number.isFinite(latest.size) && latest.size > 0 ? '' : ' data-i18n="package.size_unknown"'}>${Number.isFinite(latest.size) && latest.size > 0 ? formatSize(latest.size) : esc(t('package.size_unknown', 'Size unknown'))}</span>` : ''}
+          </div>
           ${renderAppBadges(product)}
           ${hasRelease ? `
           <div class="app-card-version-row">
             <span class="app-card-version-label" data-i18n="cfg.version">${esc(t('cfg.version', 'Version'))}</span>
             <span class="app-card-version-value">${versions.has(product.name) && versions.get(product.name) !== latest.version ? `v${esc(versions.get(product.name))} → ` : ''}v${esc(latest.version)}</span>
           </div>` : ''}
-        </div>
-        <div class="app-card-actions app-card-actions--stacked">
-          <button class="btn btn--sm ${state.mode === 'add_os' ? '' : 'btn--success '}install-remote-app" ${(state.disabled || _remoteInstalls.has(product.name)) ? 'disabled' : ''} data-product-idx="${idx}" data-action-mode="${state.mode}" title="${esc(state.label)}"><span class="remote-install-label">${esc(state.label)}</span><span class="remote-install-percent" dir="ltr" hidden></span></button>
-          ${hasRelease ? `<span class="app-card-size"${Number.isFinite(latest.size) && latest.size > 0 ? '' : ' data-i18n="package.size_unknown"'}>${Number.isFinite(latest.size) && latest.size > 0 ? formatSize(latest.size) : esc(t('package.size_unknown', 'Size unknown'))}</span>` : ''}
         </div>
       </div>`;
   };

@@ -22,7 +22,6 @@
   "package.targets": "Цільові платформи",
   "package.min_host": "Мінімальний Multidex",
   "package.features": "Потрібні можливості",
-  "package.checked_target": "Перевірено для",
   "development.title": "Середовища розробки",
   "development.refresh": "Оновити",
   "development.detect": "Виявити",

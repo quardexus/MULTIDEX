@@ -22,7 +22,6 @@
   "package.targets": "Hedefler",
   "package.min_host": "En düşük Multidex",
   "package.features": "Gerekli yetenekler",
-  "package.checked_target": "Denetlenen hedef",
   "development.title": "Geliştirme ortamları",
   "development.refresh": "Yenile",
   "development.detect": "Algıla",

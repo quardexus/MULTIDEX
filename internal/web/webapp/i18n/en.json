@@ -22,7 +22,6 @@
   "package.targets": "Targets",
   "package.min_host": "Minimum Multidex",
   "package.features": "Required capabilities",
-  "package.checked_target": "Checked for",
   "development.title": "Development environments",
   "development.refresh": "Refresh",
   "development.detect": "Detect",

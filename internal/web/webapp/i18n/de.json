@@ -22,7 +22,6 @@
   "package.targets": "Ziele",
   "package.min_host": "Multidex-Mindestversion",
   "package.features": "Erforderliche Fähigkeiten",
-  "package.checked_target": "Geprüft für",
   "development.title": "Entwicklungsumgebungen",
   "development.refresh": "Aktualisieren",
   "development.detect": "Erkennen",

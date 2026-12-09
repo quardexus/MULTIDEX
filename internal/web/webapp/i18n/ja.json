@@ -22,7 +22,6 @@
   "package.targets": "ターゲット",
   "package.min_host": "Multidex の最低バージョン",
   "package.features": "必要な機能",
-  "package.checked_target": "確認済みの対象",
   "development.title": "開発環境",
   "development.refresh": "更新",
   "development.detect": "検出",

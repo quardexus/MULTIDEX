@@ -22,7 +22,6 @@
   "package.targets": "লক্ষ্য",
   "package.min_host": "ন্যূনতম Multidex",
   "package.features": "প্রয়োজনীয় সক্ষমতা",
-  "package.checked_target": "যার জন্য যাচাই হয়েছে",
   "development.title": "উন্নয়ন পরিবেশ",
   "development.refresh": "রিফ্রেশ",
   "development.detect": "শনাক্ত করুন",

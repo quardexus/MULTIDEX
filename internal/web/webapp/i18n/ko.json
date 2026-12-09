@@ -22,7 +22,6 @@
   "package.targets": "대상",
   "package.min_host": "최소 Multidex",
   "package.features": "필요한 기능",
-  "package.checked_target": "확인된 대상",
   "development.title": "개발 환경",
   "development.refresh": "새로 고침",
   "development.detect": "검색",

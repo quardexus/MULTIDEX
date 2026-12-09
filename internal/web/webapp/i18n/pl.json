@@ -22,7 +22,6 @@
   "package.targets": "Cele",
   "package.min_host": "Minimalny Multidex",
   "package.features": "Wymagane możliwości",
-  "package.checked_target": "Sprawdzono dla",
   "development.title": "Środowiska programistyczne",
   "development.refresh": "Odśwież",
   "development.detect": "Wykryj",

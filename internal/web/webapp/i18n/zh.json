@@ -22,7 +22,6 @@
   "package.targets": "目标",
   "package.min_host": "最低 Multidex 版本",
   "package.features": "所需能力",
-  "package.checked_target": "已检查目标",
   "development.title": "开发环境",
   "development.refresh": "刷新",
   "development.detect": "检测",

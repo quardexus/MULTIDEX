@@ -2821,6 +2821,21 @@ select option { font-weight: 400; }
   min-width: 0;
   max-width: 40%;
 }
+/* Store cards start at the top so their rows line up across a grid row; the
+   install button sits beside the Platforms label and the chips get a full line. */
+#remote-store-list .app-card-large--store { align-items: flex-start; }
+#remote-store-list .app-card-large--store > .app-card-info {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 14px;
+  align-items: start;
+}
+#remote-store-list .app-card-large--store .remote-card-head,
+#remote-store-list .app-card-large--store .app-card-version-row { grid-column: 1 / -1; }
+#remote-store-list .app-card-large--store .app-package-metadata { grid-column: 1; grid-row: 2; }
+#remote-store-list .app-card-large--store .app-card-actions--stacked { grid-column: 2; grid-row: 2; max-width: none; margin-top: 2px; }
+#remote-store-list .app-card-large--store .app-badge-group--platforms { flex-direction: column; align-items: flex-start; gap: 6px; }
+#remote-store-list .app-card-large--store .app-badge-group--platforms > .app-badge-group-items { flex: 0 0 auto; width: 100%; }
 .install-remote-app {
   flex: 0 1 auto;
   min-width: 0;

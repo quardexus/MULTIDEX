@@ -22,7 +22,6 @@
   "package.targets": "Target",
   "package.min_host": "Multidex minimum",
   "package.features": "Kemampuan yang diperlukan",
-  "package.checked_target": "Diperiksa untuk",
   "development.title": "Lingkungan pengembangan",
   "development.refresh": "Segarkan",
   "development.detect": "Deteksi",

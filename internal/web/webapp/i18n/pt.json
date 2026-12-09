@@ -22,7 +22,6 @@
   "package.targets": "Destinos",
   "package.min_host": "Multidex mínimo",
   "package.features": "Recursos necessários",
-  "package.checked_target": "Verificado para",
   "development.title": "Ambientes de desenvolvimento",
   "development.refresh": "Atualizar",
   "development.detect": "Detectar",

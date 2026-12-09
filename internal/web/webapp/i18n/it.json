@@ -22,7 +22,6 @@
   "package.targets": "Destinazioni",
   "package.min_host": "Multidex minimo",
   "package.features": "Funzionalità richieste",
-  "package.checked_target": "Verificato per",
   "development.title": "Ambienti di sviluppo",
   "development.refresh": "Aggiorna",
   "development.detect": "Rileva",

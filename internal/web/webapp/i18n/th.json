@@ -22,7 +22,6 @@
   "package.targets": "เป้าหมาย",
   "package.min_host": "Multidex ขั้นต่ำ",
   "package.features": "ความสามารถที่ต้องใช้",
-  "package.checked_target": "ตรวจสอบสำหรับ",
   "development.title": "สภาพแวดล้อมการพัฒนา",
   "development.refresh": "รีเฟรช",
   "development.detect": "ตรวจหา",

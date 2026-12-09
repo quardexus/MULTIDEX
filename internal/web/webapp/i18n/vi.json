@@ -22,7 +22,6 @@
   "package.targets": "Đích",
   "package.min_host": "Multidex tối thiểu",
   "package.features": "Khả năng bắt buộc",
-  "package.checked_target": "Đã kiểm tra cho",
   "development.title": "Môi trường phát triển",
   "development.refresh": "Làm mới",
   "development.detect": "Phát hiện",

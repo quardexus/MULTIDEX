@@ -101,7 +101,7 @@ export function renderAppBadges(app) {
   const inlineReason = assessment.status === 'incompatible' || assessment.status === 'preparation_required';
   const sourceClass = source === 'included' ? 'app-package-value app-package-value--ok' : source === 'omitted' ? 'app-package-value app-package-value--muted' : 'app-package-value';
   const groups = [
-    renderBadgeGroup('package.platforms', 'Platforms', platformBadges.length ? platformBadges : [translated('package.unknown', 'Unknown', 'span', ' class="app-package-value app-package-value--muted"')]),
+    renderBadgeGroup('package.platforms', 'Platforms', platformBadges.length ? platformBadges : [translated('package.unknown', 'Unknown', 'span', ' class="app-package-value app-package-value--muted"')], 'platforms'),
     stack ? renderBadgeGroup('development.stack', 'Stack', [`<span class="app-package-value app-package-value--stack">${esc(stack)}</span>`]) : '',
     assessment.status !== 'unknown' ? renderBadgeGroup('package.compatibility', 'This computer', [
       translated(`package.compatibility_${assessment.status}`, labels[assessment.status], 'span', ` class="app-compatibility app-compatibility--${assessment.status}"${assessment.message ? ` title="${esc(assessment.message)}"` : ''}`),
@@ -117,7 +117,6 @@ export function renderAppBadges(app) {
   if (release.compatibility?.min_host_version) details.push(`${translated('package.min_host', 'Minimum Multidex', 'dt')}<dd>${esc(release.compatibility.min_host_version)}</dd>`);
   const features = release.compatibility?.required_features;
   if (Array.isArray(features) && features.length) details.push(`${translated('package.features', 'Required capabilities', 'dt')}<dd>${features.map(esc).join(', ')}</dd>`);
-  if (assessment.target) details.push(`${translated('package.checked_target', 'Checked for', 'dt')}<dd>${esc(assessment.target)}</dd>`);
   if (details.length) groups.push(`<details class="app-package-details">${translated('chat.result_details', 'Details', 'summary')}<dl>${details.join('')}</dl></details>`);
   return `<div class="app-card-badges app-package-metadata">${groups.join('')}</div>`;
 }
@@ -177,10 +176,10 @@ function renderDependencyBadge(dep) {
   return `<span class="app-runtime-requirement">${badge(optional ? 'dependency app-badge--optional' : 'dependency', id, `${label}${version}`, dependencyIcon(id))}<span class="app-runtime-state">${state}${optional ? ` · ${translated('package.optional', 'Optional')}` : ''}${download}</span></span>`;
 }
 
-function renderBadgeGroup(key, label, badges) {
+function renderBadgeGroup(key, label, badges, kind = '') {
   if (!badges.length) return '';
   return `
-    <div class="app-badge-group">
+    <div class="app-badge-group${kind ? ` app-badge-group--${kind}` : ''}">
       ${translated(key, label, 'span', ' class="app-badge-group-label"')}
       <span class="app-badge-group-items">${badges.join('')}</span>
     </div>`;
@@ -197,7 +196,8 @@ function badge(kind, id, label, icon, translationKey = '') {
 function platformIcon(id) {
   const icons = {
     windows: '<svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M3 5.4l7.7-1v7.2H3V5.4zm8.7-1.2L21 3v8.6h-9.3V4.2zM3 12.6h7.7v7.1L3 18.6v-6zm8.7 0H21V21l-9.3-1.1v-7.3z"/></svg>',
-    linux: '<svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2c-2.2 0-4 2-4 4.5 0 1.2.3 2.2.8 3.1C7.2 11.1 6 13.7 6 16.3 6 19.5 8.7 22 12 22s6-2.5 6-5.7c0-2.6-1.2-5.2-2.8-6.7.5-.9.8-1.9.8-3.1C16 4 14.2 2 12 2zm-1.5 4.6c.4 0 .7.3.7.7s-.3.7-.7.7-.7-.3-.7-.7.3-.7.7-.7zm3 0c.4 0 .7.3.7.7s-.3.7-.7.7-.7-.3-.7-.7.3-.7.7-.7zM9.2 16.8l2.8-1.6 2.8 1.6c-.5 1.1-1.5 1.8-2.8 1.8s-2.3-.7-2.8-1.8z"/></svg>',
+    // A plain penguin: head with two eyes, body with a light belly, two feet.
+    linux: '<svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M7.8 6.5a4.2 4.2 0 1 1 8.4 0a4.2 4.2 0 1 1-8.4 0zM5.8 14a6.2 7.5 0 1 1 12.4 0a6.2 7.5 0 1 1-12.4 0zM6 21.2a2.7 1.25 0 1 1 5.4 0a2.7 1.25 0 1 1-5.4 0zM12.6 21.2a2.7 1.25 0 1 1 5.4 0a2.7 1.25 0 1 1-5.4 0zM8.3 15.6a3.7 4.9 0 1 0 7.4 0a3.7 4.9 0 1 0-7.4 0zM9.55 5.6a.85 .85 0 1 0 1.7 0a.85 .85 0 1 0-1.7 0zM12.75 5.6a.85 .85 0 1 0 1.7 0a.85 .85 0 1 0-1.7 0z"/></svg>',
     darwin: '<svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M16.7 2c.1 1.2-.4 2.4-1.2 3.3-.8.9-2 1.5-3.2 1.4-.1-1.1.4-2.3 1.2-3.1C14.3 2.7 15.6 2.1 16.7 2zM20 17.2c-.5 1.2-.8 1.7-1.5 2.7-1 1.4-2.4 3.1-4.1 3.1-1.5 0-1.9-1-3.9-1s-2.5 1-4 1c-1.7 0-3-1.6-4-3-2.8-4-3.1-8.7-1.4-11.2 1.2-1.8 3.1-2.8 4.9-2.8 1.8 0 3 .9 4.5.9 1.4 0 2.3-.9 4.4-.9 1.6 0 3.3.9 4.5 2.4-4 2.2-3.3 7.9.6 8.8z"/></svg>',
     native: '<svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M4 5h16v14H4V5zm2 2v10h12V7H6zm2 2h8v2H8V9zm0 4h5v2H8v-2z"/></svg>',
   };
