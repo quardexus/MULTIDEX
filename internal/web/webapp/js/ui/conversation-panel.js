@@ -640,7 +640,10 @@ export function initConversationPanel() {
         lastStep.receipt?.ok === true && !lastStep.receipt.error && lastStep.receipt.may_have_executed !== true &&
         !lastStep.result_truncated && lastStep.receipt.result?.state === 'input_required' &&
         Number.isSafeInteger(lastStep.revision) && lastStep.revision > 0 && lastStep.revision <= durableRev);
-      const emptyReply = !hasText && !endedOnProjectPlan && !turn.error && ['completed', 'incomplete', 'failed', 'interrupted'].includes(turn.state);
+      // Stop cancels the call itself; its "context canceled" in older turns is not an error.
+      const userStopped = turn.cause === 'user_stop';
+      const turnError = userStopped && turn.error === 'context canceled' ? '' : turn.error;
+      const emptyReply = !hasText && !endedOnProjectPlan && !turnError && !userStopped && ['completed', 'incomplete', 'failed', 'interrupted'].includes(turn.state);
       if (emptyReply) {
         if (!row.emptyReply) {
           row.emptyReply = textNode(row.answer, 'agent-empty-reply');
@@ -653,7 +656,7 @@ export function initConversationPanel() {
       // Compare the full body at a wrapper boundary; partial/truncated text is not a duplicate.
       const body = row.content._sourceText;
       const repeatsBody = repeatsError(turn, field, body, row.content.dataset.textKey);
-      const quotaOutcome = quota && (!turn.error || turn.cause === 'provider_quota');
+      const quotaOutcome = quota && (!turnError || turn.cause === 'provider_quota');
       row.content.classList.toggle('hidden', quotaOutcome && repeatsBody);
       if (quotaOutcome && repeatsBody) row.answer.classList.toggle('hidden', !row.reasoning.hasAnswer());
       row.answer.classList.toggle('agent-msg--error', repeatsBody && !quotaOutcome);
@@ -666,7 +669,7 @@ export function initConversationPanel() {
       // sentence; the server's English diagnostic stays in the tooltip.
       const unavailable = builtinUnavailableMessage(turn, t);
       setAttr(row.detail, 'title', retryMessage || unavailable ? turn.error || '' : '');
-      setText(row.detail, retryMessage || [statusLabel(turn.state), unavailable || turn.cause, unavailable || repeatsBody ? '' : contextWindowWarning(turn.error, t) || turn.error].filter(Boolean).join(' · '));
+      setText(row.detail, retryMessage || [statusLabel(turn.state), unavailable || turn.cause, unavailable || repeatsBody ? '' : contextWindowWarning(turnError, t) || turnError].filter(Boolean).join(' · '));
       row.detail.classList.toggle('hidden', quotaOutcome || !retryMessage && ['running', 'completed'].includes(turn.state) && !turn.error);
     }
     if (state.snapshot) {

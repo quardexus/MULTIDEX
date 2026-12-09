@@ -1401,7 +1401,8 @@ func (s *Service) run(ctx context.Context, conv *conversation, run *activeTurn, 
 	case strings.TrimSpace(result.Text) == "" && !turnEndedOnProjectPlanChoice(final):
 		final.State, final.Cause = "failed", "empty_response"
 	}
-	if err != nil {
+	// Stop cancels the call itself, so its context.Canceled is not an error.
+	if err != nil && !(run.cause == "user_stop" && errors.Is(err, context.Canceled)) {
 		final.Error = err.Error()
 	}
 	if final.State == "completed" || final.State == "incomplete" {
