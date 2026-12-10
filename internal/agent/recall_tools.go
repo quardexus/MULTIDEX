@@ -53,7 +53,7 @@ func (s *Service) callHistoryTool(scope CallScope, name string, raw json.RawMess
 		if err := json.Unmarshal(raw, &args); err != nil {
 			return nil, err
 		}
-		result, err := s.SearchHistory(scope.SessionID, history, args.Query, args.Cursor, args.Limit)
+		result, err := s.searchVisibleHistory(scope.SessionID, history, args.Query, args.Cursor, args.Limit)
 		if err != nil {
 			return nil, err
 		}
@@ -67,7 +67,7 @@ func (s *Service) callHistoryTool(scope CallScope, name string, raw json.RawMess
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return nil, err
 	}
-	result, err := s.ReadHistory(scope.SessionID, history, args.Ref, args.Offset, args.Limit)
+	result, err := s.readVisibleHistory(scope.SessionID, history, args.Ref, args.Offset, args.Limit)
 	if err != nil {
 		return nil, err
 	}

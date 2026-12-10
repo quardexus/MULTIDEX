@@ -62,9 +62,9 @@ func (s *Service) memoryProviderForTurn(sessionID string, turn Turn) string {
 	return route.Provider
 }
 
-// Bind the accepted parent route even with autosearch disabled or an empty
-// note tree. This keeps status truthful for API callers that did not first
-// send the UI's route acknowledgement. Disabled memory never enters this path.
+// Bind the accepted parent route while memory is on, even with an empty note
+// tree, so status and app submissions name the turn's route. This starts no
+// memory work; disabled memory never enters this path.
 func (s *Service) prepareMemoryParentTurn(ctx context.Context, conv *conversation, run *activeTurn, turn Turn) error {
 	s.admissions.RLock()
 	defer s.admissions.RUnlock()

@@ -112,7 +112,7 @@ func toolStepMayMutate(step ToolStep) bool {
 		return true
 	}
 	switch step.Request.Name {
-	case "instructions.read", "apps.list", "apps.describe", "results.read", "file.read", "schedules.list", "history.search", "history.read", "sources.versions", "sources.list", "sources.read", "sources.search", "ui.windows", "workers.list", "workers.get", "context.status":
+	case "instructions.read", "apps.list", "apps.describe", "results.read", "file.read", "schedules.list", "history.search", "history.read", "memory.history.search", "memory.history.read", "memory.lessons", "sources.versions", "sources.list", "sources.read", "sources.search", "ui.windows", "workers.list", "workers.get", "context.status":
 		return false
 	case "apps.call":
 		var contract struct {

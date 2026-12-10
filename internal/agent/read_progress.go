@@ -20,7 +20,7 @@ type readProgress struct {
 
 func progressRead(name string) bool {
 	switch name {
-	case "apps.list", "apps.describe", "instructions.read", "results.read", "file.read", "history.search", "history.read":
+	case "apps.list", "apps.describe", "instructions.read", "results.read", "file.read", "history.search", "history.read", "memory.history.search", "memory.history.read":
 		return true
 	default:
 		return false

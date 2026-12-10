@@ -51,7 +51,7 @@ func (s *Service) prepareWorkerTool(scope CallScope, raw json.RawMessage) (Worke
 		if err != nil {
 			return WorkerRequest{}, err
 		}
-		window, err := s.ReadHistory(scope.SessionID, history, *item.Ref, item.Offset, item.Limit)
+		window, err := s.readVisibleHistory(scope.SessionID, history, *item.Ref, item.Offset, item.Limit)
 		if err != nil {
 			return WorkerRequest{}, err
 		}

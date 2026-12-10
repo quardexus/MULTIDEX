@@ -246,7 +246,7 @@ Both shell conversations (`/sessions/{id}`) and module-owned agent instances (`/
 | `GET` | `/api/v1/agent/{sessions\|instances}/{id}/history/read` | Read a paginated history slice |
 | `GET` | `/api/v1/agent/{sessions\|instances}/{id}/jobs` | List delegated subtask worker jobs (`.../jobs/{job}` for details) |
 | `GET` | `/api/v1/agent/{sessions\|instances}/{id}/context` | Inspect exact assembled model context log |
-| `GET` / `PUT` | `/api/v1/agent/memory` | Read or toggle Smart Memory, Autosearch, and Self-improvement settings |
+| `GET` / `PUT` | `/api/v1/agent/memory` | Read or toggle the Smart Memory and Self-improvement settings (retired `autosearch` is always `false`; writing it returns a `notice` and changes nothing) |
 | `PUT` | `/api/v1/agent/{sessions\|instances}/{id}/memory/route` | Override the model route used for Smart Memory workers |
 | `POST` | `/api/v1/agent/{sessions\|instances}/{id}/memory/record` | Submit explicit content to Smart Memory (`.../memory/operations/{op}` to inspect/cancel) |
 | `GET` / `PUT` | `/api/v1/agent/result-review` | Read or toggle post-build Results Review |

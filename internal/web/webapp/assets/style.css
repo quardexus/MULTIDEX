@@ -4641,8 +4641,6 @@ select option { font-weight: 400; }
 .agent-queued-action:focus-visible { outline: 2px solid var(--neon-1); outline-offset: 1px; }
 @media (max-width: 440px) { .agent-composer-action { padding-inline: 5px; } }
 .agent-memory-header { display: flex; align-items: center; gap: 8px; padding: 10px 0 8px; flex-shrink: 0; }
-.agent-memory-autosearch { flex-shrink: 0; margin-bottom: 12px; padding: 4px 0 12px; border-bottom: 1px solid var(--border); color: var(--text); font-size: 12px; line-height: 20px; user-select: none; }
-.agent-memory-autosearch:has(input:disabled) { color: var(--muted); cursor: default; }
 .agent-memory-title { margin: 0; min-width: 0; font: 600 13px/1.4 Inter, sans-serif; color: var(--text); }
 .agent-memory-header .agent-memory-title { flex: 1; }
 .agent-memory-state { max-width: 52%; padding: 3px 7px; border-radius: 5px; color: var(--muted); background: rgba(var(--mdx-hairline), .045); font-size: 11px; overflow-wrap: anywhere; }

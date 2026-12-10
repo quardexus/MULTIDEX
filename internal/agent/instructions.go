@@ -137,7 +137,7 @@ func readInstruction(topic, mode string) (json.RawMessage, error) {
 		}
 	}
 	if !found {
-		return nil, fmt.Errorf("unknown instruction topic %q; available topics: %s", topic, strings.Join(instructionTopicIDs(mode), ", "))
+		return nil, fmt.Errorf("unknown instruction topic %q; available topics: %s", topic, strings.Join(rootInstructionTopicIDs(mode), ", "))
 	}
 	if isDevelopmentMode(mode) {
 		return readDevelopmentInstruction(topic, mode)

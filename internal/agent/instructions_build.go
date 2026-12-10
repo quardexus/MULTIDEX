@@ -52,6 +52,9 @@ func toolDefinitions(mode string) []json.RawMessage {
 		sources = append(sources, contextToolCatalogueJSON)
 	}
 	if hasMemoryTools(mode) {
+		if hasAutomaticMemory(mode) {
+			sources = append(sources, memoryHistoryToolCatalogueJSON)
+		}
 		sources = append(sources, memoryToolCatalogueJSON)
 	}
 	var out []json.RawMessage
@@ -224,7 +227,11 @@ func instructionTopics(mode string) []struct{ ID, When string } {
 		topics = append(topics, struct{ ID, When string }{"context", "Read to observe the actual working context or explicitly optimize prior history while preserving exact important evidence."})
 	}
 	if hasMemoryTools(mode) {
-		topics = append(topics, struct{ ID, When string }{"memory", "Read to record useful facts or recall relevant shared notes with provenance, only when the user has enabled memory."})
+		when := "Read to record useful facts or recall relevant shared notes with provenance, only when the user has enabled memory."
+		if hasAutomaticMemory(mode) {
+			when = "Read for the working-history and shared-note tools, their limits and receipts."
+		}
+		topics = append(topics, struct{ ID, When string }{"memory", when})
 	}
 	if hasAutomaticMemory(mode) {
 		topics = append(topics, struct{ ID, When string }{"schedules", "Read to create, inspect, change or cancel requested future or recurring agent work."})
@@ -295,7 +302,7 @@ const rootBudgetBytes = 7168
 // rendered from their pinned flow profile; a native CLI session, which keeps
 // the system text it started with, receives the current root once when the
 // version it last received differs (native_host_policy.go).
-const rootVersion = 4
+const rootVersion = 5
 
 func toolsSystemForMode(base, mode string) string {
 	return toolsSystemForModeWithLimit(base, mode, 0)
@@ -331,6 +338,10 @@ Use ordinary text for an answer. To act or obtain current data, use only this co
 `)
 	}
 	for _, topic := range instructionTopics(mode) {
+		// tools/8 announces memory per request (memory_capability.go); older modes keep their frozen root.
+		if topic.ID == "memory" && hasAutomaticMemory(mode) {
+			continue
+		}
 		hint := topic.When
 		if hasAutomaticMemory(mode) {
 			if nestedInstructionTopic(topic.ID) {
@@ -351,7 +362,7 @@ Use ordinary text for an answer. To act or obtain current data, use only this co
 		// Activity, files, plans and questions are advertised by the live host
 		// protocol after the root, not in the root's action index. Schedules
 		// are indexed here: their contracts come only with the schedules topic.
-		if entry.Name == "activity.set" || entry.Name == "file.read" || entry.Name == "plan.update" || entry.Name == "user.ask" {
+		if entry.Name == "activity.set" || entry.Name == "file.read" || entry.Name == "plan.update" || entry.Name == "user.ask" || hasAutomaticMemory(mode) && toolTopic(entry.Name) == "memory" {
 			continue
 		}
 		if hasAutomaticMemory(mode) {
@@ -373,8 +384,7 @@ Use ordinary text for an answer. To act or obtain current data, use only this co
 		}
 		out.WriteString("Bootstrap contracts:\n")
 		if hasAutomaticMemory(mode) {
-			contract, _ := ToolContractForMode("instructions.read", mode)
-			out.Write(contract)
+			out.Write(rootInstructionsReadContract(mode))
 			out.WriteByte('\n')
 			return out.String()
 		}
@@ -474,6 +484,9 @@ func readDevelopmentInstruction(topic, mode string) (json.RawMessage, error) {
 			version = "r8-features/3"
 		case "features/building":
 			version = "r8-features/building/2"
+		case "features/automation":
+			// 2: Smart Memory is directed by the agent; autosearch is gone.
+			version = "r8-features/automation/2"
 		}
 	}
 	if isAppInstructionLeaf(topic) && hasAutomaticMemory(mode) {
@@ -514,7 +527,7 @@ func readDevelopmentInstruction(topic, mode string) (json.RawMessage, error) {
 	if topic == "memory" {
 		path, version = "instructions/memory-v7.md", "r6-memory/1"
 		if hasAutomaticMemory(mode) {
-			path, version = "instructions/memory-v8.md", "r6-memory/5"
+			path, version = "instructions/memory-v9.md", "r9-memory/1"
 		}
 	}
 	body, err := instructionFiles.ReadFile(path)

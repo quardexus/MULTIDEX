@@ -33,6 +33,10 @@ func (s *Service) inspectAutomaticContextBenefit(plan *contextPlan) (bool, error
 	}
 	turns := append([]Turn(nil), parent.turns...)
 	base := cloneContextCheckpoint(parent.checkpoint)
+	prior, _, err := s.workingTurnsLocked(parent, turns[:len(turns)-1])
 	parent.mu.Unlock()
-	return automaticContextMayReduce(turns[:len(turns)-1], turns[len(turns)-1], base, plan), nil
+	if err != nil {
+		return false, err
+	}
+	return automaticContextMayReduce(prior, turns[len(turns)-1], base, plan), nil
 }

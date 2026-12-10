@@ -8,4 +8,4 @@ package config
 // so release.js never rewrites this tracked file. It must stay a string
 // variable: -X silently ignores a constant. This value is the default for
 // development builds.
-var AppVersion = "0.8.3"
+var AppVersion = "0.8.4"

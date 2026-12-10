@@ -112,4 +112,8 @@ type ToolStep struct {
 	// complete receipt before its body is clipped. It is not inferred from args.
 	InstructionTopic string `json:"instruction_topic,omitempty"`
 	ReplyTruncated   bool   `json:"reply_truncated,omitempty"`
+
+	// The working-history view of a prior step for model input; never saved.
+	workingObservation string
+	workingRemoved     bool
 }

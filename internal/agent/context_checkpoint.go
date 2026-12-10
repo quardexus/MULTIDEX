@@ -447,7 +447,7 @@ func (s *Service) prepareProtectedSpans(sessionID string, scope HistoryScope, ba
 		bytesTotal += len(span.Text)
 	}
 	for _, requested := range request.Preserve {
-		window, err := s.ReadHistory(sessionID, scope, requested.Ref, requested.Offset, requested.Limit)
+		window, err := s.readVisibleHistory(sessionID, scope, requested.Ref, requested.Offset, requested.Limit)
 		if err != nil {
 			return nil, err
 		}
@@ -539,7 +539,7 @@ func (s *Service) prepareOptimization(scope CallScope, request OptimizationReque
 			return PreparedOptimization{}, &Error{Code: "context_summary_too_large", Detail: "the summary policy and current intent do not fit the loaded context"}
 		}
 	}
-	candidates, _, err := s.historyCandidates(scope.SessionID, owner.Context.Scope)
+	candidates, _, err := s.visibleHistoryCandidates(scope.SessionID, owner.Context.Scope)
 	if err != nil {
 		return PreparedOptimization{}, err
 	}
@@ -1030,10 +1030,14 @@ func (s *Service) OptimizeContext(ctx context.Context, scope CallScope, prepared
 		parent.mu.Lock()
 		turns := append([]Turn(nil), parent.turns...)
 		before := cloneContextCheckpoint(parent.checkpoint)
+		prior, _, historyErr := s.workingTurnsLocked(parent, turns[:len(turns)-1])
 		parent.mu.Unlock()
+		if historyErr != nil {
+			return failed, historyErr
+		}
 		current := turns[len(turns)-1]
-		oldContext := assembleWorkingContextWithCheckpoint(turns[:len(turns)-1], current, before)
-		newContext := assembleWorkingContextWithCheckpoint(turns[:len(turns)-1], current, &record)
+		oldContext := assembleWorkingContextWithCheckpoint(prior, current, before)
+		newContext := assembleWorkingContextWithCheckpoint(prior, current, &record)
 		if nativeTranscriptBytes("", newContext.Messages) >= nativeTranscriptBytes("", oldContext.Messages) {
 			return ContextOptimizationView{RequestID: plan.Request.RequestID, State: "unchanged", Reason: "summary_did_not_reduce_context", Durable: true,
 				ParentSessionID: scope.SessionID, ParentTurnID: scope.TurnID, ParentStepID: scope.StepID, Job: &job}, nil
@@ -1156,9 +1160,14 @@ func (s *Service) refreshContextAfterOptimization(conv *conversation, run *activ
 	turns := append([]Turn(nil), conv.turns...)
 	checkpoint := cloneContextCheckpoint(conv.checkpoint)
 	editTarget := cloneEditTarget(conv.meta.EditTarget)
+	prior, historyRevision, err := s.workingTurnsLocked(conv, turns[:len(turns)-1])
 	conv.mu.Unlock()
+	if err != nil {
+		return WorkingContext{}, err
+	}
 	current := turns[len(turns)-1]
-	working := attachEditTargetContext(assembleWorkingContextWithCheckpoint(turns[:len(turns)-1], current, checkpoint), editTarget)
+	working := attachEditTargetContext(assembleWorkingContextWithCheckpoint(prior, current, checkpoint), editTarget)
+	working.Assembly.WorkingHistory = historyRevision
 	if !s.update(conv, run, func(turn *Turn, _ *LiveState) {
 		assembly := working.Assembly
 		turn.Context = &assembly
@@ -1248,12 +1257,21 @@ func (s *Service) restoreContextCheckpoint(parent *conversation) error {
 	parent.mu.Lock()
 	turns := append([]Turn(nil), parent.turns...)
 	storageErr = parent.storageError
+	journal, journalErr := s.workingHistoryLocked(parent)
 	parent.mu.Unlock()
 	if storageErr != "" {
 		return nil
 	}
 	if err != nil {
 		return err
+	}
+	if journalErr != nil {
+		return journalErr
+	}
+	if record != nil && journal.checkpointInvalidated(record.View.ID) {
+		// It summarized a record the agent later changed in its working history.
+		log.Printf("Context checkpoint %q in session %q is inactive because the working history changed; retaining original history", record.View.ID, id)
+		return nil
 	}
 	if !hasContextTools(mode) || record.Schema != contextCheckpointSchema || record.SessionID != id || !record.View.Durable ||
 		(len(record.RefAliases) > 0 && !hasMemoryTools(mode)) ||

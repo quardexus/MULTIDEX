@@ -23,6 +23,9 @@ type ContextAssembly struct {
 	Checkpoint   *ContextCheckpointView  `json:"checkpoint,omitempty"`
 	Memory       []MemoryContextEvidence `json:"memory,omitempty"`
 	EditTarget   *EditTargetContext      `json:"edit_target,omitempty"`
+	// WorkingHistory is the revision of the agent's history edits this input
+	// applied; zero for an unedited chat.
+	WorkingHistory uint64 `json:"working_history,omitempty"`
 	// Native is set only on the archived copy of a call that ran in a CLI
 	// agent's own session; durable turns never carry it.
 	Native *NativeContext `json:"native,omitempty"`
@@ -73,7 +76,7 @@ func appendHistoricalTurnCoverage(messages []inference.Message, turn Turn, cover
 // host-origin maintenance steps remain diagnostics, never historical
 // conversation turns; a step covered by the checkpoint is summarized instead.
 func historicalStepReplayed(turn Turn, step ToolStep, coverage []ContextCompactedStep) bool {
-	return step.Request != nil && !step.HostOrigin && !contextStepOmitted(turn, step, coverage)
+	return step.Request != nil && !step.HostOrigin && !step.workingRemoved && !contextStepOmitted(turn, step, coverage)
 }
 
 // checkpointReplaysTurn reports whether a prior turn follows the checkpoint
@@ -90,13 +93,13 @@ func appendHistoricalTurnInput(messages []inference.Message, turn Turn, coverage
 		if !historicalStepReplayed(turn, step, coverage) {
 			// A covered instruction read keeps its call with a short stub in
 			// place of the body; other covered pairs live in the summary.
-			if stub, ok := compactedInstructionStub(turn, step, coverage); ok && step.Request != nil && !step.HostOrigin {
+			if stub, ok := compactedInstructionStub(turn, step, coverage); ok && step.Request != nil && !step.HostOrigin && !step.workingRemoved {
 				messages = append(messages, inference.Message{Role: "assistant", Content: step.Reply}, inference.Message{Role: "user", Content: stub})
 			}
 			messages = appendSteeringAt(messages, turn, index+1)
 			continue
 		}
-		messages = append(messages, inference.Message{Role: "assistant", Content: step.Reply}, inference.Message{Role: "user", Content: toolObservation(step)})
+		messages = append(messages, inference.Message{Role: "assistant", Content: step.Reply}, inference.Message{Role: "user", Content: historicalObservation(step)})
 		messages = appendSteeringAt(messages, turn, index+1)
 	}
 	if turn.State == "completed" || turn.State == "incomplete" {

@@ -113,6 +113,9 @@ type nativeBinding struct {
 	// MemoryActive tracks native contexts that may still carry enabled memory
 	// rules. Clear it only after delivering the disable note successfully.
 	MemoryActive bool `json:"memory_active,omitempty"`
+	// MemoryFactsSHA256 names the Smart Memory facts the session last received;
+	// unchanged facts are not sent again.
+	MemoryFactsSHA256 string `json:"memory_facts_sha256,omitempty"`
 	// ReconcileAfter retains a verified legacy recovery boundary until the
 	// original thread confirms a successful call. Stop must not lose these
 	// historical records if the first recovery input never reached the CLI.
@@ -196,7 +199,7 @@ func (b *nativeBinding) rotate(reason string, fingerprint nativeFingerprint, cwd
 	b.Generation++
 	b.Fingerprint, b.CWD = fingerprint, cwd
 	b.Delivered, b.ReanchorRoot = nil, false
-	b.MemoryActive = false
+	b.MemoryActive, b.MemoryFactsSHA256 = false, ""
 	b.TaskInstructionsSHA256, b.TaskInstructionsRefresh = "", false
 	b.HostRoot = nil
 	b.ReconcileAfter = 0

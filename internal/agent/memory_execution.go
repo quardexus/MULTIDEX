@@ -66,7 +66,7 @@ func memoryRecordCandidate(candidate historyCandidate) bool {
 }
 
 func (s *Service) freshMemoryHistory(sessionID string, scope HistoryScope, cursor MemoryCursorState, automatic bool) (*HistoryWindow, error) {
-	candidates, _, err := s.historyCandidates(sessionID, scope)
+	candidates, _, err := s.visibleHistoryCandidates(sessionID, scope)
 	if err != nil {
 		return nil, err
 	}
@@ -100,7 +100,7 @@ func (s *Service) freshMemoryHistory(sessionID string, scope HistoryScope, curso
 		if index == start {
 			candidateOffset = offset
 		}
-		window, readErr := s.ReadHistory(sessionID, scope, ordered[index].source.Ref, candidateOffset, 2048)
+		window, readErr := s.readVisibleHistory(sessionID, scope, ordered[index].source.Ref, candidateOffset, 2048)
 		if readErr != nil {
 			return nil, readErr
 		}
@@ -215,14 +215,9 @@ func (r *memoryRuntime) preferenceFenceLocked(record memoryOperationRecord) erro
 	if !enabled || control.Epoch != record.View.EnableEpoch {
 		return &Error{Code: "conflict", Detail: "memory enable epoch changed"}
 	}
+	// A lookup saved by an older build never commits.
 	if record.View.Kind == "recall" && record.View.Trigger != memoryOperationExplicit {
-		autosearch, err := r.preference.SmartMemoryAutosearch()
-		if err != nil {
-			return &Error{Code: "storage", Detail: err.Error()}
-		}
-		if !autosearch {
-			return &Error{Code: "conflict", Detail: "memory autosearch was disabled"}
-		}
+		return &Error{Code: "conflict", Detail: "automatic memory lookup was removed"}
 	}
 	return nil
 }
@@ -279,17 +274,10 @@ func (s *Service) StartMemoryOperation(ctx context.Context, scope CallScope, req
 	if request.Trigger != memoryOperationExplicit {
 		return MemoryOperationView{}, &Error{Code: "invalid", Detail: "automatic memory triggers are host-owned"}
 	}
-	return s.startMemoryOperation(ctx, scope, request, false)
+	return s.startMemoryOperation(ctx, scope, request)
 }
 
-func (s *Service) startAutomaticMemoryOperation(ctx context.Context, scope CallScope, request MemoryOperationRequest) (MemoryOperationView, error) {
-	if request.Trigger == memoryOperationExplicit {
-		return MemoryOperationView{}, &Error{Code: "invalid", Detail: "automatic memory trigger is required"}
-	}
-	return s.startMemoryOperation(ctx, scope, request, true)
-}
-
-func (s *Service) startMemoryOperation(ctx context.Context, scope CallScope, request MemoryOperationRequest, automatic bool) (MemoryOperationView, error) {
+func (s *Service) startMemoryOperation(ctx context.Context, scope CallScope, request MemoryOperationRequest) (MemoryOperationView, error) {
 	if err := ctx.Err(); err != nil {
 		return MemoryOperationView{}, err
 	}
@@ -297,11 +285,7 @@ func (s *Service) startMemoryOperation(ctx context.Context, scope CallScope, req
 	if err != nil {
 		return MemoryOperationView{}, err
 	}
-	modeOK := hasMemoryTools(scope.Mode)
-	if automatic {
-		modeOK = hasHostAutomaticMemory(scope.Mode)
-	}
-	if !modeOK || !sessionName.MatchString(scope.SessionID) || scope.TurnID == "" || !legacyIDPattern.MatchString(scope.StepID) {
+	if !hasMemoryTools(scope.Mode) || !sessionName.MatchString(scope.SessionID) || scope.TurnID == "" || !legacyIDPattern.MatchString(scope.StepID) {
 		return MemoryOperationView{}, &Error{Code: "invalid", Detail: "memory operation ownership scope is invalid"}
 	}
 	parent, err := s.lookup(scope.SessionID)
@@ -342,15 +326,6 @@ func (s *Service) startMemoryOperation(ctx context.Context, scope CallScope, req
 		return MemoryOperationView{}, &Error{Code: "unavailable", Detail: "memory is disabled"}
 	}
 	s.kickMemoryRegroupLocked()
-	if automatic && normalized.Kind == "recall" {
-		autosearch, err := s.memory.preference.SmartMemoryAutosearch()
-		if err != nil {
-			return MemoryOperationView{}, &Error{Code: "storage", Detail: err.Error()}
-		}
-		if !autosearch {
-			return MemoryOperationView{}, &Error{Code: "unavailable", Detail: "memory autosearch is disabled"}
-		}
-	}
 	for _, existing := range s.memory.operations {
 		if existing.View.SessionID == scope.SessionID && existing.View.ParentTurnID == scope.TurnID && existing.View.RequestID == normalized.RequestID {
 			if existing.RequestSHA256 != requestHash {
@@ -825,7 +800,7 @@ func memoryFirstNoteRange(record memoryOperationRecord) (int, int, bool) {
 	return 0, 0, false
 }
 
-// memoryApplyRequest builds the apply call. An automatic record lists the
+// memoryApplyRequest builds the apply call. A tools/8 record lists the
 // complete inventory there too; beside the selected windows that can exceed
 // the packet even when it fit the selector. The call then names the folders
 // around the windows and how full they are instead of every note.
@@ -996,15 +971,6 @@ func memoryJobOutput(job WorkerView) (string, error) {
 func (s *Service) executeMemoryOperation(operationID string) {
 	record, err := s.memoryOperationRecord(operationID)
 	if err != nil {
-		return
-	}
-	if memoryAutomaticTurnOutput(record) {
-		prepared, err := prepareMemoryOutputCursor(record)
-		if err != nil {
-			s.finishMemoryOperation(operationID, memoryFailureState(err), err)
-			return
-		}
-		s.publishPreparedMemoryCommit(operationID, prepared, nil)
 		return
 	}
 	started := time.Now().UTC()
@@ -1314,9 +1280,6 @@ func selectedWindowByRef(windows []memorySelectedWindow, ref string) (MemoryRead
 }
 
 func (s *Service) prepareMemoryCommit(record memoryOperationRecord, windows []memorySelectedWindow, output string) (memoryPreparedOperation, string, error) {
-	if memoryAutomaticTurnOutput(record) {
-		return memoryPreparedOperation{}, "", &Error{Code: "invalid_memory_proposal", Detail: "automatic assistant output cannot supply a memory worker proposal"}
-	}
 	base := record.View.Base
 	if base.Dialog == nil {
 		return memoryPreparedOperation{}, "", &Error{Code: "conflict", Detail: "memory dialog state is unavailable"}

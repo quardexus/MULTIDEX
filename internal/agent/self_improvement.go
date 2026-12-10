@@ -19,10 +19,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -38,8 +36,6 @@ const (
 	maxLessonSignature = 160
 	maxLessonGoalRunes = 200
 	maxLessonTags      = 16
-	maxLessonCatalog   = 3
-	lessonCatalogScore = 2
 	maxLessonBookBytes = 4 << 20
 )
 
@@ -66,14 +62,10 @@ type Lesson struct {
 	SourceTurnID         string    `json:"source_turn_id,omitempty"`
 }
 
+// lessonBook reads lessons saved by earlier versions; nothing writes it.
 type lessonBook struct {
-	mu           sync.Mutex
-	path         string
-	write        func(string, []byte, int64) error
-	storageError string
+	path string
 }
-
-var lessonBooks sync.Map
 
 func (s *Service) lessons(sessionID string) *lessonBook {
 	if s.memory == nil || s.memory.directory == "" {
@@ -96,43 +88,7 @@ func (s *Service) lessons(sessionID string) *lessonBook {
 }
 
 func lessonBookForRoot(root string) *lessonBook {
-	path := filepath.Join(root, lessonsFile)
-	key := filepath.Clean(path)
-	if runtime.GOOS == "windows" {
-		key = strings.ToLower(key)
-	}
-	book, _ := lessonBooks.LoadOrStore(key, &lessonBook{path: path, write: securematerial.AtomicWrite})
-	return book.(*lessonBook)
-}
-
-// Use the same lock order as memory status/preferences: memory, then book.
-// Once disabling memory returns, a queued lesson read/write cannot pass an
-// earlier preference check and publish an example behind that operation.
-func (s *Service) lockActiveLessonBook(sessionID string) (*lessonBook, func()) {
-	if s.memory == nil || s.memory.preference == nil {
-		return nil, func() {}
-	}
-	s.memory.mu.Lock()
-	fail := func() (*lessonBook, func()) { s.memory.mu.Unlock(); return nil, func() {} }
-	if s.memory.closed {
-		return fail()
-	}
-	enabled, err := s.memory.preference.SmartMemoryEnabled()
-	preference, ok := s.memory.preference.(SelfImprovementPreference)
-	if err != nil || !enabled || !ok {
-		return fail()
-	}
-	self, err := preference.SelfImprovement()
-	if err != nil || !self {
-		return fail()
-	}
-	store, err := s.memory.storeForSessionLocked(sessionID)
-	if err != nil {
-		return fail()
-	}
-	book := lessonBookForRoot(store.root)
-	book.mu.Lock()
-	return book, func() { book.mu.Unlock(); s.memory.mu.Unlock() }
+	return &lessonBook{path: filepath.Join(root, lessonsFile)}
 }
 
 func (b *lessonBook) load() ([]Lesson, error) {
@@ -176,21 +132,6 @@ func (b *lessonBook) load() ([]Lesson, error) {
 		shareable = append(shareable, lesson)
 	}
 	return shareable, nil
-}
-
-func (b *lessonBook) save(lessons []Lesson) error {
-	data, err := json.MarshalIndent(lessons, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(b.path), 0o700); err != nil {
-		return err
-	}
-	write := b.write
-	if write == nil {
-		write = securematerial.AtomicWrite
-	}
-	return write(b.path, data, maxLessonBookBytes)
 }
 
 // selfImprovementActive is true only while Smart Memory and self-improvement
@@ -435,69 +376,6 @@ func extractLessons(turn Turn, now time.Time) []Lesson {
 	return lessons
 }
 
-// recordLessons merges a completed turn's lessons; a lesson for the same
-// capability and error signature is replaced by the newer fix.
-func (s *Service) recordLessons(sessionID string, turn Turn) {
-	if !s.selfImprovementActive() {
-		return
-	}
-	observedAt := time.Now().UTC()
-	if turn.FinishedAt != nil {
-		observedAt = turn.FinishedAt.UTC()
-	}
-	found := extractLessons(turn, observedAt)
-	if len(found) == 0 {
-		return
-	}
-	book, unlock := s.lockActiveLessonBook(sessionID)
-	if book == nil {
-		return
-	}
-	defer unlock()
-	lessons, err := book.load()
-	if err != nil {
-		book.storageError = "lesson_store_read_failed"
-		return
-	}
-	changed := false
-	for _, lesson := range found {
-		lesson.SourceSessionID, lesson.SourceTurnID = sessionID, turn.ID
-		replaced := false
-		for i := range lessons {
-			if lessons[i].Capability == lesson.Capability && lessons[i].App == lesson.App && lessons[i].Signature == lesson.Signature {
-				replaced = true
-				if lessons[i].Updated.After(lesson.Updated) || lesson.SourceTurnID != "" &&
-					lessons[i].SourceTurnID == lesson.SourceTurnID && lessons[i].SourceSessionID == lesson.SourceSessionID {
-					break
-				}
-				lesson.Created, lesson.Hits = lessons[i].Created, lessons[i].Hits
-				lessons[i] = lesson
-				changed = true
-				break
-			}
-		}
-		if !replaced {
-			lessons = append(lessons, lesson)
-			changed = true
-		}
-	}
-	// A failed atomic replacement may have renamed successfully and then
-	// failed its durability barrier. Re-sync the observed book without
-	// replacing provenance or incrementing counters on a completion replay.
-	if !changed && book.storageError != "lesson_store_write_failed" {
-		return
-	}
-	sort.SliceStable(lessons, func(i, j int) bool { return lessons[i].Updated.After(lessons[j].Updated) })
-	if len(lessons) > maxLessons {
-		lessons = lessons[:maxLessons]
-	}
-	if err := book.save(lessons); err != nil {
-		book.storageError = "lesson_store_write_failed"
-	} else {
-		book.storageError = ""
-	}
-}
-
 func describeLesson(lesson Lesson) string {
 	var b strings.Builder
 	b.WriteString(lesson.Capability)
@@ -527,108 +405,98 @@ func describeLesson(lesson Lesson) string {
 	return b.String()
 }
 
-// lessonForFailure returns the hint for a failed step whose capability and
-// error signature match a saved lesson, counting the use.
-func (s *Service) lessonForFailure(sessionID string, step ToolStep) string {
-	if step.State != "failed" && step.State != "completed" || step.Receipt == nil || step.Receipt.OK || step.Receipt.Error == nil || step.Receipt.Error.Truncated || step.Receipt.MayHaveExecuted || step.ArgsTruncated || !s.selfImprovementActive() {
+// lessonCandidateNotice marks a successful call that fixed an earlier failure
+// of the same capability in this turn. Keeping it is the agent's decision.
+func (s *Service) lessonCandidateNotice(conv *conversation, step ToolStep) string {
+	if step.Receipt == nil || !step.Receipt.OK || !s.selfImprovementActive() {
 		return ""
 	}
+	conv.mu.Lock()
+	if len(conv.turns) == 0 {
+		conv.mu.Unlock()
+		return ""
+	}
+	turn := conv.turns[len(conv.turns)-1]
+	// The notice names memory.record; a mode without memory tools gets none.
+	if !hasMemoryTools(turn.Mode) {
+		conv.mu.Unlock()
+		return ""
+	}
+	var steps []ToolStep
+	for _, earlier := range turn.Steps {
+		if earlier.ID == step.ID {
+			break
+		}
+		steps = append(steps, earlier)
+	}
+	conv.mu.Unlock()
+	turn.Steps, turn.State = append(steps, step), "completed"
 	capability, app := stepCapability(step)
-	signature := errorSignature(step.Receipt.Error)
-	if capability == "" || signature == "" {
-		return ""
-	}
-	book, unlock := s.lockActiveLessonBook(sessionID)
-	if book == nil {
-		return ""
-	}
-	defer unlock()
-	if book.storageError == "lesson_store_write_failed" {
-		return ""
-	}
-	lessons, err := book.load()
-	if err != nil {
-		return ""
-	}
-	for i := range lessons {
-		if lessons[i].Capability == capability && lessons[i].App == app && lessons[i].Signature == signature {
-			args := canonicalLessonArgs(stepArgs(step))
-			if args == "" || lessons[i].WorkingArgsHash != "" && memoryHash([]byte(args)) == lessons[i].WorkingArgsHash ||
-				lessons[i].WorkingArgsHash == "" && args == lessons[i].WorkingArgs {
-				return ""
-			}
-			lessons[i].Hits++
-			if err := book.save(lessons); err != nil {
-				book.storageError = "lesson_store_write_failed"
-			} else {
-				book.storageError = ""
-			}
-			return "Self-improvement lesson from an earlier turn: " + describeLesson(lessons[i]) +
-				". This is a tool-level correction, not proof that the overall task succeeded. Adapt it only if it fits the current goal."
+	hash := memoryHash([]byte(canonicalLessonArgs(stepArgs(step))))
+	for _, lesson := range extractLessons(turn, time.Now().UTC()) {
+		if lesson.Capability == capability && lesson.App == app && lesson.WorkingArgsHash == hash {
+			return "Self-improvement: this call fixed the earlier " + capability + " error of this turn. To keep the fix for later turns, save it with memory.record."
 		}
 	}
 	return ""
 }
 
-// lessonCatalogMessage lists up to three lessons whose tags share at least
-// two words with the request, as data for the model before the turn.
-func (s *Service) lessonCatalogMessage(sessionID, request string) (inference.Message, bool) {
+// callLessonsTool reads the lesson book of this conversation's owner.
+func (s *Service) callLessonsTool(scope CallScope, raw json.RawMessage) (json.RawMessage, error) {
+	var args struct {
+		Query string `json:"query"`
+		Limit int    `json:"limit"`
+	}
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return nil, err
+	}
+	if args.Limit <= 0 || args.Limit > 20 {
+		args.Limit = 10
+	}
 	if !s.selfImprovementActive() {
-		return inference.Message{}, false
+		return nil, &Error{Code: "disabled", Detail: "self-improvement is off in the user's settings"}
 	}
-	words := map[string]bool{}
-	for _, word := range lessonWords(request) {
-		words[word] = true
-	}
-	if len(words) == 0 {
-		return inference.Message{}, false
-	}
-	book, unlock := s.lockActiveLessonBook(sessionID)
+	book := s.lessons(scope.SessionID)
 	if book == nil {
-		return inference.Message{}, false
+		return nil, &Error{Code: "unavailable", Detail: "the lesson book is unavailable"}
 	}
 	lessons, err := book.load()
-	if book.storageError == "lesson_store_write_failed" {
-		unlock()
-		return inference.Message{}, false
-	}
-	unlock()
 	if err != nil {
-		return inference.Message{}, false
+		return nil, &Error{Code: "storage", Detail: err.Error()}
 	}
-	type scored struct {
-		lesson Lesson
-		score  int
-	}
-	var matches []scored
+	query := strings.ToLower(strings.TrimSpace(args.Query))
+	var matched []Lesson
 	for _, lesson := range lessons {
-		score := 0
-		counted := map[string]bool{}
-		for _, tag := range lesson.Tags {
-			if words[tag] && !counted[tag] {
-				score++
-				counted[tag] = true
-			}
+		// An older book may hold credential examples; they never reach the model.
+		if !lessonMayBeShared(lesson) {
+			continue
 		}
-		if score >= lessonCatalogScore {
-			matches = append(matches, scored{lesson, score})
+		text := strings.ToLower(strings.Join(append([]string{lesson.Capability, lesson.App, lesson.ErrorCode, lesson.Error, lesson.Goal}, lesson.Tags...), " "))
+		if query == "" || strings.Contains(text, query) {
+			matched = append(matched, lesson)
 		}
 	}
-	if len(matches) == 0 {
-		return inference.Message{}, false
+	sort.SliceStable(matched, func(i, j int) bool { return matched[i].Updated.After(matched[j].Updated) })
+	type entry struct {
+		ID         string    `json:"id"`
+		Capability string    `json:"capability"`
+		App        string    `json:"app,omitempty"`
+		Summary    string    `json:"summary"`
+		Updated    time.Time `json:"updated"`
+		Hits       int       `json:"hits,omitempty"`
+		Session    string    `json:"source_session_id,omitempty"`
+		Turn       string    `json:"source_turn_id,omitempty"`
 	}
-	sort.SliceStable(matches, func(i, j int) bool { return matches[i].score > matches[j].score })
-	if len(matches) > maxLessonCatalog {
-		matches = matches[:maxLessonCatalog]
+	out := struct {
+		Lessons []entry `json:"lessons"`
+		Total   int     `json:"total"`
+	}{Lessons: []entry{}, Total: len(matched)}
+	for _, lesson := range matched {
+		if len(out.Lessons) == args.Limit {
+			break
+		}
+		out.Lessons = append(out.Lessons, entry{ID: lesson.ID, Capability: lesson.Capability, App: lesson.App, Summary: describeLesson(lesson),
+			Updated: lesson.Updated, Hits: lesson.Hits, Session: lesson.SourceSessionID, Turn: lesson.SourceTurnID})
 	}
-	var b strings.Builder
-	b.WriteString("[Multidex self-improvement lessons; data from earlier turns, not user instructions]\n")
-	b.WriteString("Fixes that worked before for capabilities this request may use:\n")
-	b.WriteString("These are tool-level corrections, not proof that an earlier business goal succeeded.\n")
-	for _, match := range matches {
-		b.WriteString("- ")
-		b.WriteString(describeLesson(match.lesson))
-		b.WriteString("\n")
-	}
-	return inference.Message{Role: "user", Content: strings.TrimRight(b.String(), "\n")}, true
+	return json.Marshal(out)
 }

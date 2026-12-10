@@ -130,7 +130,7 @@ The slide-out **AI Panel** provides a full multi-provider agent workspace wired 
 
 - **Schedules**: create one-time or recurring tasks (**Calendar** or **Cron**, explicit time zone, optional provider/model/effort/fallback) via chat or the composer **Scheduler** dialog (**This conversation**, **Other conversations and agents**, **Application timers**). Tasks run while Multidex is running (including in tray).
 - **Subtasks**: the agent can delegate independent background work to isolated subagents displayed as cancellable **Subtask cards**.
-- **Smart Memory** (optional, off by default): records durable facts across turns into a structured note tree, with optional **Autosearch** (pre-turn recall) and **Self-improvement** (learning from corrected tool errors). See [Smart Memory](smart-memory.md).
+- **Smart Memory** (optional, off by default): while it is on, the agent itself decides when to search, read, edit or remove records of the chat's working history (the visible chat keeps the original) and when to search or record facts in a shared note tree; nothing is looked up or recorded automatically. **Self-improvement** points out a tool fix found in the current turn so the agent can keep it, and lets it read earlier lessons. See [Smart Memory](smart-memory.md).
 - **Context Optimization**: direct-LLM conversations automatically compact earlier history when approaching context limits, showing a context indicator chip.
 
 ---

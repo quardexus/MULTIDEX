@@ -2,13 +2,9 @@
 // Copyright (c) 2026 Quardexus
 package agent
 
-// Memory preferences are mutable host context. Native sessions retain a fixed
-// root, so rules, availability and recalled facts travel together in the delta.
-func (s *Service) nativeMemoryContextFacts(sessionID string, turn Turn) string {
-	return s.memorySystemRules() + s.memoryStateFacts(sessionID, turn)
-}
-
-const nativeMemoryDisabledFacts = "\n- Smart Memory is now disabled in the Multidex host. The earlier Smart Memory availability rules no longer apply. The host is not recording or looking up saved memory; do not invoke memory tools unless it is enabled again."
+// Native sessions keep a fixed root: the Smart Memory announcement arrives as
+// host facts (memoryCapabilityText), and this notice withdraws it.
+const nativeMemoryDisabledFacts = "\n- Smart Memory is now disabled in the user's settings. The memory topic and memory tools announced earlier no longer apply: every memory call returns disabled."
 
 // Only these exact pre-0.7.61 memory inserts may be removed from a saved root
 // fingerprint. Matching arbitrary prefixes, suffixes or similar instructions

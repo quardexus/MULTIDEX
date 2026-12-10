@@ -13,26 +13,22 @@ import (
 )
 
 type memoryRuntime struct {
-	// Testable host budget; zero uses the production automatic recall limit.
-	automaticRecallTimeout time.Duration
-	mu                     *sync.Mutex
-	preference             MemoryPreference
-	directory              string
-	conversationDirectory  string
-	initialized            bool
-	enabled                bool
-	epoch                  uint64
-	store                  *MemoryStore
-	sessionOwner           func(string) (AgentOwner, error)
-	sessionDeleted         func(string) bool
-	ownerStores            map[AgentOwner]*MemoryStore
-	disk                   *memoryRuntimeStore
-	operations             map[string]memoryOperationRecord
-	done                   map[string]chan struct{}
-	automatic              map[string]bool
-	automaticPending       map[string]Turn
-	closed                 bool
-	operationsRetainedAt   time.Time
+	mu                    *sync.Mutex
+	preference            MemoryPreference
+	directory             string
+	conversationDirectory string
+	initialized           bool
+	enabled               bool
+	epoch                 uint64
+	store                 *MemoryStore
+	sessionOwner          func(string) (AgentOwner, error)
+	sessionDeleted        func(string) bool
+	ownerStores           map[AgentOwner]*MemoryStore
+	disk                  *memoryRuntimeStore
+	operations            map[string]memoryOperationRecord
+	done                  map[string]chan struct{}
+	closed                bool
+	operationsRetainedAt  time.Time
 	// Background regrouping of crowded folders (memory_regroup.go).
 	regroup memoryRegroupRuntime
 }
@@ -61,7 +57,7 @@ func newMemoryRuntime(preference MemoryPreference, directory string) (*memoryRun
 	}
 	lock, _ := memoryRuntimeLocks.LoadOrStore(strings.ToLower(disk.root), &sync.Mutex{})
 	return &memoryRuntime{mu: lock.(*sync.Mutex), preference: preference, directory: directory, disk: disk, operations: map[string]memoryOperationRecord{},
-		done: map[string]chan struct{}{}, automatic: map[string]bool{}, automaticPending: map[string]Turn{}}, nil
+		done: map[string]chan struct{}{}}, nil
 }
 
 func (s *Service) validateMemoryOwner(sessionID string, allowEmpty bool) error {
@@ -200,8 +196,7 @@ func memoryOperationForgettable(record memoryOperationRecord, now time.Time) boo
 // retainOperations forgets old operation receipts that nothing needs any more
 // (memoryOperationForgettable) and that are not among their session's newest,
 // in the order the status list uses. Admitting a forgotten request again
-// repeats nothing: explicit and recall operations need their active owner
-// step, and automatic records resume at the durable cursor. A record whose
+// repeats nothing: an operation needs its active owner step. A record whose
 // file cannot be removed stays, so its request identity stays reserved.
 func (r *memoryRuntime) retainOperations(operations map[string]memoryOperationRecord, done map[string]chan struct{}, now time.Time) {
 	r.operationsRetainedAt = now
@@ -421,11 +416,7 @@ func (s *Service) memoryStatusLocked(ctx context.Context, sessionID string) (Mem
 	if err != nil {
 		return MemoryStatus{}, &Error{Code: "storage", Detail: err.Error()}
 	}
-	autosearch, err := s.memory.preference.SmartMemoryAutosearch()
-	if err != nil {
-		return MemoryStatus{}, &Error{Code: "storage", Detail: err.Error()}
-	}
-	status := MemoryStatus{Enabled: enabled, Autosearch: autosearch, SessionID: sessionID, Operations: []MemoryOperationView{}}
+	status := MemoryStatus{Enabled: enabled, SessionID: sessionID, Operations: []MemoryOperationView{}}
 	if preference, ok := s.memory.preference.(SelfImprovementPreference); ok {
 		value, err := preference.SelfImprovement()
 		if err != nil {
@@ -559,55 +550,6 @@ func (s *Service) SetMemoryEnabled(ctx context.Context, sessionID string, enable
 	return s.memoryStatusLocked(ctx, sessionID)
 }
 
-func (s *Service) SetMemoryAutosearch(ctx context.Context, sessionID string, enabled bool) (MemoryStatus, error) {
-	if err := ctx.Err(); err != nil {
-		return MemoryStatus{}, err
-	}
-	if err := s.validateMemoryOwner(sessionID, true); err != nil {
-		return MemoryStatus{}, err
-	}
-	if s.memory == nil || s.memory.preference == nil {
-		return MemoryStatus{}, &Error{Code: "unavailable", Detail: "memory preference authority is unavailable"}
-	}
-	var workerEvents []WorkerView
-	s.admissions.RLock()
-	defer func() {
-		s.admissions.RUnlock()
-		for _, event := range workerEvents {
-			s.publishWorker(event)
-		}
-	}()
-	if s.isClosed() {
-		return MemoryStatus{}, &Error{Code: "closed", Detail: "conversation service is closed"}
-	}
-	var cancelled []MemoryOperationView
-	s.memory.mu.Lock()
-	defer func() {
-		s.memory.mu.Unlock()
-		workerEvents = s.stopCancelledMemoryRecallWorkers(cancelled)
-	}()
-	if err := s.memory.preference.SetSmartMemoryAutosearch(enabled); err != nil {
-		return MemoryStatus{}, &Error{Code: "storage", Detail: err.Error()}
-	}
-	if !enabled && s.memory.initialized {
-		// Finish admitted lookups now, even if their provider has not replied.
-		// Turning autosearch on again cannot revive those stale operations.
-		for _, record := range s.memory.operations {
-			if record.View.Kind == "recall" && record.View.Trigger != memoryOperationExplicit && !memoryOperationTerminal(record.View.State) {
-				cancelled = append(cancelled, record.View)
-			}
-		}
-		if err := s.memory.interruptLocked("memory autosearch was disabled", true); err != nil {
-			return MemoryStatus{}, &Error{Code: "storage", Detail: err.Error()}
-		}
-	}
-	return s.memoryStatusLocked(ctx, sessionID)
-}
-
-func (s *Service) stopCancelledMemoryRecallWorkers(operations []MemoryOperationView) []WorkerView {
-	return s.stopCancelledMemoryWorkers(operations, "memory_autosearch_disabled")
-}
-
 func (s *Service) stopCancelledMemoryWorkers(operations []MemoryOperationView, cause string) []WorkerView {
 	var events []WorkerView
 	for _, operation := range operations {
@@ -690,7 +632,7 @@ func (s *Service) SetMemoryRoute(ctx context.Context, sessionID, provider, model
 		// Opening/presenting the conversation echoes the selected route from the
 		// UI. A matching route already bound to this active turn is an
 		// acknowledgement, not a mutation: changing only its source/revisions
-		// would invalidate an in-flight automatic recall. An idle selection still
+		// would invalidate an operation in flight. An idle selection still
 		// binds to the next turn, and actual provider/model changes still fence.
 		return s.memoryStatusLocked(ctx, sessionID)
 	}

@@ -37,10 +37,17 @@ Other windows remove only that history entry. The host clears a retained
 presentation or default-instance pointer only when it names the deleted
 conversation. A late presentation cannot reopen that ID.
 
-This operation removes history, not files securely from disk. One atomic marker
-under `agent-conversations/deleted-sessions/` records the selected ID and its
-internal descendants before runtime indexes change. Recovery honors that
-marker, including for legacy archives and worker/memory journals. Existing turn
-archives, attachments, plans, context evidence and legacy source exports stay
-on disk. Shared Smart Memory knowledge and external providers' native sessions
-are retained. No provider call, model loading or generation is performed.
+One atomic marker under `agent-conversations/deleted-sessions/` records the
+selected ID and its internal descendants before runtime indexes change.
+Recovery honors that marker, including for legacy archives and worker/memory
+journals. The host then removes the local data of those conversations: their
+folders with turns, attachments, plans, call archives and the working-history
+journal, their worker journals, context checkpoints and history indexes,
+finished memory operations and per-conversation memory state. Files are
+deleted, not securely erased. If cleanup cannot finish, the request answers
+HTTP 503 while the conversation stays hidden, and cleanup resumes on a retry or
+at the next start. Working-history edits never change the saved chat; their
+journal lives in the chat folder and is removed with it. Legacy archives from
+the previous agent are only hidden. Shared Smart Memory notes and external
+providers' native sessions are retained. No provider call, model loading or
+generation is performed.

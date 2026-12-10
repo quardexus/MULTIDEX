@@ -14,7 +14,7 @@ formats are not the current conversation API.
 ```text
 Desktop conversation UI
   -> conversation API and durable turn
-  -> current root of the pinned profile + instruction topics + history + optional memory evidence
+  -> current root of the pinned profile + instruction topics + working history + optional Smart Memory announcement
   -> inference provider
   -> ordinary answer OR one Multidex tool request
   -> core tool / app bus / source-build-install / live UI
@@ -370,11 +370,11 @@ build failed. The agent must report the stage it actually reached.
 
 ## Context, memory and provider boundaries
 
-A stop before the parent provider call (including during Smart Memory recall)
-does not invalidate its native session. The host checks the exact durable
-predecessor and the absence of dispatch, tools and uncertain delivery in the
-intervening turns, then resumes with cancellation records marked as historical
-data. The original conversation and its saved history remain intact.
+A stop before the parent provider call does not invalidate its native session.
+The host checks the exact durable predecessor and the absence of dispatch, tools
+and uncertain delivery in the intervening turns, then resumes with cancellation
+records marked as historical data. The original conversation and its saved
+history remain intact.
 
 Older Codex conversations affected by a continuity rotation can recover only
 their own recorded thread when sealed call records prove the replacement
@@ -387,9 +387,10 @@ call confirms delivery; the recovered thread cannot silently reseed.
 Conversation history, working context and shared memory serve different jobs.
 History preserves messages and tool observations. Working context selects the
 input for a model call, including checkpoints and exact evidence. Optional
-[Smart Memory](smart-memory.md) stores selected facts across conversations.
-Its `autosearch` setting controls automatic retrieval into the actual input;
-background recording and explicit recall have separate behavior.
+[Smart Memory](smart-memory.md) lets the agent edit its working history of a
+chat, which changes model input but never the saved history, and keep selected
+facts in notes shared across conversations. The host never retrieves or records
+memory by itself; the agent calls memory tools when it decides they are needed.
 
 The LLM-backed agent inspects the actual assembled input before generation when
 the adapter exposes context information. Known, current capacity can trigger
@@ -446,11 +447,15 @@ delegation behavior. The existing Multidex app-tool bridge still interprets
 host action requests and preserves real application receipts. The host does
 not add its own automatic compaction or public nested-worker control
 to external CLI turns. When Smart Memory is enabled, Claude, Codex and Antigravity
-can run private memory selector/apply jobs with fresh contexts on their selected
-provider/model. These jobs never resume the main native conversation. Autosearch
-injects verified evidence into the opening bootstrap or new-turn native delta;
-an adapter-reported compaction restores the current turn's exact evidence on the
-next continuation. With memory disabled, input and resume behavior stay unchanged.
+receive its announcement as host facts, and their `memory.record` and
+`memory.recall` calls run private memory selector/apply jobs with fresh contexts
+on the selected provider/model. These jobs never resume the main native
+conversation. A change to the working history starts a new Multidex-created
+native session on the next turn, because the old transcript still holds the
+original records; a connected external session keeps its own transcript and
+receives only the changed host-built input. With memory disabled, CLI input
+carries no memory text beyond one disabling note for a session that received the
+announcement.
 Cursor and unsupported CLI/GUI adapters currently lack the required memory-worker policy: status
 reports this limitation while the normal conversation continues. See
 [Smart Memory](smart-memory.md) for settings and adapter isolation details.
@@ -676,8 +681,9 @@ edited profiles are preserved. Older tool modes keep their capability set.
 Every request renders the root from the pin with the current build: the system
 text saved with a conversation is history, never validated or sent, and the pin
 alone decides whether the conversation is valid. `tools/8` requests add current
-host activity, plan, file and schedule contracts as an explicit call-time
-appendix, and the actual provider input is archived. The root is versioned
+host activity, plan, file and schedule contracts, and the Smart Memory
+announcement while memory is on, as an explicit call-time appendix, and the
+actual provider input is archived. The root is versioned
 (`rootVersion`); a native CLI session keeps the system text it started with and
 receives a newer root once as an update note, again only after a compaction.
 
@@ -694,7 +700,9 @@ topic enum, linked from `features`, without a root line of its own. The core
 `build/server` (the HTTP server contract) and `build/legacy` (QBOX 1 recipes,
 linked only from `edit`) and the nine `stacks/*` leaves are nested the same way.
 MCP clients read them through the shared catalogue. Root lines carry each
-topic's when-to-read hint; only a few keep a compact one.
+topic's when-to-read hint; only a few keep a compact one. In `tools/8` the
+`memory` topic has no root line: its line, actions and topic enum value come
+with the Smart Memory announcement while memory is on.
 
 A new app follows one host-driven order: `activity.set build.create`,
 `projects.plan`, the topics its ready receipt lists in `next_topics` (`create`,

@@ -5,9 +5,16 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"strings"
 )
 
 func (s *Service) callMemoryTool(ctx context.Context, scope CallScope, name string, raw json.RawMessage) (json.RawMessage, error) {
+	if strings.HasPrefix(name, "memory.history.") {
+		return s.callWorkingHistoryTool(scope, name, raw)
+	}
+	if name == "memory.lessons" {
+		return s.callLessonsTool(scope, raw)
+	}
 	if name != "memory.record" && name != "memory.recall" && name != "memory.get" {
 		return s.callMemoryObservation(ctx, scope, name, raw)
 	}

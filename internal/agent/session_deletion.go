@@ -221,12 +221,6 @@ func (s *Service) deleteSessionLogical(id string) (SessionDeletion, error) {
 	}
 	s.memory.mu.Lock()
 	defer s.memory.mu.Unlock()
-	for sessionID := range targets {
-		_, pending := s.memory.automaticPending[sessionID]
-		if s.memory.automatic[sessionID] || pending {
-			return SessionDeletion{}, &Error{Code: "busy", Detail: "conversation is still updating Smart Memory; wait for completion before deleting history"}
-		}
-	}
 	for _, record := range s.memory.operations {
 		if targets[record.View.SessionID] && (!memoryOperationTerminal(record.View.State) || !record.View.Durable) {
 			return SessionDeletion{}, &Error{Code: "busy", Detail: "conversation has an unfinished memory operation; wait for its durable completion before deleting history"}

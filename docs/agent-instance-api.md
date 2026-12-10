@@ -347,7 +347,7 @@ Additional SDK methods are `get`, `request`, `stop`, `jobs`, `job`, `context`,
 authoritative snapshot. HTTP observation routes include calls, history,
 context and jobs under the same instance prefix. Stop is
 `POST .../{id}/turns/{turn}/stop`; it propagates through active descendants.
-Global memory enable/autosearch preferences remain global; the route method
+The Smart Memory and self-improvement preferences remain global; the route method
 changes only the selected session's memory route. Its response and memory status
 can include `error` for an unsupported memory-worker adapter without changing the
 saved enable preference or blocking the normal agent conversation. Supported
@@ -360,15 +360,14 @@ window). Context optimization uses the existing agent tool `context.optimize`;
 `active` and `latest_job` identify its committed checkpoint and worker outcome.
 Reading context status never requests an optimization or starts an agent turn.
 
-The active snapshot uses `live.phase: "memory"` while automatic recall blocks
-the parent turn, including after compaction and before worker admission. A
-queued memory worker temporarily reports `queued`; after recall the parent
-phase is restored. Render memory work as context optimization, and give Stop
-and pending user questions precedence. Explicit `memory.record`/`memory.recall`
-uses `phase: "tool"` with that exact active step's durable `dispatch_intent`;
-memory observation tools and background recording do not imply this status.
-Use the same snapshot rather than inferring activity from separate memory
-polls, which may describe an older operation or a different turn.
+The host never recalls or records memory on its own, so snapshots do not use
+`live.phase: "memory"`. A `memory.record` or `memory.recall` the agent requested
+uses `phase: "tool"` with that exact active step's durable `dispatch_intent`.
+Render it as memory work (the GUI shows "Saving to memory…" or "Searching
+memory…"), not as context optimization, and give Stop and pending user
+questions precedence. Memory reads and working-history tools keep the normal
+tool status. Use the same snapshot rather than inferring activity from separate
+memory polls, which may describe an older operation or a different turn.
 
 The SDK also exposes the existing bounded transcript/archive reads. The
 argument objects map directly to the corresponding HTTP query parameters;
@@ -411,7 +410,7 @@ not enable Smart Memory or replace a pinned native conversation root.
 
 Applications can submit memory data without generating a chat reply or adding a
 user message. Enable Smart Memory first, and configure the instance provider or
-select its memory route with `setMemoryRoute`. Autosearch may remain off.
+select its memory route with `setMemoryRoute`.
 
 ```js
 // Persist both fields before sending. Reuse the exact pair after a lost response.
@@ -453,8 +452,7 @@ the save. The SDK never retries the POST automatically.
 `POST .../{id}/memory/operations/{operation}/cancel` with `{}`. Cancellation is
 idempotent and stops only that submission's workers. A commit already published
 remains completed. Turning Smart Memory off also cancels outstanding work;
-operation reads become available again when it is enabled. Explicit submissions
-do not advance the conversation's background recording cursor.
+operation reads become available again when it is enabled.
 
 ## Observing a connected dialog
 

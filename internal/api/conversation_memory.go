@@ -10,6 +10,8 @@ import (
 
 // Observing status never admits a memory worker. Preference changes go through
 // the controller's admission fence and the existing protected provider store.
+const memoryAutosearchRemoved = "Automatic memory lookup was removed: the agent decides when to search or record memory."
+
 func (s *Server) handleConversationMemory(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("session_id")
 	if r.Method == http.MethodGet {
@@ -45,7 +47,10 @@ func (s *Server) handleConversationMemory(w http.ResponseWriter, r *http.Request
 	if body.SelfImprovement != nil {
 		value, err = s.conversations.SetMemorySelfImprovement(r.Context(), id, *body.SelfImprovement)
 	} else if body.Autosearch != nil {
-		value, err = s.conversations.SetMemoryAutosearch(r.Context(), id, *body.Autosearch)
+		// The mode is gone; an older client learns that instead of an error.
+		if value, err = s.conversations.MemoryStatus(r.Context(), id); err == nil {
+			value.Notice = memoryAutosearchRemoved
+		}
 	} else {
 		value, err = s.conversations.SetMemoryEnabled(r.Context(), id, *body.Enabled)
 	}

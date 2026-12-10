@@ -205,7 +205,13 @@ func (s *Service) switchFallback(ctx context.Context, conv *conversation, run *a
 		conv.mu.Unlock()
 		return Turn{}, nil, false, failure
 	}
-	working := attachEditTargetContext(assembleWorkingContextWithCheckpoint(conv.turns[:len(conv.turns)-1], current, conv.checkpoint), conv.meta.EditTarget)
+	prior, historyRevision, historyErr := s.workingTurnsLocked(conv, conv.turns[:len(conv.turns)-1])
+	if historyErr != nil {
+		conv.mu.Unlock()
+		return Turn{}, nil, false, failure
+	}
+	working := attachEditTargetContext(assembleWorkingContextWithCheckpoint(prior, current, conv.checkpoint), conv.meta.EditTarget)
+	working.Assembly.WorkingHistory = historyRevision
 	current.Context = &working.Assembly
 	current.FallbackSwitch = newFallbackSwitch(current, failure)
 	current.ExecutionEffort = nil // The explicitly selected fallback owns its effort.

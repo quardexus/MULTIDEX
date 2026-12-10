@@ -82,6 +82,9 @@ type conversation struct {
 	contextObservation        *contextOccupancyObservation
 	native                    map[string]*nativeSlot
 	nativeImport              *nativeImportRecord
+	working                   *workingHistoryJournal
+	workingError              string
+	workingWrites             sync.Mutex
 }
 type Service struct {
 	instances     sync.Mutex
@@ -99,7 +102,6 @@ type Service struct {
 	workers       workerRuntime
 	memory        *memoryRuntime
 	flow          *flowConfigStore
-	queueMirrors  queueMirrorRegistry
 	nativeRoot    string
 	nativeImports *nativeImportRuntime
 	quotaNow      func() time.Time
@@ -959,7 +961,13 @@ func (s *Service) admitPrepared(id string, request SendRequest, profile inferenc
 	if hasContextTools(conv.meta.Mode) {
 		activeCheckpoint = conv.checkpoint
 	}
-	working := attachEditTargetContext(assembleWorkingContextWithCheckpoint(conv.turns, turn, activeCheckpoint), conv.meta.EditTarget)
+	prior, historyRevision, err := s.workingTurnsLocked(conv, conv.turns)
+	if err != nil {
+		conv.mu.Unlock()
+		return TurnReceipt{}, err
+	}
+	working := attachEditTargetContext(assembleWorkingContextWithCheckpoint(prior, turn, activeCheckpoint), conv.meta.EditTarget)
+	working.Assembly.WorkingHistory = historyRevision
 	turn.Context = &working.Assembly
 
 	system := conv.meta.System
@@ -1082,14 +1090,10 @@ func (s *Service) generateAttempt(ctx context.Context, conv *conversation, run *
 	internalWorker := conv.meta.Internal != nil && conv.meta.Internal.Kind == "worker"
 	fullSubagent := conv.meta.Internal != nil && conv.meta.Internal.Kind == "subagent"
 	sessionID := conv.meta.ID
-	var queueOwner workerParentKey
-	if internalWorker {
-		queueOwner = workerParentKey{conv.meta.Internal.ParentSessionID, conv.meta.Internal.ParentTurnID, conv.meta.Internal.ParentStepID}
-	}
 	memoryTurn := turn
 	if conv.active == run && len(conv.turns) > 0 && conv.turns[len(conv.turns)-1].ID == turn.ID {
-		// recallBeforeParentTurn can replace Context on the active durable
-		// turn. Do not use the pre-recall value copied into run.
+		// A context optimization can replace Context on the active durable
+		// turn. Do not use the value copied into run.
 		memoryTurn.Context = viewTurn(conv.turns[len(conv.turns)-1]).Context
 	}
 	attached := conversationAttached(conv.turns)
@@ -1109,23 +1113,21 @@ func (s *Service) generateAttempt(ctx context.Context, conv *conversation, run *
 		nativeKind = s.nativeConversationKind(conv, turn.Provider)
 	}
 	memorySystemOffset := len(system)
-	if !internalWorker && hasHostAutomaticMemory(turn.Mode) && s.memoryEnabledWithoutInitialization() {
-		if unavailable := memoryProviderError(s.memoryProviderForTurn(sessionID, turn)); unavailable != "" {
-			unavailable = "\n" + unavailable + " Do not claim that Smart Memory saved or recalled information for this turn."
-			if nativeKind != "" {
-				facts = unavailable
-			} else if builtinAgentPrefix {
-				builtinMemoryFacts = unavailable
-			} else {
-				system += unavailable
-			}
-		} else if nativeKind != "" {
-			facts = s.nativeMemoryContextFacts(sessionID, memoryTurn)
+	// Memory is announced only while the setting is on; the model decides
+	// whether to use it.
+	if !internalWorker && hasAutomaticMemory(turn.Mode) && s.memoryEnabledWithoutInitialization() {
+		capability := memoryCapabilityText(turn.Mode, s.selfImprovementActive())
+		// History tools and note reads run locally; workers need a supported route.
+		unavailable := memoryProviderError(s.memoryProviderForTurn(sessionID, turn))
+		if unavailable != "" {
+			unavailable = "\n" + unavailable + " memory.record and memory.recall fail on this route; do not claim that Smart Memory saved or recalled information for this turn."
+		}
+		if nativeKind != "" {
+			facts = capability + unavailable
 		} else if builtinAgentPrefix {
-			builtinMemoryRules = s.memorySystemRules()
-			builtinMemoryFacts = s.memoryStateFacts(sessionID, memoryTurn)
+			builtinMemoryRules, builtinMemoryFacts = capability, unavailable
 		} else {
-			system += s.ordinaryMemorySystemForTurn(sessionID, memoryTurn)
+			system += capability + unavailable
 		}
 	}
 	if internalWorker {
@@ -1147,11 +1149,6 @@ func (s *Service) generateAttempt(ctx context.Context, conv *conversation, run *
 	if internalWorker && turn.Provider == "cli:agy" {
 		cliIsolation = inference.CLIIsolationFreshStructured
 	}
-	if internalWorker {
-		// A worker call that waited for the engine never leaves a waiting
-		// parent (see mirrorWorkerQueue) showing queued after it ends.
-		defer s.relayWorkerQueue(queueOwner, sessionID, false)
-	}
 	// Host-owned activity protocol also reaches existing pinned conversations;
 	// their original system remains saved verbatim and the actual input is archived.
 	if isToolsMode(turn.Mode) {
@@ -1169,7 +1166,7 @@ func (s *Service) generateAttempt(ctx context.Context, conv *conversation, run *
 		// Every current root carries this exact contract in its bootstrap;
 		// only a conversation whose saved root predates it receives a copy.
 		// Schedule contracts come with the schedules topic, not every request.
-		if contract, _ := ToolContractForMode("instructions.read", turn.Mode); !strings.Contains(system, string(contract)) {
+		if contract := rootInstructionsReadContract(turn.Mode); !strings.Contains(system, string(contract)) {
 			system += "\nCurrent instruction topic contract (supersedes an older pinned topic enum):\n" + string(contract)
 		}
 		system += currentBuildRuntimeRules + currentAppMenuRules
@@ -1199,8 +1196,7 @@ func (s *Service) generateAttempt(ctx context.Context, conv *conversation, run *
 	}
 	if builtinAgentPrefix {
 		// Cache the complete stable host policy, including current tool
-		// contracts and preferences. Per-turn memory facts follow the boundary;
-		// putting them before these rules would invalidate their prefix reuse.
+		// contracts, preferences and the Smart Memory announcement.
 		// Native CLI sessions retain their original root and memory offset.
 		system += builtinMemoryRules
 		configuration, _ := json.Marshal(struct {
@@ -1274,9 +1270,6 @@ func (s *Service) generateAttempt(ctx context.Context, conv *conversation, run *
 				live.CompletionTokens = progress.CompletionTokens
 				live.TokensPerSecond = progress.TokensPerSecond
 			})
-			if internalWorker {
-				s.relayWorkerQueue(queueOwner, sessionID, progress.Phase == inference.ProgressPhaseQueued)
-			}
 		},
 	}
 	if nativeKind != "" {
@@ -1290,13 +1283,11 @@ func (s *Service) run(ctx context.Context, conv *conversation, run *activeTurn, 
 	defer run.cancel()
 	var result inference.Result
 	var err error
-	if run.quotaResume == nil {
-		messages, err = s.recallBeforeParentTurn(ctx, conv, run, executionTurn(turn), messages)
-		if err == nil && isToolsMode(turn.Mode) {
-			// Self-improvement lessons whose tags match the request, no model call.
-			if lessons, ok := s.lessonCatalogMessage(turnSessionID(conv), executionTurn(turn).Text); ok {
-				messages = append(messages, lessons)
-			}
+	// The turn only binds its memory route; the host adds no saved memory or
+	// lessons, the model asks when it needs them.
+	if run.quotaResume == nil && hasAutomaticMemory(turn.Mode) && s.memoryEnabledWithoutInitialization() {
+		if s.prepareMemoryParentTurn(ctx, conv, run, executionTurn(turn)) != nil {
+			err = ctx.Err()
 		}
 	}
 	for {
@@ -1433,18 +1424,8 @@ func (s *Service) run(ctx context.Context, conv *conversation, run *activeTurn, 
 			s.closeNativeRuntime(conv.meta.ID, final.ID)
 		}
 	}
-	// Decide the completed-turn record before the completion becomes visible.
-	// A client that has seen this turn finish and then enables memory must not
-	// have the turn recorded behind it by the scheduling below. Memory is
-	// locked after the write barrier, as memory operations do, never under mu.
-	automaticRecord := !closed && saveErr == nil && final.State == "completed" && hasHostAutomaticMemory(final.Mode) &&
-		s.memoryEnabledWithoutInitialization()
-	if automaticRecord {
-		// Commit the bounded lesson book before exposing completion. A fresh
-		// conversation or queued turn must not race this turn's correction,
-		// and enabling the preference after completion must not learn it late.
-		s.recordLessons(conv.meta.ID, final)
-	}
+	// A completed turn starts no memory work: records and lessons are saved
+	// only by an explicit memory operation.
 	conv.mu.Lock()
 	conv.turns[len(conv.turns)-1] = final
 	conv.active = nil
@@ -1463,15 +1444,11 @@ func (s *Service) run(ctx context.Context, conv *conversation, run *activeTurn, 
 	if !closed && saveErr == nil && !preserveQuotaWait {
 		s.persistHistoryLocked(conv)
 	}
-	parentID := conv.meta.ID
 	event := Event{SessionID: conv.meta.ID, TurnID: final.ID, Revision: conv.revision}
 	conv.mu.Unlock()
 	conv.writes.Unlock()
 	s.admissions.RUnlock()
 	s.publish(event)
-	if automaticRecord {
-		s.scheduleAutomaticMemoryRecord(parentID, final)
-	}
 	conv.mu.Lock()
 	hasQueue := len(conv.queue.Items) > 0
 	conv.mu.Unlock()

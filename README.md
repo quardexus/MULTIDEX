@@ -132,7 +132,7 @@ See [MCP Module Development](docs/mcp-module-development.md) and [API Reference]
 - **[Agent Architecture & Runtime Contracts](docs/agent-architecture.md)** — prompt assembly, tool loop, workers, CLI sessions, and Flow Editor
 - **[Application Building & Upgrades](docs/agent-building.md)** — creating and upgrading apps with the agent across supported stacks
 - **[Agent Instance API](docs/agent-instance-api.md)** — module-owned agent instances, native resume, and history
-- **[Smart Memory & Autosearch](docs/smart-memory.md)** — optional cross-conversation memory tree and worker isolation
+- **[Smart Memory](docs/smart-memory.md)** — optional agent-directed working history, cross-conversation note tree and worker isolation
 - **[MCP Module Development](docs/mcp-module-development.md)** — MCP protocol revisions, 8 rights, and development workflow
 - **[Source History](docs/source-history.md)** — internal Git versioning for generated application sources
 - **[Shell UI Debug Queries](docs/debug-ui.md)** · **[Debug Bus](docs/debug-bus.md)** · **[Download Receipts](docs/debug-downloads.md)**

@@ -26,6 +26,15 @@ const instructionInContextStatus = "already_in_context"
 func (s *Service) instructionReadResult(conv *conversation, scope CallScope, document json.RawMessage) json.RawMessage {
 	conv.mu.Lock()
 	turns := append([]Turn(nil), conv.turns...)
+	if len(turns) > 1 {
+		// A read the agent removed or rewrote in its history is no longer in context.
+		prior, _, err := s.workingTurnsLocked(conv, turns[:len(turns)-1])
+		if err != nil {
+			conv.mu.Unlock()
+			return document
+		}
+		turns = append(prior, turns[len(turns)-1])
+	}
 	conv.mu.Unlock()
 	if receipt, ok := instructionAlreadyInContext(turns, scope.TurnID, document); ok {
 		return receipt
@@ -96,7 +105,7 @@ func retainedInstructionCopy(step ToolStep, topic string, document []byte) bool 
 	if projectedInstructionTopic(step) != topic || len(step.Receipt.Result) > instructionObservationBytes || !bytes.Equal(step.Receipt.Result, document) {
 		return false
 	}
-	return strings.Contains(toolObservation(step), string(document))
+	return strings.Contains(historicalObservation(step), string(document))
 }
 
 func instructionInContextReceipt(topic, version string, turn Turn, step ToolStep) json.RawMessage {

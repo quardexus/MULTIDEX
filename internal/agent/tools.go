@@ -35,8 +35,11 @@ func normalizedToolRequest(request ToolRequest) string {
 }
 
 func (s *Service) callTool(ctx context.Context, conv *conversation, scope CallScope, request ToolRequest, commit func(ToolIntent) error) (receipt ToolReceipt) {
-	memoryDisabled := (request.Name == "memory.record" || request.Name == "memory.recall") && !s.memoryEnabledWithoutInitialization()
-	if isWorkerTool(request.Name) || request.Name == "context.optimize" || memoryDisabled {
+	// A remembered memory name or topic gets no data once the user turned it off.
+	if (isMemoryTool(request.Name) || request.Name == "instructions.read" && memoryTopicRequested(request.Args)) && !s.memoryEnabledWithoutInitialization() {
+		return toolFailure("disabled", memoryDisabledError())
+	}
+	if isWorkerTool(request.Name) || request.Name == "context.optimize" {
 		conv.mu.Lock()
 		external := len(conv.turns) > 0 && !ownAgentTurn(conv.turns[len(conv.turns)-1])
 		conv.mu.Unlock()
@@ -150,8 +153,14 @@ func (s *Service) callTool(ctx context.Context, conv *conversation, scope CallSc
 			Limit  int    `json:"limit"`
 		}
 		if err = json.Unmarshal(raw, &window); err == nil {
+			var hidden bool
+			if hidden, err = s.workingResultRemoved(conv, window.Ref); err == nil && hidden {
+				err = &Error{Code: "not_found", Detail: "this result was changed or removed in the working history"}
+			}
 			var found TextWindow
-			found, err = readResult(conv, window.Ref, window.Offset, window.Limit)
+			if err == nil {
+				found, err = readResult(conv, window.Ref, window.Offset, window.Limit)
+			}
 			if err == nil {
 				result, err = json.Marshal(found)
 			}
@@ -617,25 +626,17 @@ func (s *Service) runTools(ctx context.Context, conv *conversation, run *activeT
 				progressNotice = readNotice
 			}
 		}
-		// Self-improvement: the same capability failed the same way before
-		// and a saved lesson knows the arguments that then worked.
-		if hint := s.lessonForFailure(turnSessionID(conv), step); hint != "" {
+		if hint := s.lessonCandidateNotice(conv, step); hint != "" {
 			if progressNotice != "" {
 				progressNotice += " "
 			}
 			progressNotice += hint
 		}
-		activated, replayed := contextOptimizationResult(response.Result)
+		activated, _ := contextOptimizationResult(response.Result)
 		if request.Name == "context.optimize" && response.OK && activated {
 			working, rebuildErr := s.refreshContextAfterOptimization(conv, run)
 			if rebuildErr != nil {
 				return result, rebuildErr
-			}
-			if hasAutomaticMemory(turn.Mode) && !replayed {
-				working, rebuildErr = s.recallAfterCompaction(ctx, conv, run, turn, step.ID, working)
-				if rebuildErr != nil {
-					return result, rebuildErr
-				}
 			}
 			messages = planReview.withPendingNotice(working.Messages)
 			assembly := working.Assembly

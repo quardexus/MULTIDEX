@@ -12,13 +12,10 @@ const (
 	memoryOperationExplicit = "explicit"
 )
 
-// MemoryPreference is the persisted authority for memory and automatic recall.
-// Disabling autosearch leaves recording and explicitly requested recall enabled.
+// MemoryPreference is the persisted authority for the Smart Memory setting.
 type MemoryPreference interface {
 	SmartMemoryEnabled() (bool, error)
 	SetSmartMemoryEnabled(bool) error
-	SmartMemoryAutosearch() (bool, error)
-	SetSmartMemoryAutosearch(bool) error
 }
 
 // SelfImprovementPreference is the optional authority for lesson recording.
@@ -80,8 +77,11 @@ type MemoryRecallResult struct {
 }
 
 type MemoryStatus struct {
-	Enabled    bool                  `json:"enabled"`
-	Autosearch bool                  `json:"autosearch"`
+	Enabled bool `json:"enabled"`
+	// Autosearch is always false; kept for older clients.
+	Autosearch bool `json:"autosearch"`
+	// Notice explains a request the host no longer honours, such as autosearch.
+	Notice     string                `json:"notice,omitempty"`
 	Epoch      uint64                `json:"epoch,omitempty"`
 	SessionID  string                `json:"session_id"`
 	Store      *MemorySnapshot       `json:"store,omitempty"`

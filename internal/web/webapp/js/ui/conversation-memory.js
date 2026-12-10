@@ -12,9 +12,6 @@ export function createConversationMemory({api, t, composer, session, visible, pr
   const resultsReview = createResultsReviewSettings({api, t});
   const make = (tag, className = '') => { const node = document.createElement(tag); node.className = className; return node; };
   const toggle = composer.querySelector('#agentMemoryToggle');
-  const autosearchLabel = make('label', 'agent-memory-setting-heading agent-memory-autosearch'), autosearchToggle = make('input'), autosearchText = make('span');
-  autosearchToggle.type = 'checkbox'; autosearchToggle.id = 'agentMemoryAutosearch'; autosearchToggle.disabled = true;
-  autosearchText.textContent = 'Autosearch'; autosearchLabel.append(autosearchText, autosearchToggle);
   const card = make('section', 'agent-memory hidden'); card.id = 'agentMemory';
   card.setAttribute('aria-labelledby', 'agentMemoryHeading');
   const header = make('div', 'agent-memory-header'), title = make('h3', 'agent-memory-title'); title.id = 'agentMemoryHeading';
@@ -28,8 +25,8 @@ export function createConversationMemory({api, t, composer, session, visible, pr
   // Keep the native disclosure and its focus stable while live counters update.
   const log = make('details', 'agent-memory-log'), logTitle = make('summary'), logLabel = make('span'), logCount = make('span', 'agent-memory-call-count');
   const entries = make('div', 'agent-memory-calls'); logTitle.append(logLabel, logCount); log.append(logTitle, entries);
-  body.append(overview, failure, log); card.append(header, autosearchLabel, body); composer.before(card);
-  let owner = session() || '', epoch = 0, known = false, enabled = false, autosearch = false, pending = false;
+  body.append(overview, failure, log); card.append(header, body); composer.before(card);
+  let owner = session() || '', epoch = 0, known = false, enabled = false, pending = false;
   // null: the host has no self-improvement setting and the control is hidden.
   let selfImprovement = null;
   let error = '', operations = [], busy = false, again = false, timer = 0, disposed = false;
@@ -45,7 +42,6 @@ export function createConversationMemory({api, t, composer, session, visible, pr
     expanded = !expanded; render();
   }
   toggle.addEventListener('click', toggleExpanded);
-  autosearchToggle.addEventListener('change', () => { void setPreference('autosearch', autosearchToggle.checked); });
   close.addEventListener('click', () => { expanded = false; render(); toggle.focus(); });
   card.addEventListener('keydown', event => {
     if (event.key === 'Escape') { event.preventDefault(); expanded = false; render(); toggle.focus(); }
@@ -69,10 +65,6 @@ export function createConversationMemory({api, t, composer, session, visible, pr
     if (disposed) return;
     resultsReview.relabel();
     const availabilityError = enabled ? routeError || statusError : '', problemStatus = error || availabilityError;
-    autosearchToggle.checked = known && enabled && autosearch;
-    autosearchToggle.disabled = pending || !known || !enabled;
-    autosearchLabel.title = t(enabled ? 'agent.memory_autosearch_desc' : 'agent.memory_autosearch_disabled');
-    autosearchToggle.title = autosearchLabel.title;
     if (settings?.panel.isConnected !== false) {
       if (settings) {
         settings.toggle.checked = enabled;
@@ -206,18 +198,17 @@ export function createConversationMemory({api, t, composer, session, visible, pr
       const view = await api('GET', '/api/v1/agent/memory' + (id ? `?session_id=${encodeURIComponent(id)}` : ''));
       if (disposed || token !== epoch || id !== (session() || '') || !currentVisible) return;
       if (typeof view?.enabled !== 'boolean' || String(view.session_id || '') !== id) throw new Error('Memory status ownership differs');
-      if (view.autosearch !== undefined && typeof view.autosearch !== 'boolean') throw new Error('Invalid memory autosearch setting');
       if (view.self_improvement !== undefined && typeof view.self_improvement !== 'boolean') throw new Error('Invalid self-improvement setting');
       const next = view.enabled && id ? ownedOperations(view.operations, id) : [];
       const becameEnabled = view.enabled && (!known || !enabled);
-      known = true; enabled = view.enabled; autosearch = view.autosearch === true; operations = next; error = '';
+      known = true; enabled = view.enabled; operations = next; error = '';
       selfImprovement = typeof view.self_improvement === 'boolean' ? view.self_improvement : null;
       // A GET begun before a route acknowledgement can describe the old
       // provider. Its preferences/operations remain valid, its warning does not.
       if (routeToken === routeEpoch && (!desiredRoute?.provider || confirmedRoute === JSON.stringify(desiredRoute))) statusError = statusProblem(view);
       if (!enabled) { expanded = false; confirmedRoute = ''; routeError = statusError = ''; }
       if (becameEnabled) void syncRoute().catch(() => {});
-      const revision = JSON.stringify([enabled, autosearch, selfImprovement, next, error, statusError]);
+      const revision = JSON.stringify([enabled, selfImprovement, next, error, statusError]);
       if (revision !== lastRevision || next.some(active)) { lastRevision = revision; render(); }
     } catch (failure) { if (!disposed && token === epoch) { error = failure.message || String(failure); lastRevision = ''; render(); } }
     finally { busy = false; if (again && !disposed) { again = false; queueMicrotask(() => { void refresh(); }); } else schedule(); }
@@ -236,7 +227,7 @@ export function createConversationMemory({api, t, composer, session, visible, pr
       }
       if (disposed) return;
       if (typeof result?.enabled !== 'boolean' || result[key] !== !!value) throw new Error('Memory setting was not confirmed');
-      enabled = result.enabled; autosearch = result.autosearch === true; known = true;
+      enabled = result.enabled; known = true;
       selfImprovement = typeof result.self_improvement === 'boolean' ? result.self_improvement : null;
       // Global preference acknowledgements cannot clear the selected route's
       // availability, but an explicit backend warning must still be shown.

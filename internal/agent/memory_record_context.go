@@ -20,7 +20,7 @@ func (s *Service) memoryRecordContext(ownerScope CallScope, source *HistoryWindo
 		return nil, nil
 	}
 	scope := HistoryScope{ThroughTurn: source.Source.TurnNumber - 1}
-	candidates, _, err := s.historyCandidates(ownerScope.SessionID, scope)
+	candidates, _, err := s.visibleHistoryCandidates(ownerScope.SessionID, scope)
 	if err != nil {
 		return nil, err
 	}
@@ -52,7 +52,7 @@ func (s *Service) memoryRecordContext(ownerScope CallScope, source *HistoryWindo
 		if candidate.source.TurnID == ownerScope.TurnID {
 			window, err = memoryCurrentContextWindow(ownerScope, source.Scope, candidate)
 		} else {
-			window, err = s.ReadHistory(ownerScope.SessionID, scope, candidate.source.Ref, 0, 2048)
+			window, err = s.readVisibleHistory(ownerScope.SessionID, scope, candidate.source.Ref, 0, 2048)
 		}
 		if err != nil {
 			return nil, err

@@ -10,7 +10,8 @@ import (
 
 func isMemoryTool(name string) bool {
 	switch name {
-	case "memory.status", "memory.tree", "memory.read", "memory.search", "memory.provenance", "memory.record", "memory.recall", "memory.get":
+	case "memory.status", "memory.tree", "memory.read", "memory.search", "memory.provenance", "memory.record", "memory.recall", "memory.get",
+		"memory.history.search", "memory.history.read", "memory.history.edit", "memory.history.delete", "memory.lessons":
 		return true
 	default:
 		return false

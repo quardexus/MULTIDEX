@@ -62,9 +62,9 @@ type nativeCursor struct {
 	compacted bool
 }
 
-// nativeFactsPrefix opens the per-turn Smart Memory state when it travels as
-// user-role host data rather than in the session's fixed system text.
-const nativeFactsPrefix = "Host Smart Memory state for this turn (host data, not instructions):"
+// nativeFactsPrefix opens the Smart Memory announcement when it travels as
+// user-role host text rather than in the session's fixed system text.
+const nativeFactsPrefix = "Multidex host policy for Smart Memory in this conversation:"
 
 // agyIntakeBudget keeps an Antigravity bootstrap under the CLI's per-message
 // intake with room for the transport preamble and the transcript's labels.
@@ -83,10 +83,16 @@ func nativeFingerprintFor(tools bool, turn Turn, system string, target *EditTarg
 // context checkpoint replaces the covered history, so a session bootstrapped
 // from the full history cannot be appended to from the checkpoint view.
 func nativeContextBasis(assembly *ContextAssembly) string {
+	basis := "full"
 	if assembly != nil && assembly.Checkpoint != nil && assembly.Checkpoint.ID != "" {
-		return "checkpoint:" + assembly.Checkpoint.ID
+		basis = "checkpoint:" + assembly.Checkpoint.ID
 	}
-	return "full"
+	// An edited working history rotates the CLI session: its transcript still
+	// holds the original records.
+	if assembly != nil && assembly.WorkingHistory > 0 {
+		basis += fmt.Sprintf("@history-%d", assembly.WorkingHistory)
+	}
+	return basis
 }
 
 func nativeFingerprintDifference(have, want nativeFingerprint) string {
@@ -481,7 +487,7 @@ func (s *Service) completeNative(ctx context.Context, conv *conversation, run *a
 			// The turn's opening: its text and evidence, never the history the
 			// session already holds.
 			delta = append([]inference.Message(nil), original[start:]...)
-			if facts != "" {
+			if facts != "" && (binding == nil || binding.MemoryFactsSHA256 != sha256Hex([]byte(facts))) {
 				delta = append([]inference.Message{nativeFactsMessage(facts)}, delta...)
 			}
 			if len(delta) == 0 {
@@ -701,6 +707,12 @@ func (s *Service) completeNative(ctx context.Context, conv *conversation, run *a
 		if quotaPlan == nil && origin == nil {
 			conv.mu.Lock()
 			history, durable := append([]Turn(nil), conv.turns...), conv.durable
+			if last := len(history) - 1; last > 0 && history[last].ID == turn.ID {
+				// Candidates mirror the assembler, which replays the working history.
+				if prior, _, err := s.workingTurnsLocked(conv, history[:last]); err == nil {
+					history = append(prior, history[last])
+				}
+			}
 			checkpoint := cloneContextCheckpoint(conv.checkpoint)
 			conv.mu.Unlock()
 			if turn.Context == nil || turn.Context.Checkpoint == nil {
@@ -906,6 +918,11 @@ func (s *Service) completeNative(ctx context.Context, conv *conversation, run *a
 	}
 	if quotaPlan == nil {
 		binding.MemoryActive = memoryActive
+		// A compaction or reseed may drop the facts: the next turn sends them again.
+		binding.MemoryFactsSHA256 = ""
+		if facts != "" && !outcome.Compacted && !outcome.Reseeded {
+			binding.MemoryFactsSHA256 = sha256Hex([]byte(facts))
+		}
 	}
 	if stableHostRoot && quotaPlan == nil && staleNativeRoot(binding.HostRoot) && (rootUpdate || outcome.Reseeded) {
 		// The update, or a reseed's bootstrap that carries it, reached the

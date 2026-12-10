@@ -248,9 +248,5 @@ func (s *Service) attemptAutomaticContext(ctx context.Context, conv *conversatio
 	if err := s.persistToolStep(ctx, conv, run, step, false); err != nil {
 		return WorkingContext{}, err
 	}
-	working, err := s.refreshContextAfterOptimization(conv, run)
-	if err == nil && value.State == "activated" && !value.Replayed {
-		working, err = s.recallAfterCompaction(ctx, conv, run, turn, step.ID, working)
-	}
-	return working, err
+	return s.refreshContextAfterOptimization(conv, run)
 }

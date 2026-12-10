@@ -233,23 +233,7 @@ func (s *Service) StartJob(ctx context.Context, scope CallScope, request WorkerR
 		return WorkerView{}, err
 	}
 	s.workers.mu.Unlock()
-	if hasAutomaticMemory(scope.Mode) {
-		evidence, recallErr := s.automaticMemoryRecall(ctx, scope, "before_worker", normalized.Objective, callerHash)
-		if recallErr != nil {
-			if ctx.Err() != nil {
-				return WorkerView{}, ctx.Err()
-			}
-		} else if evidence != nil && len(normalized.Material) < 8 {
-			message := memoryEvidenceMessage(*evidence).Content
-			augmented := normalized
-			augmented.Material = append(append([]WorkerMaterial(nil), normalized.Material...), WorkerMaterial{Text: message, Memory: &WorkerMemoryEvidence{
-				OperationID: evidence.OperationID, Trigger: evidence.Trigger, TextSHA256: memoryHash([]byte(message)),
-				Sources: append([]MemoryRecallSource(nil), evidence.Sources...)}})
-			if augmented, err = validateWorkerRequest(augmented); err == nil {
-				return s.startJob(ctx, scope, augmented, workerStartOptions{callerSHA256: callerHash})
-			}
-		}
-	}
+	// A child gets only the material its caller chose; memory is not added.
 	return s.startJob(ctx, scope, normalized, workerStartOptions{})
 }
 

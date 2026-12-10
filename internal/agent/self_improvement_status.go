@@ -31,10 +31,7 @@ func (b *lessonBook) status(enabled bool) *SelfImprovementStatus {
 	if !enabled {
 		return status
 	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
 	lessons, err := b.load()
-	status.StorageError = b.storageError
 	if err != nil {
 		status.StorageError = "lesson_store_read_failed"
 		return status

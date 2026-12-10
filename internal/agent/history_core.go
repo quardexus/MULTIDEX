@@ -128,6 +128,16 @@ func (candidate historyCandidate) directText() (string, error) {
 }
 
 func (s *Service) historyCandidates(id string, scope HistoryScope) ([]historyCandidate, string, error) {
+	return s.historyCandidatesView(id, scope, false)
+}
+
+// visibleHistoryCandidates leaves out sources that copy a record the model's
+// working history removed. Operator reads and stored-proof checks stay raw.
+func (s *Service) visibleHistoryCandidates(id string, scope HistoryScope) ([]historyCandidate, string, error) {
+	return s.historyCandidatesView(id, scope, true)
+}
+
+func (s *Service) historyCandidatesView(id string, scope HistoryScope, visible bool) ([]historyCandidate, string, error) {
 	conv, err := s.lookup(id)
 	if err != nil {
 		return nil, "", err
@@ -176,6 +186,11 @@ func (s *Service) historyCandidates(id string, scope HistoryScope) ([]historyCan
 		}
 		for _, question := range turn.Questions {
 			appendHistoryDirect(&out, base, "turn_user", "question:"+question.QuestionID+":dialog", questionContextMessage(question).Content, turn.State, nil)
+		}
+	}
+	if visible {
+		if out, err = s.filterVisibleHistory(conv, conv.turns[:scope.ThroughTurn], out); err != nil {
+			return nil, "", err
 		}
 	}
 	hash := sha256.New()
@@ -296,6 +311,15 @@ func directHistoryWindow(text string, offset int64, limit int) (string, int64, e
 // ReadHistory reads one source selected by an opaque search result reference.
 // Offsets are Unicode code points; the returned JSON representation is bounded.
 func (s *Service) ReadHistory(id string, scope HistoryScope, value string, offset int64, limit int) (HistoryWindow, error) {
+	return s.readHistoryView(id, scope, value, offset, limit, false)
+}
+
+// readVisibleHistory is ReadHistory as the model may see it.
+func (s *Service) readVisibleHistory(id string, scope HistoryScope, value string, offset int64, limit int) (HistoryWindow, error) {
+	return s.readHistoryView(id, scope, value, offset, limit, true)
+}
+
+func (s *Service) readHistoryView(id string, scope HistoryScope, value string, offset int64, limit int, visible bool) (HistoryWindow, error) {
 	out := HistoryWindow{Scope: scope, Offset: offset, NextOffset: offset}
 	if offset < 0 || limit < 0 || limit > 4096 {
 		return out, &Error{Code: "invalid", Detail: "invalid history window"}
@@ -307,7 +331,7 @@ func (s *Service) ReadHistory(id string, scope HistoryScope, value string, offse
 	if err != nil || ref.Session != id || ref.Through != scope.ThroughTurn {
 		return out, &Error{Code: "invalid", Detail: "history reference differs from requested scope"}
 	}
-	candidates, _, err := s.historyCandidates(id, scope)
+	candidates, _, err := s.historyCandidatesView(id, scope, visible)
 	if err != nil {
 		return out, err
 	}
@@ -399,6 +423,15 @@ func finishHistorySearch(out HistorySearch, cursor historyCursor, complete bool)
 // SearchHistory searches immutable prior history literally in newest-source
 // order. It never executes a provider/tool call or rewrites saved history.
 func (s *Service) SearchHistory(id string, scope HistoryScope, query, cursorValue string, limit int) (HistorySearch, error) {
+	return s.searchHistoryView(id, scope, query, cursorValue, limit, false)
+}
+
+// searchVisibleHistory is SearchHistory as the model may see it.
+func (s *Service) searchVisibleHistory(id string, scope HistoryScope, query, cursorValue string, limit int) (HistorySearch, error) {
+	return s.searchHistoryView(id, scope, query, cursorValue, limit, true)
+}
+
+func (s *Service) searchHistoryView(id string, scope HistoryScope, query, cursorValue string, limit int, visible bool) (HistorySearch, error) {
 	out := HistorySearch{Scope: scope, Matches: []HistoryMatch{}}
 	needleRunes := utf8.RuneCountInString(query)
 	if !utf8.ValidString(query) || needleRunes < 1 || needleRunes > 64 || len(cursorValue) > 8192 || limit < 0 || limit > 20 {
@@ -407,7 +440,7 @@ func (s *Service) SearchHistory(id string, scope HistoryScope, query, cursorValu
 	if limit == 0 {
 		limit = 10
 	}
-	candidates, plan, err := s.historyCandidates(id, scope)
+	candidates, plan, err := s.historyCandidatesView(id, scope, visible)
 	if err != nil {
 		return out, err
 	}
