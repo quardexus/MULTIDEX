@@ -767,6 +767,72 @@ a { color: inherit; text-decoration: none; }
    WebKitGTK drops hinting for geometricPrecision, as Windows and macOS do. */
 html[data-mdx-os='linux'] .btn { text-rendering: geometricPrecision; }
 #btn-install-dex { position: relative; top: 3px; }
+/* Library search beside Install .qbox; a header too narrow for both wraps them under the title. */
+#section-apps .section-header { flex-wrap: wrap; }
+.apps-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.apps-search {
+  position: relative;
+  top: 3px;
+  flex: 0 1 auto;
+  width: 220px;
+  min-width: 120px;
+}
+.apps-search-icon {
+  position: absolute;
+  left: 9px;
+  top: 50%;
+  margin-top: -6px;
+  color: var(--neon-1);
+  opacity: .7;
+  pointer-events: none;
+  transition: opacity .2s;
+}
+.apps-search:focus-within .apps-search-icon { opacity: 1; }
+#apps-search {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  height: 26px;
+  padding: 0 26px 0 27px;
+  border-radius: 4px;
+  font-family: Rajdhani, sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: .5px;
+}
+#apps-search:hover:not(:focus) { border-color: rgba(var(--mdx-accent), .5); }
+#apps-search::-webkit-search-decoration,
+#apps-search::-webkit-search-cancel-button { -webkit-appearance: none; display: none; }
+.apps-search-clear {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  margin-top: -9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.apps-search-clear:hover { color: var(--neon-1); background: rgba(var(--mdx-accent), .1); }
+.apps-no-match {
+  padding: 40px;
+  text-align: center;
+  color: var(--muted);
+  font-family: Orbitron, sans-serif;
+  font-size: 14px;
+}
 .btn-spinner {
   width: 12px;
   height: 12px;

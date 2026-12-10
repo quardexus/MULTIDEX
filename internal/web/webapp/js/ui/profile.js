@@ -55,14 +55,25 @@ const GENERIC_OAUTH_SVG =
 
 const TITLE_CHECK_SVG = '<svg viewBox="0 0 8 8" width="8" height="8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m1.5 4 1.5 1.5 3.5-3.5"/></svg>';
 
-const INVITES_CHEVRON_SVG = '<svg viewBox="0 0 10 10" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3.5 5 6.5 8 3.5"/></svg>';
-
 const AVATAR_CYCLE_INTERVAL_MS = 10000;
 
 const CLOSE_SVG =
   '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">' +
   '<path d="M6 6l12 12M18 6L6 18"/>' +
   '</svg>';
+
+// Line icons of the account rows and their square actions, drawn on a 24 px grid.
+const lineIcon = (paths, size = 15) =>
+  `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+const MAIL_ICON = lineIcon('<rect x="2.5" y="4.5" width="19" height="15" rx="2"/><path d="m3 7 9 6 9-6"/>');
+const KEY_ICON = lineIcon('<circle cx="15.5" cy="8.5" r="5.5"/><circle cx="16.5" cy="7.5" r=".6" fill="currentColor"/><path d="M11.6 12.4 3 21"/><path d="m7 17 2.5 2.5"/><path d="m4.5 19.5 2 2"/>');
+const PACKAGE_ICON = lineIcon('<path d="M21 7.5 12 2.5l-9 5v9l9 5 9-5z"/><path d="m3 7.5 9 5 9-5"/><path d="M12 12.5v9"/><path d="m7.5 5 9 5"/>');
+const PENCIL_ICON = lineIcon('<path d="M16.6 3.4a2 2 0 0 1 2.8 0l1.2 1.2a2 2 0 0 1 0 2.8L8.5 19.5 3.5 21 5 16z"/><path d="m14.5 5.5 4 4"/>');
+const LINK_ICON = lineIcon('<path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4L12 5.6"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2"/>');
+const MAIL_CHECK_ICON = lineIcon('<path d="M21.5 12V6.5a2 2 0 0 0-2-2h-15a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2H12"/><path d="m3 7 9 6 9-6"/><path d="m15.5 18.5 2 2 4-4"/>');
+const SECTION_CHEVRON_SVG = lineIcon('<path d="m6 9 6 6 6-6"/>');
+// Older notifications load once the list is scrolled this close to its end.
+const INBOX_NEAR_END_PX = 48;
 
 let state = {
   loaded: false,
@@ -99,6 +110,8 @@ let renderedView = '';
 let renderedAccountKey = '';
 let renderedOAuthFlowId = '';
 let invitesExpanded = false;
+// The next page of notifications was asked for by scrolling: its placeholders show under the list.
+let inboxMoreRequested = false;
 const copiedInviteIds = new Set();
 const invalidFieldIds = new Set();
 let avatarAttemptedUrl = '';
@@ -837,6 +850,12 @@ function ensureDialog() {
       clearInvalidFieldDom(e.target);
     }
   });
+  // Scroll does not bubble: listen in the capture phase for the inbox box.
+  dialogEl.addEventListener('scroll', e => {
+    if (e.target instanceof Element && e.target.classList.contains('mdx-profile-inbox-scroll')) maybeLoadMoreNotifications();
+  }, { capture: true, passive: true });
+  // A web font that arrives late can change the height (WebKit settles document.fonts before such a face loads).
+  if (typeof ResizeObserver === 'function') new ResizeObserver(() => snapDialogPosition()).observe(dialogEl);
   document.body.appendChild(dialogEl);
   return dialogEl;
 }
@@ -1565,7 +1584,7 @@ function renderOAuthUsernameView() {
         type: 'button',
         className: 'mdx-profile-link-btn',
         disabled: busy,
-        textContent: t('profile.cancel', 'Cancel'),
+        textContent: t('profile.back', 'Back'),
         onClick: () => void handleCancelOAuth(),
       }),
     ]),
@@ -2148,7 +2167,33 @@ function renderAccountCardMetaChildren(user) {
   ].filter(Boolean);
 }
 
-function renderAccountSections(user) {
+// An account row: its icon, the label over the value (and a note), then its square actions.
+function accountRow({ icon, label, value = null, note = null, actions = [], dataset = {} }) {
+  return el('div', { className: 'mdx-profile-info-row', dataset }, [
+    el('span', { className: 'mdx-profile-row-icon', 'aria-hidden': 'true', innerHTML: icon }),
+    el('div', { className: 'mdx-profile-info-main' }, [
+      el('span', { className: 'mdx-profile-info-label', textContent: label }),
+      value,
+      note,
+    ]),
+    actions.length ? el('div', { className: 'mdx-profile-info-actions' }, actions) : null,
+  ]);
+}
+
+function squareAction({ action, icon, label, disabled, blockedHint = null, onClick }) {
+  return el('button', {
+    type: 'button',
+    className: 'mdx-profile-square-btn',
+    dataset: { action },
+    'aria-label': label,
+    title: disabled && blockedHint ? blockedHint : label,
+    disabled,
+    innerHTML: icon,
+    onClick,
+  });
+}
+
+function renderAccountColumnChildren(user) {
   // Account changes need a session IAM confirms: blocked while IAM is out of reach or its token does not verify.
   const iamDisconnected = state.offline || !state.iamReachable;
   const changesBlocked = busy || iamDisconnected || state.tokenUnverifiable;
@@ -2162,73 +2207,54 @@ function renderAccountSections(user) {
   const emailUnverified = Boolean(rawEmail) && !user.email_verified;
   const canVerifyEmail = emailUnverified && !isPlaceholderEmail;
 
+  const passwordValue = user.has_password === false
+    ? el('span', { className: 'mdx-profile-info-value' }, [t('profile.password_not_set', 'Not set')])
+    : user.has_password === true
+      ? el('span', { className: 'mdx-profile-info-value mdx-profile-info-value--password' }, [
+          el('span', { className: 'mdx-profile-password-dots', 'aria-hidden': 'true', textContent: '••••••••' }),
+          el('span', { className: 'mdx-profile-sr-only', textContent: t('profile.password_is_set', 'Set') }),
+        ])
+      : null;
+
   const rows = [
-    el('div', { className: 'mdx-profile-info-row mdx-profile-info-row--stacked' }, [
-      el('div', { className: 'mdx-profile-info-main' }, [
-        el('span', { className: 'mdx-profile-info-label', textContent: t('profile.email_label', 'Email') }),
-        el('span', { className: 'mdx-profile-info-value' }, [
-          el('span', {
-            className: emailUnverified ? 'mdx-profile-email--unverified' : null,
-            title: emailUnverified ? t('profile.email_unverified_hint', 'Email is not verified') : null,
-            textContent: rawEmail || '—',
-          }),
-        ]),
-      ]),
-      el('div', { className: 'mdx-profile-info-actions' }, [
-        canVerifyEmail
-          ? el('button', {
-              type: 'button',
-              className: 'mdx-profile-row-action',
-              dataset: { action: 'verify-email' },
-              disabled: changesBlocked,
-              title: blockedHint,
-              textContent: t('profile.verify_action', 'Verify'),
-              onClick: () => openAccountSubview('verify_email'),
-            })
-          : null,
-        el('button', {
-          type: 'button',
-          className: 'mdx-profile-row-action',
-          dataset: { action: 'change-email' },
-          disabled: changesBlocked,
-          title: blockedHint,
-          textContent: t('profile.change', 'Change'),
-          onClick: () => openAccountSubview('change_email'),
+    accountRow({
+      dataset: { row: 'email' },
+      icon: MAIL_ICON,
+      label: t('profile.email_label', 'Email'),
+      value: el('span', { className: 'mdx-profile-info-value' }, [
+        el('span', {
+          className: emailUnverified ? 'mdx-profile-email--unverified' : null,
+          title: emailUnverified ? t('profile.email_unverified_hint', 'Email is not verified') : null,
+          textContent: rawEmail || '—',
         }),
       ]),
-    ]),
-    el('div', { className: 'mdx-profile-info-row mdx-profile-info-row--stacked' }, [
-      el('div', { className: 'mdx-profile-info-main' }, [
-        el('span', { className: 'mdx-profile-info-label', textContent: t('profile.password_label', 'Password') }),
-        el('span', { className: 'mdx-profile-info-value' }, [
-          user.has_password === false
-            ? el('span', { textContent: t('profile.password_not_set', 'Not set') })
-            : user.has_password === true
-              ? el('span', { textContent: t('profile.password_is_set', 'Set') })
-              : null,
-        ]),
-      ]),
-      el('div', { className: 'mdx-profile-info-actions' }, [
-        el('button', {
-          type: 'button',
-          className: 'mdx-profile-row-action',
-          dataset: { action: 'password' },
-          disabled: changesBlocked,
-          title: blockedHint,
-          textContent: user.has_password === false
-            ? t('profile.set_password', 'Set password')
-            : t('profile.change', 'Change'),
-          onClick: () => openAccountSubview('password'),
+      actions: [
+        canVerifyEmail ? squareAction({
+          action: 'verify-email', icon: MAIL_CHECK_ICON, label: t('profile.verify_email_submit', 'Verify email'),
+          disabled: changesBlocked, blockedHint, onClick: () => openAccountSubview('verify_email'),
+        }) : null,
+        squareAction({
+          action: 'change-email', icon: PENCIL_ICON, label: t('profile.change_email_submit', 'Change email'),
+          disabled: changesBlocked, blockedHint, onClick: () => openAccountSubview('change_email'),
         }),
-      ]),
-    ]),
+      ].filter(Boolean),
+    }),
+    accountRow({
+      dataset: { row: 'password' },
+      icon: KEY_ICON,
+      label: t('profile.password_label', 'Password'),
+      value: passwordValue,
+      actions: [squareAction({
+        action: 'password', icon: PENCIL_ICON,
+        label: user.has_password === false ? t('profile.set_password', 'Set password') : t('profile.change_password', 'Change password'),
+        disabled: changesBlocked, blockedHint, onClick: () => openAccountSubview('password'),
+      })],
+    }),
     renderPublisherRow(changesBlocked, blockedHint),
   ];
 
   return [
     el('div', { className: 'mdx-profile-info-list' }, rows),
-    renderProfileInvites(),
-    renderProfileNotifications(),
     el('div', { className: 'mdx-profile-account-actions' }, [
       el('button', {
         type: 'button',
@@ -2239,18 +2265,26 @@ function renderAccountSections(user) {
         onClick: () => void handleLogout(),
       }),
     ]),
-  ].filter(Boolean);
+  ];
 }
 
-function renderAccountView() {
+function renderActivityColumnChildren() {
+  return [renderProfileInvites(), renderProfileNotifications()].filter(Boolean);
+}
+
+// Without invites and notifications (an IAM that has them off) the overview keeps one column.
+function renderAccountView(activity) {
   const user = state.user || {};
   const avatarFrame = syncAccountAvatarFrame(el('span', { className: 'mdx-profile-avatar-frame' }), user);
-  return el('div', { className: 'mdx-profile-view', dataset: { profileView: 'account' } }, [
-    el('div', { className: 'mdx-profile-account-card' }, [
-      avatarFrame,
-      el('div', { className: 'mdx-profile-card-meta' }, renderAccountCardMetaChildren(user)),
+  return el('div', { className: `mdx-profile-view mdx-profile-view--account${activity.length ? '' : ' mdx-profile-view--single'}`, dataset: { profileView: 'account' } }, [
+    el('div', { className: 'mdx-profile-account-col' }, [
+      el('div', { className: 'mdx-profile-account-card' }, [
+        avatarFrame,
+        el('div', { className: 'mdx-profile-card-meta' }, renderAccountCardMetaChildren(user)),
+      ]),
+      ...renderAccountColumnChildren(user),
     ]),
-    ...renderAccountSections(user),
+    activity.length ? el('div', { className: 'mdx-profile-activity-col' }, activity) : null,
   ]);
 }
 
@@ -2482,9 +2516,9 @@ function renderProfileInvites() {
       dialogEl?.querySelector('[data-profile-focus="toggle-invites"]')?.focus({ preventScroll: true });
     },
   }, [
-    el('span', { className: 'mdx-profile-invites-chevron', 'aria-hidden': 'true', innerHTML: INVITES_CHEVRON_SVG }),
     el('span', { className: 'mdx-profile-invites-title', textContent: t('profile.invites_title', 'Invites') }),
     el('span', { className: waveBadgeClass, dataset: { invitesWave: inv.grants_wave_name || 'none' }, textContent: waveBadgeText }),
+    el('span', { className: 'mdx-profile-invites-chevron', 'aria-hidden': 'true', innerHTML: SECTION_CHEVRON_SVG }),
   ]);
 
   const headingNodes = [toggleBtn];
@@ -2521,21 +2555,32 @@ function renderProfileInvites() {
       : t('profile.invites_locked_plain_note', 'Sign in on {days} distinct UTC days to unlock 3 invites (registration access without a Wave title).')
           .replace('{days}', String(req));
 
-    const fill = el('div', { className: 'mdx-profile-invites-bar-fill' });
-    fill.style.width = `${pct}%`;
+    // One segment per day; a long requirement would make them too thin, so it gets one bar.
+    let meter;
+    if (req <= 14) {
+      meter = Array.from({ length: req }, (_, day) => el('span', { className: `mdx-profile-invites-bar-segment${day < cur ? ' is-done' : ''}` }));
+    } else {
+      const fill = el('div', { className: 'mdx-profile-invites-bar-fill' });
+      fill.style.width = `${pct}%`;
+      meter = [fill];
+    }
 
     bodyNodes.push(el('div', { className: 'mdx-profile-invites-progress', dataset: { invitesState: 'locked' } }, [
       el('div', { className: 'mdx-profile-invites-progress-row' }, [
         el('span', { textContent: t('profile.invites_progress_label', 'Active days') }),
-        el('span', { className: 'mdx-profile-invites-days', textContent: `${cur} / ${req}` }),
+        el('span', { className: 'mdx-profile-invites-days' }, [
+          `${cur} `,
+          el('span', { className: 'mdx-profile-invites-days-of', textContent: `/ ${req}` }),
+        ]),
       ]),
       el('div', {
-        className: 'mdx-profile-invites-bar',
+        className: `mdx-profile-invites-bar${req <= 14 ? ' mdx-profile-invites-bar--days' : ''}`,
         role: 'progressbar',
+        'aria-label': t('profile.invites_progress_label', 'Active days'),
         'aria-valuemin': '0',
         'aria-valuemax': String(req),
         'aria-valuenow': String(cur),
-      }, [fill]),
+      }, meter),
       el('p', { className: 'mdx-profile-invites-note', textContent: progressNote }),
     ]));
   } else {
@@ -2621,71 +2666,107 @@ function renderProfileInvites() {
   ]);
 }
 
-function renderProfileNotifications() {
-  const details=presentation.state;
-  // Shown from the start: a section appearing with the first answer would push the dialog down.
-  if (details.inbox.enabled === false) return null;
-  const blocked=busy || state.offline || !state.iamReachable || state.tokenUnverifiable;
-  const readBlocked=busy || state.tokenUnverifiable;
-  const nodes=[el('div',{className:'mdx-profile-inbox-heading'},[
-    el('h3',{className:'mdx-profile-inbox-title',textContent:t('profile.notifications','Notifications')}),
-    el('span',{className:'mdx-profile-unread-count',textContent:String(details.inbox.unread_count),'aria-label':t('profile.unread','Unread')}),
-    el('button',{type:'button',className:'mdx-profile-link-btn mdx-profile-inbox-history','data-profile-focus':'notification-view',
-      textContent:details.inboxMode==='history'?t('profile.show_unread_notifications','Show unread'):t('profile.all_notifications','View all'),
-      onClick:()=>void presentation.viewNotifications(details.inboxMode==='history'?'unread':'history')}),
-  ])];
-  // Every state shares one fixed-height box, so loading, an empty inbox and arriving notifications never resize the dialog.
-  const box=[];
-  if(details.inboxError) box.push(el('div',{className:'mdx-profile-presentation-error',role:'status',textContent:t('profile.notifications_unavailable','Notifications are currently unavailable.')}));
-  // Placeholders only before a view's first answer; later refreshes keep what is shown.
-  const empty=!details.inbox.notifications.length;
-  if (!details.inboxReady && !details.inboxError && empty) {
-    box.push(el('div', {
-      className: 'mdx-profile-inbox-list is-loading',
-      role: 'status',
-      'aria-busy': 'true',
-      'aria-label': t('profile.working', 'Please wait…'),
-      dataset: { inboxSkeleton: 'true' },
-    }, [
-      el('div', { className: 'mdx-profile-notification-skeleton', 'aria-hidden': 'true' }),
-    ]));
-  } else if (empty && !details.inboxError) {
-    box.push(el('p',{className:'mdx-profile-presentation-note',textContent:t('profile.no_notifications','You are all caught up.')}));
-  }
-  if(!empty) box.push(el('div',{className:'mdx-profile-inbox-list',role:'list'},details.inbox.notifications.map(item=>el('article',{
-    className:`mdx-profile-notification${item.read_at?'':' is-unread'}`,role:'listitem',dataset:{notificationId:item.id},
-  },[
-    el('p',{className:'mdx-profile-notification-text',textContent:item.text}),
-    el('div',{className:'mdx-profile-notification-meta'},[
-      el('time',{dateTime:item.created_at,textContent:new Date(item.created_at).toLocaleString(document.documentElement.lang||undefined,{dateStyle:'medium',timeStyle:'short'})}),
-      !item.read_at?el('button',{type:'button',className:'mdx-profile-link-btn','data-profile-focus':`read-${item.id}`,disabled:readBlocked,'aria-disabled':String(readBlocked),textContent:t('profile.mark_read','Mark as read'),onClick:()=>void presentation.read(item.id)}):null,
-    ]),
-  ]))));
-  if(details.inbox.next_cursor) box.push(el('button',{type:'button',className:'mdx-profile-more','data-profile-focus':'more-notifications',disabled:blocked||details.inboxLoading,textContent:details.inboxLoading?t('profile.working','Please wait…'):t('profile.more_notifications','Show more'),onClick:()=>void presentation.more()}));
-  nodes.push(el('div',{className:'mdx-profile-inbox-scroll'},box));
-  return el('section',{className:'mdx-profile-inbox','aria-label':t('profile.notifications','Notifications')},nodes);
+// Card-shaped placeholders: the first load of a view, or older notifications on their way.
+function notificationSkeleton(className, dataset) {
+  return el('div', {
+    className,
+    role: 'status',
+    'aria-busy': 'true',
+    'aria-label': t('profile.working', 'Please wait…'),
+    dataset,
+  }, [
+    el('div', { className: 'mdx-profile-notification-skeleton', 'aria-hidden': 'true' }),
+    el('div', { className: 'mdx-profile-notification-skeleton', 'aria-hidden': 'true' }),
+  ]);
 }
 
-let snapAfterFonts = false;
+function renderProfileNotifications() {
+  const details = presentation.state;
+  // Shown from the start: a section appearing with the first answer would push the dialog down.
+  if (details.inbox.enabled === false) return null;
+  const readBlocked = busy || state.tokenUnverifiable;
+  const unread = details.inbox.unread_count;
+  const heading = el('div', { className: 'mdx-profile-inbox-heading' }, [
+    el('h3', { id: 'mdxProfileInboxTitle', className: 'mdx-profile-inbox-title', textContent: t('profile.notifications', 'Notifications') }),
+    el('span', { className: 'mdx-profile-unread-count', hidden: unread === 0, textContent: String(unread), 'aria-label': t('profile.unread', 'Unread') }),
+    el('button', {
+      type: 'button', className: 'mdx-profile-link-btn mdx-profile-inbox-history', 'data-profile-focus': 'notification-view',
+      textContent: details.inboxMode === 'history' ? t('profile.show_unread_notifications', 'Show unread') : t('profile.all_notifications', 'View all'),
+      onClick: () => {
+        void presentation.viewNotifications(details.inboxMode === 'history' ? 'unread' : 'history');
+        // The other list starts from its top.
+        const box = dialogEl?.querySelector('.mdx-profile-inbox-scroll');
+        if (box) box.scrollTop = 0;
+      },
+    }),
+  ]);
+  // One fixed-height box holds every state, so loading, an empty inbox and a long list never resize the dialog.
+  const box = [];
+  const empty = !details.inbox.notifications.length;
+  // Placeholders only before a view's first answer; later refreshes keep what is shown.
+  if (!details.inboxReady && !details.inboxError && empty) {
+    box.push(notificationSkeleton('mdx-profile-inbox-list is-loading', { inboxSkeleton: 'true' }));
+  } else if (empty && !details.inboxError) {
+    box.push(el('p', { className: 'mdx-profile-presentation-note', textContent: t('profile.no_notifications', 'You are all caught up.') }));
+  }
+  if (!empty) box.push(el('div', { className: 'mdx-profile-inbox-list', role: 'list' }, details.inbox.notifications.map(item => el('article', {
+    className: `mdx-profile-notification${item.read_at ? '' : ' is-unread'}`, role: 'listitem', dataset: { notificationId: item.id },
+  }, [
+    el('p', { className: 'mdx-profile-notification-text', textContent: item.text }),
+    el('div', { className: 'mdx-profile-notification-meta' }, [
+      el('time', { dateTime: item.created_at, textContent: new Date(item.created_at).toLocaleString(document.documentElement.lang || undefined, { dateStyle: 'medium', timeStyle: 'short' }) }),
+      !item.read_at ? el('button', {
+        type: 'button', className: 'mdx-profile-link-btn mdx-profile-notification-read', 'data-profile-focus': `read-${item.id}`,
+        disabled: readBlocked, 'aria-disabled': String(readBlocked), textContent: t('profile.mark_read', 'Mark as read'),
+        onClick: () => void presentation.read(item.id),
+      }) : null,
+    ]),
+  ]))));
+  if (!empty && inboxMoreRequested && details.inboxLoading) box.push(notificationSkeleton('mdx-profile-inbox-more', { inboxMore: 'true' }));
+  if (details.inboxError) box.push(el('div', { className: 'mdx-profile-presentation-error', role: 'status', textContent: t('profile.notifications_unavailable', 'Notifications are currently unavailable.') }));
+  return el('section', { className: 'mdx-profile-inbox' }, [
+    heading,
+    el('div', {
+      className: 'mdx-profile-inbox-scroll', role: 'region', tabindex: '0', 'aria-labelledby': 'mdxProfileInboxTitle',
+      'data-profile-focus': 'notifications-box', 'aria-busy': details.inboxLoading ? 'true' : null,
+    }, box),
+  ]);
+}
+
+// Older notifications follow by next_cursor once the list is scrolled near its end, or is too short to scroll.
+// A failed page waits for the next refresh instead of retrying in a loop.
+function maybeLoadMoreNotifications() {
+  if (!dialogEl?.open || activeView !== 'account' || !state.authenticated) return;
+  const details = presentation.state;
+  if (!details.inbox.next_cursor || details.inboxLoading || details.inboxError) return;
+  if (busy || state.offline || !state.iamReachable || state.tokenUnverifiable) return;
+  const box = dialogEl.querySelector('.mdx-profile-inbox-scroll');
+  if (!box?.clientHeight || box.scrollHeight - box.scrollTop - box.clientHeight > INBOX_NEAR_END_PX) return;
+  inboxMoreRequested = true;
+  void presentation.more().finally(() => { inboxMoreRequested = false; });
+}
+
+// Keeps the inbox box itself when the account view re-renders, so a scroll in progress is not cut off.
+function patchActivityColumn(column, next) {
+  const oldInbox = column.querySelector(':scope > .mdx-profile-inbox');
+  const oldBox = oldInbox?.querySelector(':scope > .mdx-profile-inbox-scroll');
+  const nextInbox = next.find(node => node.classList.contains('mdx-profile-inbox'));
+  const nextBox = nextInbox?.querySelector(':scope > .mdx-profile-inbox-scroll');
+  if (!oldBox || !nextBox) {
+    column.replaceChildren(...next);
+    return;
+  }
+  for (const child of [...column.children]) if (child !== oldInbox) child.remove();
+  for (const node of next) if (node !== nextInbox) column.insertBefore(node, oldInbox);
+  for (const child of [...oldInbox.children]) if (child !== oldBox) child.remove();
+  for (const node of [...nextInbox.children]) if (node !== nextBox) oldInbox.insertBefore(node, oldBox);
+  if (nextBox.hasAttribute('aria-busy')) oldBox.setAttribute('aria-busy', 'true');
+  else oldBox.removeAttribute('aria-busy');
+  oldBox.replaceChildren(...nextBox.childNodes);
+}
 
 function snapDialogPosition() {
   if (!dialogEl?.open) return;
-  // Row actions (Change, Set password) end their rows; whole-pixel widths keep the pills before them on the pixel
-  // phase they had without an action, so their text renders the same. Not while a web font loads: the label would
-  // wrap once the font arrives and grow the dialog, so the widths wait for the fonts.
-  for (const action of dialogEl.querySelectorAll('.mdx-profile-row-action')) {
-    action.style.width = '';
-    const width = action.getBoundingClientRect().width;
-    if (!width) continue;
-    if (document.fonts?.status === 'loading') {
-      if (!snapAfterFonts) {
-        snapAfterFonts = true;
-        document.fonts.ready.then(() => { snapAfterFonts = false; snapDialogPosition(); });
-      }
-      continue;
-    }
-    action.style.width = `${Math.ceil(width)}px`;
-  }
   dialogEl.style.marginTop = '';
   dialogEl.style.marginBottom = '';
   const height = dialogEl.getBoundingClientRect().height;
@@ -2806,12 +2887,17 @@ function renderDialog() {
   const existingHeader = canPatchAccount ? dialogEl.querySelector(':scope > .mdx-profile-header') : null;
   const existingBody = canPatchAccount ? dialogEl.querySelector(':scope > .mdx-profile-body') : null;
   const existingView = existingBody?.querySelector(':scope > .mdx-profile-view[data-profile-view="account"]') || null;
-  const existingCard = existingView?.querySelector(':scope > .mdx-profile-account-card') || null;
+  const existingAccountCol = existingView?.querySelector(':scope > .mdx-profile-account-col') || null;
+  const existingActivityCol = existingView?.querySelector(':scope > .mdx-profile-activity-col') || null;
+  const existingCard = existingAccountCol?.querySelector(':scope > .mdx-profile-account-card') || null;
   const existingAvatarFrame = existingCard?.querySelector(':scope > .mdx-profile-avatar-frame') || null;
   const existingCardMeta = existingCard?.querySelector(':scope > .mdx-profile-card-meta') || null;
 
+  const activity = activeView === 'account' && !unavailable && !verificationUnknown ? renderActivityColumnChildren() : [];
   dialogEl.setAttribute('aria-labelledby', 'mdxProfileDialogTitle');
-  if (existingHeader && existingBody && existingView && existingCard && existingAvatarFrame && existingCardMeta) {
+  // The signed-in overview is the wide two-column dialog; every other view keeps the narrow one.
+  dialogEl.classList.toggle('mdx-profile-dialog--account', activity.length > 0);
+  if (existingHeader && existingBody && existingView && Boolean(existingActivityCol) === (activity.length > 0) && existingCard && existingAvatarFrame && existingCardMeta) {
     // Keep the live account card and avatar frame mounted in place so dropdown
     // toggles, notification updates and backend refreshes never restart CSS animations.
     existingHeader.replaceChildren(...headerChildren);
@@ -2824,12 +2910,11 @@ function renderDialog() {
     const user = state.user || {};
     syncAccountAvatarFrame(existingAvatarFrame, user);
     existingCardMeta.replaceChildren(...renderAccountCardMetaChildren(user));
-    for (const child of Array.from(existingView.children)) {
+    for (const child of Array.from(existingAccountCol.children)) {
       if (child !== existingCard) child.remove();
     }
-    for (const section of renderAccountSections(user)) {
-      existingView.append(section);
-    }
+    existingAccountCol.append(...renderAccountColumnChildren(user));
+    if (existingActivityCol) patchActivityColumn(existingActivityCol, activity);
   } else {
     const surfaceChildren = [];
     if (!state.authenticated && (activeView === 'signin' || activeView === 'register')) {
@@ -2873,7 +2958,7 @@ function renderDialog() {
 
     switch (activeView) {
       case 'account':
-        surfaceChildren.push(renderAccountView());
+        surfaceChildren.push(renderAccountView(activity));
         break;
       case 'register':
         surfaceChildren.push(renderRegisterView());
@@ -2938,6 +3023,8 @@ function renderDialog() {
   syncProviderPolling();
   dialogEl.scrollTop=dialogScroll;
   const inbox=dialogEl.querySelector('.mdx-profile-inbox-scroll');if(inbox)inbox.scrollTop=inboxScroll;
+  // After this render settles: a list too short to scroll asks for its next page at once.
+  if (activeView === 'account') queueMicrotask(maybeLoadMoreNotifications);
 }
 
 // Keep the same form's values through pending, error, language and background
@@ -2995,32 +3082,37 @@ function renderPublisherRow(changesBlocked, blockedHint) {
   const view = state.publisher;
   if (!profilePublisherVisible(view)) {
     const note = publisherNoteText(t, view);
-    return note ? el('div', { className: 'mdx-profile-info-note mdx-profile-info-note--warn', role: 'status', dataset: { row: 'publisher-warning' }, textContent: note }) : null;
+    return note ? accountRow({
+      dataset: { row: 'publisher-warning' },
+      icon: PACKAGE_ICON,
+      label: t('publisher.local', 'Local publisher'),
+      note: el('div', { className: 'mdx-profile-info-note mdx-profile-info-note--warn', role: 'status', textContent: note }),
+    }) : null;
   }
   const busyNow = attestingPublisher || Boolean(view.busy);
   const connection = profilePublisherConnection(view);
   const action = publisherAction({ ...connection, busy: false }, state.authenticated);
   const warns = publisherStateWarns(connection) || publisherStateWarns(view);
   const note = profilePublisherNoteText(t, {...view,busy:busyNow});
-  return el('div', { className: 'mdx-profile-info-row mdx-profile-info-row--stacked', dataset: { row: 'publisher', publisherState: view.state || 'local' } }, [
-    el('div', { className: 'mdx-profile-info-main' }, [
-      el('span', { className: 'mdx-profile-info-label', textContent: view.account_matches === false ? t('publisher.label', 'Publisher') : t('publisher.local', 'Local publisher') }),
-      view.account_matches === false ? el('span', { className: 'mdx-profile-info-value', textContent: publisherStateText(t,{...view,busy:false}) })
-        : busyNow ? el('span', { className: 'mdx-profile-info-value', role: 'status', textContent: t('publisher.connecting', 'Connecting…') }) : null,
-    ]),
-    note ? el('div', { className: `mdx-profile-info-note${warns ? ' mdx-profile-info-note--warn' : ''}`, role: warns ? 'status' : null, textContent: note }) : null,
-    action ? el('div', { className: 'mdx-profile-info-actions mdx-profile-publisher-actions' }, [
-      el('button', {
-        type: 'button',
-        className: 'mdx-profile-row-action',
-        dataset: { action: `publisher-${action}` },
-        disabled: busyNow || busy || (changesBlocked && action !== 'reauth'),
-        title: changesBlocked && action !== 'reauth' ? blockedHint : null,
-        textContent: profilePublisherActionText(t, action),
-        onClick: () => (action === 'reauth' ? openAccountSubview('reauth') : void handleAttestPublisher()),
-      }),
-    ]) : null,
-  ]);
+  // A key held by another account names its owner; otherwise this device's key is not linked yet.
+  const value = view.account_matches === false
+    ? el('span', { className: 'mdx-profile-info-value', textContent: publisherStateText(t, { ...view, busy: false }) })
+    : busyNow
+      ? el('span', { className: 'mdx-profile-info-value', role: 'status', textContent: t('publisher.connecting', 'Connecting…') })
+      : el('span', { className: 'mdx-profile-info-value', textContent: t('publisher.not_linked', 'Not linked to your account') });
+  const actionBlocked = changesBlocked && action !== 'reauth';
+  return accountRow({
+    dataset: { row: 'publisher', publisherState: view.state || 'local' },
+    icon: PACKAGE_ICON,
+    label: view.account_matches === false ? t('publisher.label', 'Publisher') : t('publisher.local', 'Local publisher'),
+    value,
+    note: note ? el('div', { className: `mdx-profile-info-note${warns ? ' mdx-profile-info-note--warn' : ''}`, role: warns ? 'status' : null, textContent: note }) : null,
+    actions: action ? [squareAction({
+      action: `publisher-${action}`, icon: LINK_ICON, label: profilePublisherActionText(t, action),
+      disabled: busyNow || busy || actionBlocked, blockedHint: actionBlocked ? blockedHint : null,
+      onClick: () => (action === 'reauth' ? openAccountSubview('reauth') : void handleAttestPublisher()),
+    })] : [],
+  });
 }
 
 async function handleAttestPublisher() {

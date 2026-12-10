@@ -321,6 +321,9 @@ function setModalMode(mode) {
     title.setAttribute?.('data-i18n', key);
     title.textContent = t(key, mode === 'notes' ? 'Release notes' : 'Update Available');
   }
+  // The release notes view shows half again as many lines as the update offer.
+  const notes = document.getElementById('updateNotes');
+  if (notes) notes.rows = mode === 'notes' ? 9 : 6;
   if (mode === 'notes') {
     footer?.classList.add('hidden');
     document.getElementById('updateProgress')?.classList.add('hidden');
