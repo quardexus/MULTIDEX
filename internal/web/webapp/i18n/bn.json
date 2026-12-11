@@ -521,6 +521,8 @@
   "agent.new_chat": "নতুন চ্যাট",
   "agent.providers": "প্রোভাইডার ও সেটিংস",
   "agent.close": "প্যানেল বন্ধ করুন",
+  "agent.expand": "পুরো উইন্ডোতে বড় করুন",
+  "agent.collapse": "প্যানেলে ছোট করুন",
   "agent.stop": "থামান",
   "agent.send": "পাঠান",
   "agent.chat": "এজেন্ট চ্যাট",

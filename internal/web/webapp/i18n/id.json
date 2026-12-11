@@ -521,6 +521,8 @@
   "agent.new_chat": "Obrolan baru",
   "agent.providers": "Penyedia & pengaturan",
   "agent.close": "Tutup panel",
+  "agent.expand": "Perluas ke seluruh jendela",
+  "agent.collapse": "Ciutkan ke panel",
   "agent.stop": "Berhenti",
   "agent.send": "Kirim",
   "agent.chat": "Obrolan agen",

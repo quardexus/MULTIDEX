@@ -521,6 +521,8 @@
   "agent.new_chat": "Yeni sohbet",
   "agent.providers": "Sağlayıcılar ve ayarlar",
   "agent.close": "Paneli kapat",
+  "agent.expand": "Tüm pencereye genişlet",
+  "agent.collapse": "Panele daralt",
   "agent.stop": "Durdur",
   "agent.send": "Gönder",
   "agent.chat": "Ajan sohbeti",

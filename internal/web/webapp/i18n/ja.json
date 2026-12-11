@@ -521,6 +521,8 @@
   "agent.new_chat": "新しいチャット",
   "agent.providers": "プロバイダーと設定",
   "agent.close": "パネルを閉じる",
+  "agent.expand": "ウィンドウ全体に拡大",
+  "agent.collapse": "パネルに戻す",
   "agent.stop": "停止",
   "agent.send": "送信",
   "agent.chat": "エージェントチャット",

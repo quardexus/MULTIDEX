@@ -521,6 +521,8 @@
   "agent.new_chat": "محادثة جديدة",
   "agent.providers": "المزوّدون والإعدادات",
   "agent.close": "إغلاق اللوحة",
+  "agent.expand": "توسيع إلى النافذة كاملة",
+  "agent.collapse": "طيّ إلى اللوحة",
   "agent.stop": "إيقاف",
   "agent.send": "إرسال",
   "agent.chat": "محادثة الوكيل",

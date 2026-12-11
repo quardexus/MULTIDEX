@@ -521,6 +521,8 @@
   "agent.new_chat": "Nouvelle discussion",
   "agent.providers": "Fournisseurs et paramètres",
   "agent.close": "Fermer le panneau",
+  "agent.expand": "Agrandir à toute la fenêtre",
+  "agent.collapse": "Réduire en panneau",
   "agent.stop": "Stop",
   "agent.send": "Envoyer",
   "agent.chat": "Chat de l’agent",

@@ -35,6 +35,7 @@ import { createConversationReasoning } from './conversation-reasoning.js';
 import { createConversationNativeHistory } from './conversation-native-history.js';
 import { activityTimeline, renderActivity } from './conversation-activity.js';
 import { selectContextLogSession } from './context-log.js';
+import { mobileLayoutQuery } from './mobile-layout.js';
 
 let currentPanel = null;
 export function openAgentPanel() { return currentPanel?.open(); }
@@ -49,7 +50,7 @@ export function initConversationPanel() {
   const panel = el('agent-panel'), messages = el('agentMessages'), input = el('agentInput');
   if (!panel || !messages || !input) return;
   const metrics = createConversationMetrics(value => setText(el('agentTps'), value));
-  let mode = 'chat', selected = '', presentationSeen = '';
+  let mode = 'chat', selected = '', presentationSeen = '', maximized = false;
   let historyClock = 0, historyFocus = false, historyCache = null, routeChoices = null;
   let routeBootstrap = 'pending', routeUserEpoch = 0, routeDisposed = false, pendingPassiveRoute = null, fallbackOrigin = 'inherited';
   const rows = new Map(), complete = new Set(), drafts = new Map(), rejectedDrafts = new Map();
@@ -338,7 +339,16 @@ export function initConversationPanel() {
     el('agentHistoryList').setAttribute('aria-busy', String(!!controller.state.listing));
     historyMenu.refresh();
   }
+  // Full window: the chat covers the app; closing the panel returns it to its usual size.
+  function setMaximized(value) {
+    maximized = value;
+    panel.classList.toggle('agent-panel--max', value);
+    const button = el('agent-maximize');
+    button.dataset.i18nTitle = value ? 'agent.collapse' : 'agent.expand';
+    button.title = t(button.dataset.i18nTitle);
+  }
   function open(value, focus = false) {
+    if (!value) setMaximized(false);
     if (!value) scroll.invalidate();
     if (!value && mode === 'history') modeChat();
     if (!value) cancelQueuedNative();
@@ -911,6 +921,9 @@ export function initConversationPanel() {
   });
   el('agent-history-toggle').addEventListener('click', () => setMode(mode === 'history' ? 'chat' : 'history', true));
   el('agent-gear').addEventListener('click', () => { setMode(mode === 'settings' ? 'chat' : 'settings'); if (mode === 'settings') void loadProviderSettings('rescan'); });
+  el('agent-maximize').addEventListener('click', () => setMaximized(!maximized));
+  // A phone shows the chat full screen already, without this button.
+  window.matchMedia?.(mobileLayoutQuery).addEventListener?.('change', event => { if (event.matches) setMaximized(false); });
   el('agentSend').addEventListener('click', async () => {
     if (!routeReady()) return;
     const text = input.value, route = {...providers.getSelection()}, batch = attachments.capture();

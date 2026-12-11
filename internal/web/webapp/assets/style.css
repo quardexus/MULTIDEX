@@ -3207,6 +3207,21 @@ select option { font-weight: 400; }
 #agent-gear .agent-settings-close-icon { display: none; }
 #agent-gear.settings-open .agent-settings-gear-icon { display: none; }
 #agent-gear.settings-open .agent-settings-close-icon { display: block; }
+#agent-maximize .agent-collapse-icon,
+.agent-panel--max #agent-maximize .agent-expand-icon { display: none; }
+.agent-panel--max #agent-maximize .agent-collapse-icon { display: block; }
+/* Full window: the chat covers the app, under dialogs and menus; its column keeps a readable width in the middle. */
+.agent-panel.agent-panel--max .agent-panel-inner {
+  position: fixed;
+  inset: 0;
+  z-index: 4300;
+  width: auto;
+  height: auto;
+  background: rgb(var(--mdx-bg));
+}
+.agent-panel--max .agent-panel-inner > :not(.agent-header) {
+  padding-inline: max(14px, calc((100% - 768px) / 2));
+}
 
 .agent-panel-inner.agent-history-open > .agent-provider-bar,
 .agent-panel-inner.agent-history-open > .agent-temperature-ab,

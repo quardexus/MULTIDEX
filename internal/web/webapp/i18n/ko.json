@@ -521,6 +521,8 @@
   "agent.new_chat": "새 채팅",
   "agent.providers": "공급자 및 설정",
   "agent.close": "패널 닫기",
+  "agent.expand": "전체 창으로 확장",
+  "agent.collapse": "패널로 축소",
   "agent.stop": "중지",
   "agent.send": "보내기",
   "agent.chat": "에이전트 채팅",

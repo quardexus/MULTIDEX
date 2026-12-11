@@ -521,6 +521,8 @@
   "agent.new_chat": "Nieuwe chat",
   "agent.providers": "Providers & instellingen",
   "agent.close": "Paneel sluiten",
+  "agent.expand": "Uitvouwen tot volledig venster",
+  "agent.collapse": "Inklappen tot paneel",
   "agent.stop": "Stop",
   "agent.send": "Versturen",
   "agent.chat": "Agent-chat",

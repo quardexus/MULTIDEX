@@ -521,6 +521,8 @@
   "agent.new_chat": "แชทใหม่",
   "agent.providers": "ผู้ให้บริการและการตั้งค่า",
   "agent.close": "ปิดแผง",
+  "agent.expand": "ขยายเต็มหน้าต่าง",
+  "agent.collapse": "ย่อกลับเป็นแผง",
   "agent.stop": "หยุด",
   "agent.send": "ส่ง",
   "agent.chat": "แชทเอเจนต์",

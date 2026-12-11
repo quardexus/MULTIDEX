@@ -521,6 +521,8 @@
   "agent.new_chat": "Cuộc trò chuyện mới",
   "agent.providers": "Nhà cung cấp & cài đặt",
   "agent.close": "Đóng bảng",
+  "agent.expand": "Mở rộng toàn cửa sổ",
+  "agent.collapse": "Thu gọn về bảng",
   "agent.stop": "Dừng",
   "agent.send": "Gửi",
   "agent.chat": "Trò chuyện với trợ lý",

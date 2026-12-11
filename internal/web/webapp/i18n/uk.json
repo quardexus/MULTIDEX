@@ -521,6 +521,8 @@
   "agent.new_chat": "Новий чат",
   "agent.providers": "Провайдери та налаштування",
   "agent.close": "Закрити панель",
+  "agent.expand": "Розгорнути на все вікно",
+  "agent.collapse": "Згорнути в панель",
   "agent.stop": "Стоп",
   "agent.send": "Надіслати",
   "agent.chat": "Чат з агентом",

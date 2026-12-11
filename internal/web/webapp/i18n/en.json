@@ -537,6 +537,8 @@
   "agent.new_chat": "New chat",
   "agent.providers": "Providers & settings",
   "agent.close": "Close panel",
+  "agent.expand": "Expand to full window",
+  "agent.collapse": "Collapse to panel",
   "agent.stop": "Stop",
   "agent.send": "Send",
   "agent.chat": "Agent chat",

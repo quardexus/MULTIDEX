@@ -521,6 +521,8 @@
   "agent.new_chat": "新对话",
   "agent.providers": "提供商与设置",
   "agent.close": "关闭面板",
+  "agent.expand": "展开到整个窗口",
+  "agent.collapse": "收起为面板",
   "agent.stop": "停止",
   "agent.send": "发送",
   "agent.chat": "代理聊天",

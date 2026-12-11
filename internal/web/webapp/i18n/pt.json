@@ -521,6 +521,8 @@
   "agent.new_chat": "Novo chat",
   "agent.providers": "Provedores e configurações",
   "agent.close": "Fechar painel",
+  "agent.expand": "Expandir para a janela inteira",
+  "agent.collapse": "Recolher para o painel",
   "agent.stop": "Parar",
   "agent.send": "Enviar",
   "agent.chat": "Chat do agente",

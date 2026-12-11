@@ -521,6 +521,8 @@
   "agent.new_chat": "Nowy czat",
   "agent.providers": "Dostawcy i ustawienia",
   "agent.close": "Zamknij panel",
+  "agent.expand": "Rozwiń na całe okno",
+  "agent.collapse": "Zwiń do panelu",
   "agent.stop": "Stop",
   "agent.send": "Wyślij",
   "agent.chat": "Czat agenta",

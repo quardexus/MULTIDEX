@@ -537,6 +537,8 @@
   "agent.new_chat": "Новый чат",
   "agent.providers": "Провайдеры и настройки",
   "agent.close": "Закрыть панель",
+  "agent.expand": "Развернуть на всё окно",
+  "agent.collapse": "Свернуть в панель",
   "agent.stop": "Стоп",
   "agent.send": "Отправить",
   "agent.chat": "Чат с агентом",

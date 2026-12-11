@@ -521,6 +521,8 @@
   "agent.new_chat": "नई चैट",
   "agent.providers": "प्रोवाइडर और सेटिंग्स",
   "agent.close": "पैनल बंद करें",
+  "agent.expand": "पूरी विंडो में फैलाएँ",
+  "agent.collapse": "पैनल में समेटें",
   "agent.stop": "रोकें",
   "agent.send": "भेजें",
   "agent.chat": "एजेंट चैट",
