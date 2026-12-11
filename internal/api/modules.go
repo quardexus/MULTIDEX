@@ -467,7 +467,7 @@ func (s *Server) enforcePackagePolicy(path string) (installer.SigResult, error) 
 	}
 	// This instance's own signing key is trusted without a registry entry:
 	// only this machine holds its private half, so a package carrying that
-	// signature was built here (agent panel, scripts/pack-apps.js) and
+	// signature was built here (agent panel or local QBOX packager) and
 	// enforcement must not lock a user out of their own work.
 	if !s.authors.trusted(res.Fingerprint, res.AuthorKey) && !s.isInstanceAuthor(res) {
 		// An update of an app pinned to a Quardexus ID account, signed by
@@ -1236,7 +1236,7 @@ func (s *Server) enforceAliasOwnership(name string, incoming installer.SigResult
 }
 
 // isInstanceAuthor reports whether sig carries this instance's own author
-// key — the identity the agent builder and scripts/pack-apps.js sign with.
+// key — the identity used by the agent builder and local QBOX packagers.
 func (s *Server) isInstanceAuthor(sig installer.SigResult) bool {
 	return s.isInstanceAuthorKey(sig.AuthorKey)
 }

@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Quardexus
 
 // Command zipdir creates a deterministic, deflated ZIP from a directory.
-// It is used by release.js because platform tar implementations do not agree
-// on whether `tar -a -cf file.zip` creates a real ZIP archive.
+// It is used by release packaging scripts because platform tar implementations
+// do not agree on whether `tar -a -cf file.zip` creates a real ZIP archive.
 package main
 
 import (

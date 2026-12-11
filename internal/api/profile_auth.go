@@ -50,14 +50,14 @@ const (
 	profileJWTIssuer        = "iam-service"
 	profileJWTAudience      = "iam-clients"
 	// No Multidex feature depends on the account yet, so the session must be fresh exactly when Multidex talks to IAM:
-	// a snapshot first confirms a session IAM last confirmed longer ago than this (AUTH-12).
+	// a snapshot first confirms a session IAM last confirmed longer ago than this.
 	profileConfirmMaxAge = 60 * time.Second
 	// One account action, including refresh, key lookup and its resulting snapshot, shares one minute.
 	// The webapp allows five more seconds to receive the local handler's bounded answer.
 	profileRequestBudget  = 60 * time.Second
 	profileSnapshotBudget = profileRequestBudget
 	// A background refresh after a lost answer stays short. With the initial minute and the delays below,
-	// both retries finish within 97 s, inside IAM's 120 s reuse grace (AUTH-08).
+	// both retries finish within 97 s, inside IAM's 120 s reuse grace.
 	profileRetryCallTimeout = 10 * time.Second
 	// MULTIDEX_PROFILE_BROWSER=off keeps the system browser closed: oauth/start only returns authorize_url, for
 	// black-box runs that follow it themselves.
@@ -215,7 +215,7 @@ type profileAuthManager struct {
 	tokenUnverifiable bool
 	// sessionGen moves on with every committed or cleared session. A refresh applies its answer only under the
 	// generation it started with, so it never writes a session back after Sign out and never wipes a session an
-	// email or password change has just committed (AUTH-07).
+	// email or password change has just committed.
 	sessionGen uint64
 	// authIntent tracks the latest interactive auth boundary (login, register, verify-email, OAuth start,
 	// explicit cancel, logout). Late auth completions with an older intent are rejected atomically.
@@ -450,7 +450,7 @@ func (m *profileAuthManager) loadLocked() {
 }
 
 // errProfileSessionUnreadable: the session file exists but cannot be read. It keeps the sessions of every IAM
-// address, so it is never rebuilt from scratch: that would silently drop the others (AUTH-11).
+// address, so it is never rebuilt from scratch: that would silently drop the others.
 var errProfileSessionUnreadable = errors.New("the profile session file cannot be read")
 
 func (m *profileAuthManager) persistSession(refreshToken string, user *profileUserInfo) error {
@@ -778,7 +778,7 @@ func (m *profileAuthManager) bumpSessionLocked() {
 }
 
 // clearSessionLocked forgets the session in memory and on disk. When the file cannot be rewritten it is removed
-// instead, so no refresh token stays on disk after Sign out; when even that fails the snapshot reports it (AUTH-11).
+// instead, so no refresh token stays on disk after Sign out; when even that fails the snapshot reports it.
 func (m *profileAuthManager) clearSessionLocked(expired bool) {
 	var prev accountLifecycle
 	if expired && m.user != nil {
@@ -827,7 +827,7 @@ func (m *profileAuthManager) expireSessionIfCurrent(gen uint64) bool {
 
 // refreshFailedIfCurrent records a refresh that brought no new session. When IAM may have rotated the token and
 // the answer got lost on the way (no answer, a timeout, a server error), the refresh runs again in the background
-// while IAM still accepts the old token once more (AUTH-08).
+// while IAM still accepts the old token once more.
 func (m *profileAuthManager) refreshFailedIfCurrent(gen uint64, answerMayBeLost bool, attempt int) {
 	m.mu.Lock()
 	if m.sessionGen != gen || m.refreshToken == "" {
@@ -848,7 +848,7 @@ func (m *profileAuthManager) refreshFailedIfCurrent(gen uint64, answerMayBeLost 
 }
 
 // tokenUnverifiableIfCurrent records an answer whose token did not verify: IAM is reachable, its token is not
-// accepted (AUTH-09).
+// accepted.
 func (m *profileAuthManager) tokenUnverifiableIfCurrent(gen uint64) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -1140,7 +1140,7 @@ func (m *profileAuthManager) doIAMJSON(ctx context.Context, method, path string,
 
 // noteIAMAnswered: IAM has just answered a request without a server error, so an earlier failed providers probe no
 // longer stands. The cached "unreachable" is dropped and the next snapshot probes the providers again, instead of
-// showing the unreachable banner right after a sign-in that IAM answered (AUTH-33).
+// showing the unreachable banner right after a sign-in that IAM answered.
 func (m *profileAuthManager) noteIAMAnswered() {
 	m.providersMu.Lock()
 	defer m.providersMu.Unlock()
@@ -1288,7 +1288,7 @@ func (e *profileJWKSStatusError) Error() string {
 }
 
 // profileVerifyUnreachable tells a token Multidex could not check, because IAM's key set was out of reach (no
-// answer or a server error), from a token it checked and refused (AUTH-09).
+// answer or a server error), from a token it checked and refused.
 func profileVerifyUnreachable(err error) bool {
 	var ie *iamError
 	if errors.As(err, &ie) {
@@ -1553,7 +1553,7 @@ func (m *profileAuthManager) ensureFreshSessionForLifecycle(ctx context.Context,
 type refreshOptions struct {
 	// force refreshes even while the access token is fresh.
 	force bool
-	// confirmStale refreshes a session IAM last confirmed longer than profileConfirmMaxAge ago (AUTH-12).
+	// confirmStale refreshes a session IAM last confirmed longer than profileConfirmMaxAge ago.
 	confirmStale bool
 	// attempt counts the background retries already made after a lost answer.
 	attempt int
@@ -1955,7 +1955,7 @@ func (m *profileAuthManager) logout(ctx context.Context) profileSnapshot {
 	m.loadLocked()
 	refreshTok := m.refreshToken
 	// Sign out first, then tell IAM: clearing moves the session generation on, so a refresh already in flight (or
-	// its background retry) never writes its pair back, in memory or on disk (AUTH-07).
+	// its background retry) never writes its pair back, in memory or on disk.
 	m.clearSessionLocked(false)
 	m.mu.Unlock()
 	m.clearOAuthFlow(false, false)
@@ -2051,7 +2051,7 @@ func (m *profileAuthManager) startOAuth(provider, callbackURL string) (profileOA
 	return m.currentOAuthPublicState(), browserOpened, nil
 }
 
-// profileBrowserDisabled: MULTIDEX_PROFILE_BROWSER=off keeps the system browser closed (AUTH-10).
+// profileBrowserDisabled: MULTIDEX_PROFILE_BROWSER=off keeps the system browser closed.
 func profileBrowserDisabled() bool {
 	return strings.EqualFold(strings.TrimSpace(os.Getenv(profileBrowserEnv)), "off")
 }
@@ -2104,7 +2104,7 @@ func (m *profileAuthManager) handleOAuthCallback(ctx context.Context, exchangeCo
 		return oauthCallbackOutcome{ErrorKey: profileCallbackErrState}
 	}
 	if flow.Status != "pending" {
-		// Only this flow's browser knows its state: this is a duplicate of a callback already taken (AUTH-10).
+		// Only this flow's browser knows its state: this is a duplicate of a callback already taken.
 		m.oauthMu.Unlock()
 		return oauthCallbackOutcome{AlreadyHandled: true}
 	}
@@ -2206,7 +2206,7 @@ func (m *profileAuthManager) handleOAuthCallback(ctx context.Context, exchangeCo
 	}
 
 	// An account with this identity's email exists: IAM mailed a code to that account's address and links the
-	// identity only when the code comes back (AUTH-04).
+	// identity only when the code comes back.
 	if status == http.StatusConflict && resp.ErrorCode == "link_verification_required" && resp.LinkToken != "" && resp.LinkBinding != "" {
 		prof := &profileOAuthProfile{Provider: provider}
 		if resp.Profile != nil {
@@ -2509,7 +2509,7 @@ type emailChangeRequestResult struct {
 	CurrentEmail string `json:"current_email,omitempty"`
 }
 
-// requestEmailChange asks IAM to start moving the account to a new address (AUTH-05).
+// requestEmailChange asks IAM to start moving the account to a new address.
 // Accounts with a password pass current_password; refreshed passwordless OAuth sessions may first
 // require confirming the current address (step = "confirm_current").
 func (m *profileAuthManager) requestEmailChange(ctx context.Context, rawEmail, currentPassword string) (emailChangeRequestResult, error) {
@@ -2576,7 +2576,7 @@ func (m *profileAuthManager) confirmEmailChange(ctx context.Context, rawCode str
 	return m.commitAccountChange(ctx, origin, status, raw)
 }
 
-// requestPasswordCode asks IAM to mail a code to the account's address (AUTH-06); returns that address.
+// requestPasswordCode asks IAM to mail a code to the account's address; returns that address.
 func (m *profileAuthManager) requestPasswordCode(ctx context.Context) (string, error) {
 	status, raw, err := m.authorizedIAMJSON(ctx, "/v1/account/password/code", map[string]string{})
 	if err != nil {
@@ -3043,7 +3043,7 @@ var profileCallbackCSP = func() string {
 }()
 
 // profileCallbackDefaults are the English texts of the OAuth return page, used when a locale file cannot be read.
-// The page speaks every UI language from the same locale files as the webapp (AUTH-10).
+// The page speaks every UI language from the same locale files as the webapp.
 var profileCallbackDefaults = map[string]string{
 	"profile.callback_title_almost":     "Almost done",
 	"profile.callback_title_signed_in":  "Signed in",

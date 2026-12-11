@@ -46,7 +46,7 @@
   - **macOS**: Xcode Command Line Tools (`xcode-select --install`)
   - **Linux**: `build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev`
 
-Go resolves the pinned [Dexus](https://github.com/quardexus/dexus) (`v0.3.14`) and [AgentKit](https://github.com/quardexus/agentkit) (`v0.1.15`) modules directly from [`go.mod`](go.mod) with no local workspace required.
+Go resolves the pinned [Dexus](https://github.com/quardexus/dexus) (`v0.3.15`) and [AgentKit](https://github.com/quardexus/agentkit) (`v0.1.16`) modules directly from [`go.mod`](go.mod) with no local workspace required.
 
 ### Run from Source
 
@@ -82,13 +82,13 @@ Every installed application is an Ed25519-signed `.qbox` archive containing a `m
 ```json
 {
   "format_version": "2.0",
-  "name": "radio",
+  "name": "example-app",
   "version": "1.0.0",
-  "display_name": "Radio",
+  "display_name": "Example App",
   "type": "app",
   "frontend": true,
   "runtime": { "mode": "native" },
-  "executable": { "windows": "bin/radio-server.exe", "linux": "bin/radio-server" }
+  "executable": { "windows": "bin/example-server.exe", "linux": "bin/example-server" }
 }
 ```
 
@@ -171,6 +171,6 @@ See [MCP Module Development](docs/mcp-module-development.md) and [API Reference]
 
 ## License
 
-[BSD 3-Clause](LICENSE) © Quardexus. Bundled web fonts are distributed under the SIL Open Font License 1.1 (see [`internal/web/webapp/assets/fonts/NOTICE.txt`](internal/web/webapp/assets/fonts/NOTICE.txt)); native WebView bindings include MIT and Microsoft BSD-3-Clause notices under [`internal/webview/`](internal/webview/UPSTREAM.md).
+[BSD 3-Clause](LICENSE) © Quardexus. Bundled web fonts are distributed under the SIL Open Font License 1.1 (see [`internal/web/webapp/assets/fonts/NOTICE.txt`](internal/web/webapp/assets/fonts/NOTICE.txt)); native WebView bindings include MIT and Microsoft BSD-3-Clause notices under [`internal/webview/`](internal/webview/UPSTREAM.md); built-in WebGPU runtime patches carry MIT attribution in [`scripts/bonsai-prefix-native/LICENSE`](scripts/bonsai-prefix-native/LICENSE).
 
 See [Contributing](CONTRIBUTING.md) for the contributor license agreement.

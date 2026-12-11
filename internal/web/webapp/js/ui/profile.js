@@ -82,9 +82,9 @@ let state = {
   testMode: false,
   offline: false,
   sessionExpired: false,
-  // IAM answered, but Multidex could not verify its token: said apart from an unreachable IAM (AUTH-09).
+  // IAM answered, but Multidex could not verify its token: kept separate from an unreachable IAM.
   tokenUnverifiable: false,
-  // The session file does not match the session: not saved (signed in) or not removed (signed out) (AUTH-11).
+  // The session file does not match the session: not saved (signed in) or not removed (signed out).
   sessionStorageError: false,
   sessionFile: '',
   iamReachable: true,
@@ -470,7 +470,7 @@ function patchOAuthSectionInPlace() {
   return true;
 }
 
-// A session IAM refused while the dialog shows it (ended on another device, AUTH-12) says so on the sign-in view.
+// A session IAM refused while the dialog shows it (ended on another device) says so on the sign-in view.
 function noteSessionEnded(wasAuthenticated) {
   if (wasAuthenticated && !state.authenticated && state.sessionExpired) {
     pendingError = '';
@@ -614,7 +614,7 @@ function applyOAuthEvent(oauthPayload) {
     return;
   }
   if (oauthWaiting(oauthPayload.status)) {
-    // The browser came back and Multidex is exchanging its code: still waiting (AUTH-10).
+    // The browser came back and Multidex is exchanging its code: still waiting.
     // When pending arrives via SSE before the POST /oauth/start reply (or from another tab),
     // move an open dialog into oauth_wait immediately so live progress is visible.
     if (activeView !== 'oauth_wait') {
@@ -1655,7 +1655,7 @@ function openAccountSubview(view) {
   if (view === 'reauth') refreshAuthProviders();
 }
 
-// An OAuth sign-in whose email matches an existing account: IAM mailed a code to that account (AUTH-04).
+// An OAuth sign-in whose email matches an existing account: IAM mailed a code to that account.
 function renderOAuthLinkView() {
   const oauth = state.oauth || {};
   const prof = oauth.profile || {};
@@ -1786,7 +1786,7 @@ function renderAccountVerifyEmailView() {
   ]);
 }
 
-// The signed-in account moves to a new address (AUTH-05):
+// The signed-in account moves to a new address:
 // - accounts with a password confirm their current password + code at the new address;
 // - refreshed passwordless OAuth sessions confirm the current inbox first (or re-sign in via OAuth if lost).
 function renderChangeEmailView() {
@@ -1949,7 +1949,7 @@ function renderChangeEmailView() {
   ]);
 }
 
-// The signed-in account sets or changes its password with the code mailed to its address (AUTH-06).
+// The signed-in account sets or changes its password with the code mailed to its address.
 function renderPasswordView() {
   const user = state.user || {};
   const rawEmail = String(user.email || '').trim();
@@ -2059,7 +2059,7 @@ function isAuthUnavailable() {
 }
 
 // Only iam_unreachable and a timed-out request switch the dialog to the unreachable banner; any other failure (a
-// 502 code_not_sent included) is said as an error under a form that stays usable (AUTH-09, AUTH-13).
+// 502 code_not_sent included) is shown as an error under a form that stays usable.
 function markIfUnreachable(err) {
   if (isProfileUnreachable(err)) {
     state = { ...state, iamReachable: false };
@@ -2804,7 +2804,7 @@ function renderDialog() {
 
   const unavailable = isAuthUnavailable();
   const showUnreachableBanner = unavailable || (state.authenticated && (!state.iamReachable || state.offline));
-  // A token IAM issued but Multidex could not verify is its own trouble, never shown as an outage (AUTH-09).
+  // A token IAM issued but Multidex could not verify is handled separately, never shown as an outage.
   const showUnverifiableBanner = !showUnreachableBanner && state.authenticated && state.tokenUnverifiable;
   const bodyChildren = [];
   if (showUnreachableBanner || showUnverifiableBanner) {
@@ -2844,7 +2844,7 @@ function renderDialog() {
     ]));
   }
   if (state.sessionStorageError) {
-    // The session file does not match: not saved while signed in, or left on disk after Sign out (AUTH-11).
+    // The session file does not match: not saved while signed in, or left on disk after Sign out.
     bodyChildren.push(el('div', {
       className: 'mdx-profile-alert mdx-profile-alert--warn',
       role: 'alert',
@@ -3028,7 +3028,7 @@ function renderDialog() {
 }
 
 // Keep the same form's values through pending, error, language and background
-// renders (AUTH-38). Disabled submitted inputs are carried too, so waiting does
+// renders. Disabled submitted inputs are carried too, so waiting does
 // not blank the form. Values only live in the current DOM and this synchronous
 // render; another view/account/OAuth flow and closing the dialog discard sensitive inputs.
 function typingToCarry() {
@@ -3223,7 +3223,7 @@ export function openPublisherReauth(opener = null) {
 // ── API Actions ──────────────────────────────────────────────────────────────
 
 // A finished sign-in closes the dialog, unless the session could not be saved on this computer: then the account
-// view stays open with that warning, which closing would hide (AUTH-11).
+// view stays open with that warning, which closing would hide.
 function finishSignIn(snap) {
   applySnapshot(snap);
   activeView = 'account';

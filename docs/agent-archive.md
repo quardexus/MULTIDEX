@@ -107,11 +107,12 @@ visibility is explicit. Explicit bounded shell scrolling is documented in
 
 Since 0.6.127, `PUT /api/v1/debug/agent/providers` exposes the same provider upsert
 operation as the native administration API, with the existing debug instance
-identity checks. This permits an orchestrator to update one instance's provider
-without reprovisioning the fleet. Read the provider first and preserve its ID
-and unrelated fields; omitted secrets retain the native handler's existing
-preservation behavior. A zero `timeout_seconds` removes its configured inference
-deadline. This does not change the orchestrator's shared provider registry.
+identity checks. This permits an external management client to update one
+instance's provider without reprovisioning other instances. Read the provider
+first and preserve its ID and unrelated fields; omitted secrets retain the
+native handler's existing preservation behavior. A zero `timeout_seconds`
+removes its configured inference deadline. This changes only the target
+instance's local configuration.
 
 Source tests and a diagnostic API do not prove that a particular model can use
 memory correctly. Record semantic success, actual notes, recall results, and

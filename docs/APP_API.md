@@ -93,7 +93,7 @@ declarative `api[0].skills`. Omit `api` entirely when no agent or app-to-app
 integration was requested.
 
 The signed top-level `dependencies` list is a separate package launch contract:
-`[{"name":"storage","required":true,"min_version":"0.1.20"}]`. Required
+`[{"name":"example-storage","required":true,"min_version":"1.0.0"}]`. Required
 packages must be installed at a compatible version before launch; unavailable
 optional packages (`required:false`) produce a warning without blocking it.
 `api[0].uses` still declares and restricts outgoing capabilities; it does not

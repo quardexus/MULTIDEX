@@ -6,7 +6,7 @@
 // Signs a staged module with the same author as its previous published
 // package, so installed copies keep accepting the update. The candidate key
 // is chosen by matching public keys; private material is unwrapped only in
-// memory and never printed. Used by scripts/module-release.js.
+// memory and never printed.
 package main
 
 import (
@@ -44,14 +44,17 @@ type keySource struct {
 
 func authorKeys() []keySource {
 	appData := os.Getenv("APPDATA")
-	home, _ := os.UserHomeDir()
 	var sources []keySource
+	var candidatePaths []string
+	if envPath := strings.TrimSpace(os.Getenv("MULTIDEX_AUTHOR_KEY_PATH")); envPath != "" {
+		candidatePaths = append(candidatePaths, envPath)
+	}
+	if appData != "" {
+		candidatePaths = append(candidatePaths, filepath.Join(appData, "Quardexus", "Multidex", "author-key.v2.json"))
+	}
 	// Desktop author keys of a portable or user-profile installation:
 	// author-key.v2.json, sealed with the data key of this OS user.
-	for _, path := range []string{
-		filepath.Join(home, "Desktop", "multistor", "security", "author-key.v2.json"),
-		filepath.Join(appData, "Quardexus", "Multidex", "author-key.v2.json"),
-	} {
+	for _, path := range candidatePaths {
 		sources = append(sources, keySource{read: func() ([]byte, error) {
 			plain, _, err := securematerial.ReadSecretFile(path, "author-key", 256<<10)
 			return plain, err

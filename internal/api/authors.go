@@ -31,8 +31,8 @@ type trustedAuthor struct {
 }
 
 // builtinAuthorKey is the vendor's package-signing public key, injected into
-// release builds via -ldflags the same way selfupdate.trustedPublicKey is (see
-// release.js). The encoding is raw Ed25519 in unpadded base64url — exactly what
+// release builds via -ldflags the same way selfupdate.trustedPublicKey is.
+// The encoding is raw Ed25519 in unpadded base64url — exactly what
 // a package's signature.json carries in author_pubkey.
 //
 // The pin exists because trusted_authors.json is filled only through the HTTP

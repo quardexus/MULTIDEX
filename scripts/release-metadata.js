@@ -296,7 +296,7 @@ function assertNewReleaseVersion(releasesRoot, product, version, updateContract)
   return latest;
 }
 
-// A release embeds the public half of the key used by pack-apps.js. Keep the
+// A release embeds the public half of the package signing key. Keep the
 // assertion in a side-effect-free module so release wiring and override paths
 // can be regression-tested without starting a build.
 function assertEd25519AuthorKeyPair(privateKey, pinnedPublicKey) {

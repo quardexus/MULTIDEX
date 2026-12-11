@@ -56,7 +56,7 @@ type Manifest struct {
 	// the Dexus host exposes lifecycle start/stop controls only.
 	Console *consolekit.Declaration `json:"console,omitempty"`
 	// Executable maps GOOS to the binary path inside the archive.
-	// e.g. {"windows": "bin/radio-server.exe", "linux": "bin/radio-server"}
+	// e.g. {"windows": "bin/example-server.exe", "linux": "bin/example-server"}
 	Executable map[string]string `json:"executable,omitempty"`
 	// Command is used for script-based modules (e.g. PHP).
 	// Supports ${PORT} interpolation. Used when Executable is absent.

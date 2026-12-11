@@ -2,8 +2,9 @@
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
+import os
 from pathlib import Path
-import subprocess
+import shutil
 import urllib.parse
 import urllib.request
 
@@ -44,15 +45,23 @@ if __name__ == '__main__':
     expected = json.loads(manifest_file.read_text('utf-8')) if manifest_file.exists() else None
     with ThreadPoolExecutor(max_workers=4) as pool:
         manifest = dict(pool.map(fetch, SOURCES.items()))
-    # Original drawing masters are immutable git blobs, not the generated files.
+    # Original Orbitron/Rajdhani drawing masters are verified by exact SHA-256
+    # from sources.json. Place them in .release-deps/font-sources or point
+    # MULTIDEX_FONT_MASTERS_DIR to a directory holding the verified TTF masters.
+    masters_dir = Path(os.environ['MULTIDEX_FONT_MASTERS_DIR']) if os.environ.get('MULTIDEX_FONT_MASTERS_DIR') else None
     for family, weights in [('orbitron', [400, 700, 900]), ('rajdhani', [300, 400, 500, 600, 700])]:
         for weight in weights:
             name = f'{family}-{weight}.ttf'
-            blob = f'a8cc2ef6d9a4103f5712b2c46eb799fcc8f6cd15:app/internal/web/webapp/assets/fonts/{name}'
             target = CACHE / name
             if not target.exists():
-                target.write_bytes(subprocess.check_output(['git', 'show', blob], cwd=ROOT))
-            manifest[name] = {'git_blob': blob, 'sha256': hashlib.sha256(target.read_bytes()).hexdigest()}
+                if masters_dir is not None and (masters_dir / name).exists():
+                    shutil.copy2(masters_dir / name, target)
+                else:
+                    raise SystemExit(
+                        f'Missing upstream drawing master {target}; place verified Orbitron/Rajdhani TTF masters in '
+                        f'{CACHE} or set MULTIDEX_FONT_MASTERS_DIR.'
+                    )
+            manifest[name] = {'source': 'upstream-master', 'sha256': hashlib.sha256(target.read_bytes()).hexdigest()}
     # Inter WOFF2 files are shipped unmodified; verify their exact checked-in checksums.
     app_dir = Path(__file__).resolve().parents[2]
     for weight in [300, 400, 500, 600]:

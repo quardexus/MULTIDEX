@@ -19,7 +19,7 @@ import (
 )
 
 func main() {
-	root := flag.String("root", "", "QBOX Store root (dexus/qbox-store)")
+	root := flag.String("root", "", "QBOX Store root directory")
 	pkg := flag.String("package", "", "signed .qbox to archive")
 	name := flag.String("name", "", "expected product name")
 	version := flag.String("version", "", "expected product version")

@@ -87,7 +87,7 @@ Multidex embeds the [Dexus](https://github.com/quardexus/dexus) runtime in-proce
 
 Multidex turns installed local applications and their live graphical interfaces into an **MCP server** for external AI clients (Claude Code, Codex, Cursor, custom MCP hosts, etc.).
 
-- **Activation**: configure **Settings → MCP port** (empty disables the listener). The server binds strictly to loopback (`127.0.0.1`) at `http://127.0.0.1:<port>/mcp` (also accepts `/` and `/api/v1/mcp` on the MCP port, plus `/api/v1/mcp` on the main host port).
+- **Activation**: configure **Settings → MCP port** (empty disables the listener). The server binds strictly to loopback (`127.0.0.1`) at `http://127.0.0.1:<port>/mcp` (also accepts `/` and `/api/v1/mcp` on the dedicated MCP port; the main host port does not serve MCP).
 - **Protocol Support**: serves both MCP session generations — protocol revisions `2025-03-26` / `2025-11-25` and the `2026-07-28` revision — over Streamable HTTP (JSON-RPC `POST`, SSE `GET`, session termination `DELETE`).
 - **8 Granular Operator Permissions** (all enabled by default, toggled individually under **Settings → MCP connection and permissions**):
   1. `read` — **Documentation and metadata** (instruction catalog, workspace snapshots, `apps__list`, `apps__describe`)

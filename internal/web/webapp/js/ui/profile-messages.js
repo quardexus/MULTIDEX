@@ -26,7 +26,7 @@ const KNOWN_ERRORS = {
 };
 
 // Only Multidex's own code iam_unreachable, or a request that outlived its timeout, means IAM cannot be reached. An
-// HTTP 502 by itself does not: IAM answers 502 code_not_sent when a code email could not go out (AUTH-09, AUTH-13).
+// HTTP 502 by itself does not: IAM answers 502 code_not_sent when a code email could not go out.
 export function isProfileUnreachable(err) {
   return err?.code === 'iam_unreachable' || err?.name === 'TimeoutError';
 }

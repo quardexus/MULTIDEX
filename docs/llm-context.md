@@ -155,8 +155,8 @@ inference context intact and surfaces an error; it does not fall back to
 middle truncation.
 
 The conversation shows one live status chip while this happens:
-`Context optimization…` / `Оптимизация контекста…`, which changes in place
-to `Context optimized` / `Контекст оптимизирован`. The terminal UI shows the same state.
+`Context optimization…`, which changes in place to `Context optimized`
+(localized per active UI language). The terminal UI shows the same state.
 CLI and GUI coding agents receive neither the checkpoint nor these events.
 
 ## Session profiles and exact history

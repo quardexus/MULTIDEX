@@ -5,7 +5,7 @@
 
 // Package enginedist carries the built-in inference engine dist (the patched
 // Bonsai WebGPU build) inside the release binary as one deflated zip:
-// release.js stages ./dist.zip (without the Firefox/Safari compat wasm the
+// release builds stage ./dist.zip (without the Firefox/Safari compat wasm the
 // WebView2 host never selects) and compiles with -tags builtinengine; plain
 // `go build` skips the payload entirely (see embed_stub.go).
 package enginedist

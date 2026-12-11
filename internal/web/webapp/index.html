@@ -608,7 +608,7 @@
     <div class="modal-body">
       <p id="updateMessage" style="color:var(--text);font-family:Orbitron,sans-serif;font-size:14px;margin-bottom:12px">—</p>
       <textarea id="updateNotes" readonly rows="6"
-        style="width:100%;background:var(--bg-2);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:10px;font-size:12px;resize:none;font-family:Rajdhani,sans-serif"></textarea>
+        style="width:100%;background:rgba(var(--mdx-recess),0.25);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:10px;font-size:12px;resize:none;font-family:Rajdhani,sans-serif"></textarea>
       <div class="update-progress hidden" id="updateProgress">
         <div class="update-progress-track"><div class="update-progress-fill" id="updateProgressFill"></div></div>
         <div class="update-progress-label" id="updateProgressLabel">0%</div>
@@ -654,7 +654,7 @@
     </div>
     <div class="modal-body">
       <p id="sourceTrustChanged" class="hidden" data-i18n="sharing.source_key_changed"
-        style="color:var(--warning);font-family:Rajdhani,sans-serif;margin-bottom:10px">This address now presents a different signing key.</p>
+        style="color:rgb(var(--mdx-warn));font-family:Rajdhani,sans-serif;margin-bottom:10px">This address now presents a different signing key.</p>
       <p data-i18n="sharing.source_trust_warning"
         style="color:var(--text);font-family:Rajdhani,sans-serif;font-size:14px;line-height:1.45;margin-bottom:12px">This package will have the full rights of your user account. A signature proves source identity and package integrity, not that the software is safe.</p>
       <div class="info-row"><span class="info-label" data-i18n="sharing.source_name">Source</span><span id="sourceTrustName">&mdash;</span></div>

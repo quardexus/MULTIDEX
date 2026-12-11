@@ -14,7 +14,7 @@ const sha256 = value => crypto.createHash('sha256').update(value).digest('hex');
 // The worker's whole SHA-256 is verified before its Emscripten literal is
 // evaluated, so this budget only bounds an impossible hang. It is wall-clock
 // time: on a loaded Windows runner the former one second expired and the
-// release build failed (pipeline 1387, "Script execution timed out after 1000ms").
+// release build failed ("Script execution timed out after 1000ms").
 const LITERAL_EVALUATION_TIMEOUT_MS = 60_000;
 const normalize = value => value.replace(/\r\n/g, '\n');
 

@@ -33,8 +33,8 @@ type Config struct {
 	DefaultStoreURL   string          `json:"default_store_url,omitempty"`
 	SharedApps        map[string]bool `json:"shared_apps,omitempty"`
 	// AllowLoopbackStore permits store/catalog fetches from 127.0.0.1 addresses.
-	// DEV ONLY: it weakens SSRF protection, needed to run a local dev stand
-	// (local qbox-store + several instances on one machine). Keep false in prod.
+	// DEV ONLY: it weakens SSRF protection, needed to run a local development
+	// environment (local qbox-store + several instances on one machine). Keep false in prod.
 	AllowLoopbackStore bool `json:"allow_loopback_store,omitempty"`
 	// BuiltinEngineDir points at the built Bonsai WebGPU engine (the patched
 	// dist/ payload). Empty = auto-discover "builtin-engine" next to the

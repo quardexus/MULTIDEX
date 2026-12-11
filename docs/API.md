@@ -157,8 +157,7 @@ The capability bus (`internal/appbus`) routes structured tool calls, UI-frame ha
 
 Multidex exposes a **Model Context Protocol (MCP)** server over Streamable HTTP:
 
-- **Dedicated MCP Listener** (configured via **Settings → MCP port**, loopback `127.0.0.1` only): accepts `POST`, `GET`, and `DELETE` on `/mcp`, `/api/v1/mcp`, and `/`.
-- **Main Host Endpoint**: also available on loopback at `/api/v1/mcp` (`POST`, `GET`, `DELETE`).
+- **Dedicated MCP Listener** (configured via **Settings → MCP port**, loopback `127.0.0.1` only): accepts `POST`, `GET`, and `DELETE` on `/mcp`, `/api/v1/mcp`, and `/`. The main host port does not serve MCP.
 - **Supported Revisions**: `2025-03-26`, `2025-06-18`, `2025-11-25`, and `2026-07-28`.
 
 ### JSON-RPC Methods

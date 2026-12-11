@@ -33,7 +33,7 @@ var pinnedStoreHost = "multidex.quardexus.com"
 
 // builtinStoreKey is the mirror's response-signing public key, injected into
 // release builds via -ldflags exactly like builtinAuthorKey and
-// selfupdate.trustedPublicKey (see release.js). Raw Ed25519 in unpadded
+// selfupdate.trustedPublicKey. Raw Ed25519 in unpadded
 // base64url — the encoding the X-Qdex-Pubkey header carries.
 var builtinStoreKey string
 
@@ -47,7 +47,7 @@ type storePin struct {
 }
 
 // builtinStorePin returns the compiled-in mirror key, or nil when this build
-// carries none (a plain `go build`; release.js exits without it).
+// carries none (a plain `go build`; release builds require it).
 //
 // A missing pin does NOT waive attestation: the snapshot must still verify
 // against the key it advertises, which already defeats a proxy that strips the
@@ -84,7 +84,7 @@ func isPinnedStoreURL(raw string) bool {
 
 // enforceStorePin rejects a response from the official mirror that is signed by
 // anything other than the compiled-in key. Every other host — a self-hosted
-// store, a LAN peer, the local dev stand — signs with a key this build cannot
+// store, a LAN peer, or a local development store — signs with a key this build cannot
 // know, so their trust stays with the paired-peer registry.
 func enforceStorePin(baseURL, pubkey string) error {
 	if !isPinnedStoreURL(baseURL) {

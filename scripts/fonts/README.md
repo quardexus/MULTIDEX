@@ -65,9 +65,10 @@ python scripts/fonts/verify_autohint.py
 node scripts/fonts/preview.js
 ```
 
-Sources are cached in `.release-deps/font-sources`; drawing masters were built
-from the pinned pre-extension Git objects recorded in `sources.json` (which are
-only present in the full development history, not in a squashed source export).
+Sources are cached in `.release-deps/font-sources`; original Orbitron and
+Rajdhani TTF drawing masters are verified against the exact SHA-256 checksums
+recorded in `sources.json` (provide them in `.release-deps/font-sources` or set
+`MULTIDEX_FONT_MASTERS_DIR` when rebuilding from scratch).
 Normal builds embed the checked-in WOFF2 files directly and do not invoke the
 font generator. The downloader checks SHA-256 against `sources.json`.
 Generated files and specimens are in `.release-deps/font-build`. After checking

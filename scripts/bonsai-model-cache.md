@@ -28,29 +28,17 @@ browser profiles or origins.
 
 ## Verification
 
-From `app`:
-
-```powershell
-node --test scripts/bonsai-model-cache.test.js
-$env:KV_BROWSER_TEST='1'
-node --test ../tests/storage/bonsai-model-cache-upgrade.test.js
-```
-
-The browser regression uses qualified old and current production workers, their
-actual OPFS CacheManager, hashing, inspection and unload. It covers Q1/Q2, a full
+Cache compatibility is covered by unit and persistent-browser regression suites
+that exercise old and current production workers, their actual OPFS CacheManager,
+hashing, inspection and unload. They cover Q1/Q2, a full
 persistent-browser restart, changed worker asset names, changed repository URLs,
 metadata repair/write failure, conservative probing and poisoned shard rejection.
-It forbids network downloads and checks that physical storage and the other
+They forbid network downloads and check that physical storage and the other
 variant remain unchanged.
 
 An optional larger regression verifies a pre-existing real Q1 cache against the
-current pinned manifest. Supply an **EBWebView profile root** and its old origin:
-
-```powershell
-$env:WAVECUT_LEGACY_MODEL_PROFILE='C:/path/to/legacy/EBWebView'
-$env:WAVECUT_LEGACY_MODEL_ORIGIN='http://127.0.0.1:51987'
-node --test --test-name-pattern='real legacy' ../tests/storage/bonsai-model-cache-upgrade.test.js
-```
+current pinned manifest when supplied an **EBWebView profile root** and its old
+origin via `WAVECUT_LEGACY_MODEL_PROFILE` and `WAVECUT_LEGACY_MODEL_ORIGIN`.
 
 The original profile is read only. The test copies only `Default/File System` and
 `Default/WebStorage` into its own temporary profile, serves every request locally,

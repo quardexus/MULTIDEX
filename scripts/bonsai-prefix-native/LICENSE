@@ -3,6 +3,8 @@ MIT License
 Copyright (c) 2026 Quardexus
 
 The patches in this directory target upstream MIT-licensed sources from:
+- ggml-org/llama.cpp (MIT License)
+- ngxson/wllama (MIT License)
 - PrismML-Eng/llama.cpp (MIT License)
 - PrismML-Eng/Bonsai-demo (MIT License)
 

@@ -154,10 +154,15 @@ func SnapshotVerifiedInstalledPackage(installDir, snapshotDir string, expectedSi
 		if !images[name] {
 			ordinary += uint64(size)
 		}
-		if ^uint64(0)-expanded < uint64(size) || expanded+uint64(size) > MaxContainerExpandedBytes || ordinary > MaxArchiveExpandedBytes {
+		if ordinary > MaxArchiveExpandedBytes {
 			_ = file.Close()
 			_ = zw.Close()
 			return snapshot, fmt.Errorf("installed signed payload exceeds %d bytes", MaxArchiveExpandedBytes)
+		}
+		if ^uint64(0)-expanded < uint64(size) || expanded+uint64(size) > MaxContainerExpandedBytes {
+			_ = file.Close()
+			_ = zw.Close()
+			return snapshot, fmt.Errorf("installed signed payload exceeds %d bytes", MaxContainerExpandedBytes)
 		}
 		expanded += uint64(size)
 		info, statErr := file.Stat()
@@ -194,9 +199,13 @@ func SnapshotVerifiedInstalledPackage(installDir, snapshotDir string, expectedSi
 			return snapshot, fmt.Errorf("signed installed file digest mismatch: %s", name)
 		}
 	}
-	if ^uint64(0)-expanded < uint64(len(signatureRaw)) || expanded+uint64(len(signatureRaw)) > MaxContainerExpandedBytes || ordinary+uint64(len(signatureRaw)) > MaxArchiveExpandedBytes {
+	if ordinary+uint64(len(signatureRaw)) > MaxArchiveExpandedBytes {
 		_ = zw.Close()
 		return snapshot, fmt.Errorf("installed signed payload exceeds %d bytes", MaxArchiveExpandedBytes)
+	}
+	if ^uint64(0)-expanded < uint64(len(signatureRaw)) || expanded+uint64(len(signatureRaw)) > MaxContainerExpandedBytes {
+		_ = zw.Close()
+		return snapshot, fmt.Errorf("installed signed payload exceeds %d bytes", MaxContainerExpandedBytes)
 	}
 	signatureEntry, err := zw.CreateHeader(&zip.FileHeader{Name: SignatureName, Method: zip.Deflate})
 	if err != nil {

@@ -65,7 +65,7 @@ packages. Both required and optional integrations are dependencies:
 ```json
 {
   "dependencies": [
-    {"name": "agent-manager", "required": true, "min_version": "0.1.46"},
+    {"name": "example-service", "required": true, "min_version": "1.0.0"},
     {"name": "notifications-addon", "required": false}
   ]
 }

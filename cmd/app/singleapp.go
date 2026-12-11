@@ -16,18 +16,18 @@ package main
 // Build example:
 //
 //	go build -ldflags="-s -w -H=windowsgui \
-//	  -X main.singleApp=radio \
+//	  -X main.singleApp=example-app \
 //	  -X 'main.singleAppCommand=php -S 0.0.0.0:${PORT} index.php' \
-//	  -X main.singleAppWorkdir=modules/radio \
-//	  -X 'main.singleAppTitle=Radio'" \
-//	  -o radio.exe ./cmd/app/
+//	  -X main.singleAppWorkdir=modules/example-app \
+//	  -X 'main.singleAppTitle=Example App'" \
+//	  -o example-app.exe ./cmd/app/
 var (
-	singleApp              string // module name (e.g. "radio")
+	singleApp              string // module name (e.g. "example-app")
 	singleAppCommand       string // startup command with ${PORT} placeholder
 	singleAppWorkdir       string // working directory for the module
 	singleAppTitle         string // window title (defaults to singleApp if empty)
-	singleAppBin           string // filename of embedded binary (e.g. "media-manager-server.exe")
-	singleAppUpdateProduct string // update channel override (e.g. "media-manager"); defaults to "multidex"
+	singleAppBin           string // filename of embedded binary (e.g. "example-server.exe")
+	singleAppUpdateProduct string // update channel override (e.g. "example-app"); defaults to "multidex"
 	singleAppVersion       string // version override (e.g. "0.2.10"); defaults to config.Default().Version
 )
 

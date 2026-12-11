@@ -2,11 +2,11 @@
 // Copyright (c) 2026 Quardexus
 
 // sign.go is the packaging counterpart of signature.go: it stages nothing and
-// invents no formats — it writes the same signature.json and zip layout that
-// scripts/pack-apps.js produces, using the same canonicalPackageMessage that
-// VerifySignature checks, so a package signed here always verifies here. The
-// author key is the same PKCS#8 Ed25519 PEM file pack-apps.js creates, so the
-// Node and Go signers share one publisher identity.
+// invents no formats — it writes the standard signature.json and zip layout
+// checked by VerifySignature using the same canonicalPackageMessage, so a
+// package signed here always verifies here. The author key uses standard
+// PKCS#8 Ed25519 PEM encoding so external QBOX packagers and the Go signer
+// share one publisher identity.
 package installer
 
 import (
@@ -31,9 +31,8 @@ import (
 )
 
 // LoadOrCreateAuthorKey loads the Ed25519 author signing key at path (PKCS#8
-// PEM — the format scripts/pack-apps.js reads and writes), generating and
-// persisting a new one (0600) on first use. A .pub SPKI PEM is written next to
-// it for convenience.
+// PEM format), generating and persisting a new one (0600) on first use. A .pub
+// SPKI PEM is written next to it for convenience.
 func LoadOrCreateAuthorKey(path string) (ed25519.PrivateKey, error) {
 	if data, err := os.ReadFile(path); err == nil {
 		priv, err := ParseAuthorKey(data)
@@ -106,8 +105,7 @@ func AuthorPublicBase64(priv ed25519.PrivateKey) string {
 	return base64.RawURLEncoding.EncodeToString(priv.Public().(ed25519.PublicKey))
 }
 
-// SignDir writes signature.json into dir covering every file under it,
-// mirroring signStaging in scripts/pack-apps.js.
+// SignDir writes signature.json into dir covering every file under it.
 func SignDir(dir, authorName string, priv ed25519.PrivateKey) error {
 	files := map[string]string{}
 	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {

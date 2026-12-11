@@ -71,7 +71,7 @@ Emscripten 4.0.20 is deliberately rejected: its LLVM WebAssembly exception lower
 Install and activate emsdk tag `6.0.10` (commit `a2b92777574c2feda07994cd4f1079a3dfc151f8`, release `666337b525e673e769121856d175f6f52b8ead64`). From the repository root, supply installed pinned tool paths:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File app/scripts/build-bonsai-prefix-native.ps1 `
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-bonsai-prefix-native.ps1 `
   -EmsdkRoot C:/toolchain/emsdk `
   -CMake C:/toolchain/cmake/bin/cmake.exe `
   -Ninja C:/toolchain/ninja/ninja.exe
@@ -84,10 +84,9 @@ The initial 2026-09-22 prefix qualification, before the Bonsai 2 overlay, built 
 The 2026-09-27 WebGPU queue revision was rebuilt in a second pinned source tree
 by replaying the tracked patches, without `-WriteContract`. Both trees produced
 the same JS (139,049 bytes) and WASM (8,042,264 bytes). The native queue regression
-compiles the actual admission functions against a deterministic slow queue:
-`BONSAI_NATIVE_SOURCE_ROOT=<prepared tree> node --test ../tests/chat/bonsai-webgpu-queue.test.js`.
-It checks ordered completion of a graph longer than the watchdog and propagation
-of a real queue failure.
+compiles the actual admission functions against a deterministic slow queue (with
+`BONSAI_NATIVE_SOURCE_ROOT=<prepared tree>`) and checks ordered completion of a
+graph longer than the watchdog and propagation of a real queue failure.
 Current full-model and numerical measurements are recorded separately in
 `queue-qualification-0.7.23.json`; `bonsai2-qualification.json` retains the older
 measurements and their original native identities.
@@ -97,17 +96,17 @@ measurements and their original native identities.
 ## Validation and measurements
 
 ```powershell
-# From app:
 go test ./internal/agent ./internal/inference -count=1 -timeout 2m
-$env:KV_BROWSER_TEST='1'
-node --test ../tests/chat/bonsai-prefix-cache-runtime.test.js scripts/bonsai-prefix-cache-patch.test.js
-python scripts/bonsai-prefix-native-fixture.py --llama ../.release-deps/kv-native-toolchain/wllama/llama.cpp --output ../.release-deps/prefix-fixtures
-$env:KV_NATIVE_TEST='1'
-$env:KV_NATIVE_BACKEND='wasm' # repeat with webgpu
-node --test ../tests/chat/bonsai-prefix-native.test.js
+python scripts/bonsai-prefix-native-fixture.py --llama .release-deps/kv-native-toolchain/wllama/llama.cpp --output .release-deps/prefix-fixtures
 ```
 
-The fixture generator needs NumPy and the pinned source's `gguf-py`. Browser tests use Playwright and installed Chrome; override `WAVECUT_PLAYWRIGHT_ROOT`, `WAVECUT_CHROME_CHANNEL`, or `WAVECUT_WLLAMA_MODULE` when dependencies are outside the sibling Bonsai tree. Optional native/browser tests skip by default; the qualified bundle test runs whenever prepared artifacts are present.
+The fixture generator needs NumPy and the pinned source's `gguf-py`. Optional
+browser and native regressions use Playwright and installed Chrome (`KV_BROWSER_TEST=1`,
+`KV_NATIVE_TEST=1`, `KV_NATIVE_BACKEND=wasm|webgpu`); override
+`WAVECUT_PLAYWRIGHT_ROOT`, `WAVECUT_CHROME_CHANNEL`, or `WAVECUT_WLLAMA_MODULE`
+when dependencies are outside the sibling Bonsai tree. Optional native/browser
+tests skip by default; the qualified bundle test runs whenever prepared
+artifacts are present.
 
 Tests cover both quantizations, actual hybrid attention/recurrent restoration, native scheduler cache counts, exact deterministic completion equivalence, private suffix/owner changes, worker restart and disk reuse, checksum corruption, checksum-valid truncated native state, lazy rebuilding, no third retry, epoch replacement, cancellation/concurrency, structured schema/tool isolation, unrelated storage sentinels, and native dialog park/restore: exact continuation after an unrelated prompt used the slot, a checkpoint rewind of an edited tail versus a full re-prefill without it, and rejected restore inputs that leave an empty slot. Source patch replay is checked against a fresh pinned checkout. The 2026-09-26 heap check had two parts. A host replica of the patched glue, `wllama_malloc` and park/restore bodies measured a 2.00 x (S+C) peak in both directions, where it was 4.5 x S for park and 3.25 x S for restore before, and nothing left over after the next call. In the real wasm, a rejected 700 MiB restore raised the memory high-water mark to 1451 MiB instead of 2543 MiB. Go tests also cover host capability negotiation, legacy clean fallback and metadata-only recovery.
 

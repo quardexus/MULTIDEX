@@ -171,7 +171,7 @@ format library does not silently delete or downgrade them.
 
 Unit/in-process coverage: the package, native-target and source fingerprint
 tests of this format library and of `internal/installer`, and Dexus
-`internal/config/module_argv_test.go`. They cover QBX-01/02/03/04/06, actual
+`internal/config/module_argv_test.go`. They cover actual
 signed archive/stage/swap/rollback, malformed declarations, changed bytes,
 unsupported environments and cancellation. Header fixtures and mock runtime
 resolution do not replace native process/runner lifecycle tests on three OSes.
@@ -215,5 +215,6 @@ explicit omission rules above remain unchanged.
 
 The Dexus runtime publishes only loopback ingress and uses journalled,
 label-verified module-owned containers. Optional `data_path` uses a retained
-named data volume, never a host mount. See `../dockerclient/README.md` for
+named data volume, never a host mount. See
+[Dexus `dockerclient/README.md`](https://github.com/quardexus/dexus/blob/main/dockerclient/README.md) for
 ownership, cancellation, resource and module API capability boundaries.

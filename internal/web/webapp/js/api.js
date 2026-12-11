@@ -187,7 +187,7 @@ export async function api(method, url, body = null, timeoutMs = requestTimeout(u
   } catch (err) {
     // A timeout always reaches callers as the TimeoutError it was, also from an
     // engine that rejects an aborted fetch with its own AbortError: the profile
-    // dialog tells a hung service from other failures by it (AUTH-09).
+    // dialog tells a hung service from other failures by it.
     if (timedOut && err?.name !== 'TimeoutError') throw controller.signal.reason;
     throw err;
   } finally {

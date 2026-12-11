@@ -215,7 +215,7 @@ input[type=file]{display:none}
   <div class="tb" id="tbButtons"></div>
   <div id="conn">
     <span id="connDot" title=""></span>
-    <input id="connHost" spellcheck="false" placeholder="127.0.0.1:11111">
+    <input id="connHost" spellcheck="false" placeholder="127.0.0.1:8000">
     <button class="btn" id="bConnect"></button>
     <button class="btn" id="bPush"></button>
     <label id="connAuto"><input type="checkbox" id="autoChk"><span id="autoLbl"></span></label>
@@ -1830,7 +1830,7 @@ function servedByMdx(){ return /^https?:$/.test(location.protocol)&&location.pat
 function connBase(){
   if(servedByMdx()) return "";
   const host=$("#connHost").value.trim().replace(/^https?:\/\//,"").replace(/\/$/,"");
-  return "http://"+(host||"127.0.0.1:11111");
+  return "http://"+(host||"127.0.0.1:8000");
 }
 function currentTarget(){
   const profile=RUNTIME.selected;
@@ -2147,7 +2147,7 @@ applyChrome();
 buildPalette();
 /* Served by Multidex → this origin always wins; a cookie from another
    instance must not point a freshly opened editor elsewhere. */
-$("#connHost").value = servedByMdx() ? location.host : (pref("mdxflow_host") || "127.0.0.1:11111");
+$("#connHost").value = servedByMdx() ? location.host : (pref("mdxflow_host") || "127.0.0.1:8000");
 $("#connHost").disabled=servedByMdx();
 CONN.auto = pref("mdxflow_auto")==="1";
 $("#autoChk").checked = CONN.auto;

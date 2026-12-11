@@ -134,9 +134,9 @@ type SigResult struct {
 	Reason      string `json:"reason,omitempty"`
 }
 
-// canonicalPackageMessage builds the exact bytes the author signs. The same
-// construction is mirrored by scripts/pack-apps.js so signatures made in Node
-// verify in Go. Keep the two in lockstep.
+// canonicalPackageMessage builds the exact bytes the author signs. External
+// QBOX packagers must produce this exact canonical layout so signatures verify
+// in Go. Keep the format stable.
 func canonicalPackageMessage(authorName, createdAt string, files map[string]string) []byte {
 	keys := make([]string, 0, len(files))
 	for k := range files {
@@ -364,8 +364,11 @@ func verifyInstalledIdentityRoot(root *os.Root, expectedAlias string) (SigResult
 		if !images[name] {
 			ordinaryBytes += uint64(size)
 		}
-		if ordinaryBytes > MaxArchiveExpandedBytes || verifiedBytes > MaxContainerExpandedBytes {
+		if ordinaryBytes > MaxArchiveExpandedBytes {
 			return res, fmt.Errorf("installed signed payload exceeds %d bytes", MaxArchiveExpandedBytes)
+		}
+		if verifiedBytes > MaxContainerExpandedBytes {
+			return res, fmt.Errorf("installed signed payload exceeds %d bytes", MaxContainerExpandedBytes)
 		}
 		if !strings.EqualFold(got, want) {
 			if name == "manifest.json" {
@@ -765,7 +768,7 @@ func readZipEntryBounded(f *zip.File, maxBytes int64) ([]byte, string, error) {
 
 func hashZipEntry(f *zip.File) (string, error) {
 	if f.UncompressedSize64 > MaxContainerImageBytes {
-		return "", fmt.Errorf("archive entry %q exceeds %d bytes", f.Name, MaxArchiveEntryBytes)
+		return "", fmt.Errorf("archive entry %q exceeds %d bytes", f.Name, MaxContainerImageBytes)
 	}
 	rc, err := f.Open()
 	if err != nil {

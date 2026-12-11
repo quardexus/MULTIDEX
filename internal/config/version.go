@@ -5,7 +5,7 @@ package config
 
 // AppVersion is the Multidex shell release. A release build sets it with
 // -ldflags "-X github.com/quardexus/multidex/internal/config.AppVersion=x.y.z",
-// so release.js never rewrites this tracked file. It must stay a string
+// so release builds never rewrite this tracked file. It must stay a string
 // variable: -X silently ignores a constant. This value is the default for
 // development builds.
 var AppVersion = "0.8.4"

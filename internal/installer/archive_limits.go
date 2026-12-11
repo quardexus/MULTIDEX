@@ -203,8 +203,11 @@ func validateArchiveExpansion(files []*zip.File) error {
 			return fmt.Errorf("compressed size overflows")
 		}
 		compressed += file.CompressedSize64
-		if ordinary > MaxArchiveExpandedBytes || total > MaxContainerExpandedBytes {
+		if ordinary > MaxArchiveExpandedBytes {
 			return fmt.Errorf("archive expanded size exceeds %d bytes", MaxArchiveExpandedBytes)
+		}
+		if total > MaxContainerExpandedBytes {
+			return fmt.Errorf("archive expanded size exceeds %d bytes", MaxContainerExpandedBytes)
 		}
 	}
 	if len(images) == 0 && compressed > uint64(MaxLegacyDexArchiveBytes) {

@@ -16,7 +16,7 @@ Uncovered text can still use the application's existing system-font fallback.
 
 Inter, weights 300/400/500/600 (`inter-300.woff2`, `inter-400.woff2`,
 `inter-500.woff2`, `inter-600.woff2`):
-Copyright 2016-2020 The Inter Project Authors (https://github.com/rsms/inter).
+Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter).
 Distributed unmodified under the SIL Open Font License 1.1; see
 `licenses/inter-OFL.txt`.
 
