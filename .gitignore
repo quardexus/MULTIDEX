@@ -40,3 +40,4 @@ multidex-app.log
 /bus-seed.json
 /bus-journal.jsonl
 /internal/api/dexus.yml
+/internal/api/publisher_attestation_testpin*.go

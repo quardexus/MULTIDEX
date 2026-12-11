@@ -53,13 +53,13 @@ type attestationPin struct {
 
 // attestationPins is every attestation key this build trusts, one line per key.
 //
-// Production pins are always trusted once configured; test pins are trusted
-// only when the host is explicitly started with --auth-test.
+// Production pins are always trusted once configured. Test-deployment pins
+// (used only when the host is explicitly started with --auth-test) are not
+// checked into the public repository; local/CI builds supply them via an
+// untracked or internal overlay file (see .gitignore).
 var attestationPins = []attestationPin{
 	{Deployment: attestationDeploymentProduction, Issuer: "iam:c5eecd4c-41c4-4567-8aa6-f839b4103764",
 		Kid: "l7BtcNbTGOztAZTTbhXdx6flSHXpIMSEoc_41_0hV3k", X: "mR71HMJWD8sr2AoCVlWJava0cW-iYnc8bjCuxPIOgpA"},
-	{Deployment: attestationDeploymentTest, Issuer: "iam:fc87bb5b-d09e-466c-9b26-d6763d593384",
-		Kid: "Z3Rhcej2aWFoShJKrrJU4lROHdWp5O9LIU_53og3z0U", X: "yeJqDZza4vY2mw0-lhaH-ArUpyCB6T2OunIY4D1oVN8"},
 }
 
 var (
