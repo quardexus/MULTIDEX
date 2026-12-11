@@ -41,3 +41,4 @@ multidex-app.log
 /bus-journal.jsonl
 /internal/api/dexus.yml
 /internal/api/publisher_attestation_testpin*.go
+/internal/api/portable_legacy_local_compat*.go

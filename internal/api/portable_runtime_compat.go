@@ -5,10 +5,8 @@ package api
 
 import (
 	"context"
-	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log"
@@ -22,27 +20,11 @@ import (
 	"github.com/quardexus/multidex/internal/securematerial"
 )
 
-// Domain-separated SHA-256 digests of the seven legacy pre-lineage bundle
-// aliases whose exact installed+archived signed revision receives a one-time
-// per-alias TOFU receipt during the protected Library import. This does not
-// add their key to global author trust and cannot authorize another alias or
-// later revision.
-var portableLegacyLocalAliasHashes = map[string]bool{
-	"91d5877ef3b72a7f7cd6e4495058b9379e0e63f259e604ffc53fe44f9d472e4a": true,
-	"f0c03c8582629354d50a686d8eab4d8ba3ba62e320f9a028557efb1253220ad9": true,
-	"c72d09dbdb52f1beea96a75e8a3d411241579da199eb84212ab978e535c6ba19": true,
-	"64b5db909e9d7354ee1efb5fccb73591d50287a7dbe76db5441893c0a58494a9": true,
-	"a648c88d31b2bdbb93e6001b8641880bab7eb45107954f352c0a5828de0cac15": true,
-	"d0b22ff93690ca5248e464f1a0f02eecdd19a493e729e203764349f2a57a39ff": true,
-	"99401f834899d2ea966923ee06d97912355f88e573a491c70d5c17f69ccee660": true,
-}
-
-func isPortableLegacyLocalAlias(name string) bool {
-	sum := sha256.Sum256([]byte("portable-legacy-local-alias-v1:" + name))
-	return portableLegacyLocalAliasHashes[hex.EncodeToString(sum[:])]
-}
-
-const portableLegacyLocalAuthorKey = "nF5SpolYsPnt4adS5o3fgBSkaqHOk9n7Pr3rvLY9Am4"
+// portableLegacyLocalCompatAllowed may be registered by a local/internal
+// overlay (gitignored in the public repository) to grant one-time per-alias
+// TOFU during protected Library import for legacy local bundles. Nil in
+// ordinary builds.
+var portableLegacyLocalCompatAllowed func(name, authorKey string) bool
 
 // The 0.5.99 installer moved live modules into the protected runtime before
 // Media Manager declared runtime.state_files. On the 0.6.0 return to the
@@ -395,8 +377,8 @@ func (s *Server) bootstrapPortableRuntimeReceipt(name string) (created bool, res
 		return false, fmt.Errorf("verify exact archived package: %w", err)
 	}
 	if s.authors == nil || !s.authors.trusted(archiveIdentity.Fingerprint, archiveIdentity.AuthorKey) {
-		if !isPortableLegacyLocalAlias(name) || subtle.ConstantTimeCompare([]byte(archiveIdentity.AuthorKey), []byte(portableLegacyLocalAuthorKey)) != 1 {
-			return false, deterministicPortableReceiptError("publisher is not trusted and alias is outside the one-time local compatibility set")
+		if portableLegacyLocalCompatAllowed == nil || !portableLegacyLocalCompatAllowed(name, archiveIdentity.AuthorKey) {
+			return false, deterministicPortableReceiptError("publisher is not trusted")
 		}
 		log.Printf("Compatibility: applying exact per-alias TOFU for legacy local Library entry %q", name)
 	}
