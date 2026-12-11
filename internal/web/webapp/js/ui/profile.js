@@ -855,7 +855,12 @@ function ensureDialog() {
     if (e.target instanceof Element && e.target.classList.contains('mdx-profile-inbox-scroll')) maybeLoadMoreNotifications();
   }, { capture: true, passive: true });
   // A web font that arrives late can change the height (WebKit settles document.fonts before such a face loads).
-  if (typeof ResizeObserver === 'function') new ResizeObserver(() => snapDialogPosition()).observe(dialogEl);
+  // The open invites follow the new size in the next frame: resizing inside the observer would loop it.
+  let invitesFrame = 0;
+  if (typeof ResizeObserver === 'function') new ResizeObserver(() => {
+    snapDialogPosition();
+    if (!invitesFrame) invitesFrame = requestAnimationFrame(() => { invitesFrame = 0; syncInvitesHeight(); snapDialogPosition(); });
+  }).observe(dialogEl);
   document.body.appendChild(dialogEl);
   return dialogEl;
 }
@@ -2765,6 +2770,59 @@ function patchActivityColumn(column, next) {
   oldBox.replaceChildren(...nextBox.childNodes);
 }
 
+// Open invites never make the popup taller: the activity column scrolls instead, on phones the whole popup.
+function syncInvitesHeight() {
+  if (!dialogEl) return;
+  const column = dialogEl.querySelector('.mdx-profile-view--account > .mdx-profile-activity-col');
+  const columnScroll = column?.scrollTop || 0, dialogScroll = dialogEl.scrollTop;
+  if (column) {
+    column.classList.remove('mdx-profile-activity-col--scroll');
+    column.style.removeProperty('--mdx-profile-activity-height');
+    column.style.paddingInlineEnd = '';
+  }
+  dialogEl.classList.remove('mdx-profile-dialog--fixed');
+  dialogEl.style.removeProperty('--mdx-profile-dialog-height');
+  const body = column?.querySelector('.mdx-profile-invites-body:not([hidden])');
+  if (!body || !dialogEl.open) return;
+  const extra = outerHeight(body);
+  const view = column.parentElement, account = view.querySelector(':scope > .mdx-profile-account-col');
+  if (account && getComputedStyle(view).gridTemplateColumns.trim().split(/\s+/).length > 1) {
+    const open = naturalHeight(column), closed = Math.max(naturalHeight(account), open - extra);
+    if (open > closed + 0.5) {
+      const padding = parseFloat(getComputedStyle(column).paddingInlineEnd) || 0;
+      column.style.setProperty('--mdx-profile-activity-height', `${closed}px`);
+      column.classList.add('mdx-profile-activity-col--scroll');
+      // The scrollbar takes the column's padding, so the cards keep their width.
+      const bar = column.offsetWidth - column.clientWidth;
+      if (bar > 0) column.style.paddingInlineEnd = `${Math.max(0, padding - bar)}px`;
+      column.scrollTop = columnScroll;
+    }
+  } else {
+    const style = getComputedStyle(dialogEl);
+    const content = [...dialogEl.children].reduce((sum, node) => sum + outerHeight(node), 0);
+    const closed = content - extra + (parseFloat(style.borderTopWidth) || 0) + (parseFloat(style.borderBottomWidth) || 0);
+    if (dialogEl.getBoundingClientRect().height > closed + 0.5) {
+      dialogEl.style.setProperty('--mdx-profile-dialog-height', `${closed}px`);
+      dialogEl.classList.add('mdx-profile-dialog--fixed');
+    }
+  }
+  dialogEl.scrollTop = dialogScroll;
+}
+
+function outerHeight(node) {
+  const style = getComputedStyle(node);
+  return node.getBoundingClientRect().height + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0);
+}
+
+// A grid item's own height, not stretched to its row.
+function naturalHeight(node) {
+  const alignSelf = node.style.alignSelf;
+  node.style.alignSelf = 'start';
+  const height = node.getBoundingClientRect().height;
+  node.style.alignSelf = alignSelf;
+  return height;
+}
+
 function snapDialogPosition() {
   if (!dialogEl?.open) return;
   dialogEl.style.marginTop = '';
@@ -2782,6 +2840,7 @@ function renderDialog() {
   const preserveScroll=renderedView===activeView && renderedAccountKey===profileAccountKey();
   const dialogScroll=preserveScroll?dialogEl.scrollTop:0;
   const inboxScroll=preserveScroll?dialogEl.querySelector('.mdx-profile-inbox-scroll')?.scrollTop||0:0;
+  const activityScroll=preserveScroll?dialogEl.querySelector('.mdx-profile-activity-col')?.scrollTop||0:0;
   const headerChildren = [
     el('div', { className: 'mdx-profile-header-title' }, [
       el('h2', { id: 'mdxProfileDialogTitle', className: 'mdx-profile-title', textContent: dialogHeading() }),
@@ -3019,10 +3078,12 @@ function renderDialog() {
   renderedView = activeView;
   renderedAccountKey = profileAccountKey();
   renderedOAuthFlowId = state.oauth?.flow_id || '';
+  syncInvitesHeight();
   snapDialogPosition();
   syncProviderPolling();
   dialogEl.scrollTop=dialogScroll;
   const inbox=dialogEl.querySelector('.mdx-profile-inbox-scroll');if(inbox)inbox.scrollTop=inboxScroll;
+  const activityCol=dialogEl.querySelector('.mdx-profile-activity-col');if(activityCol)activityCol.scrollTop=activityScroll;
   // After this render settles: a list too short to scroll asks for its next page at once.
   if (activeView === 'account') queueMicrotask(maybeLoadMoreNotifications);
 }
@@ -3392,6 +3453,7 @@ async function handleLogout() {
   pendingError = '';
   pendingNotice = '';
   renderDialog();
+  let signedOut = false;
   try {
     const snap = await api('POST', '/api/v1/profile/logout');
     if (!profileActionCurrent(action, snap)) return;
@@ -3402,15 +3464,16 @@ async function handleLogout() {
     passwordCodeSentTo = '';
     applySnapshot(snap);
     activeView = 'signin';
+    signedOut = true;
     showToast(t('profile.signed_out_toast', 'Signed out'), 'info');
-    // Signed out, but the saved session is still on disk: the dialog stays open to say which file to delete.
-    if (!state.sessionStorageError) closeProfileDialog();
   } catch (err) {
     if (!profileActionCurrent(action)) return;
     pendingError = profileErrorMessage(err, 'profile.err_logout_failed', 'Could not sign out.');
   } finally {
     finishProfileAction(action);
     if (dialogEl?.open) renderDialog();
+    // Sign out keeps the profile open on the sign-in form.
+    if (signedOut) focusPrimaryControl();
   }
 }
 

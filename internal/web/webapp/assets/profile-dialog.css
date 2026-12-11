@@ -104,6 +104,23 @@
 .mdx-profile-activity-col {
   gap: 19px;
 }
+/* Open invites: the column keeps the popup's height and scrolls (the height comes from profile.js). */
+.mdx-profile-activity-col--scroll {
+  height: var(--mdx-profile-activity-height);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.mdx-profile-activity-col--scroll::-webkit-scrollbar { width: var(--mdx-scrollbar-size, 3px); }
+.mdx-profile-activity-col--scroll::-webkit-scrollbar-track { background: rgba(var(--mdx-recess), .2); border-radius: 3px; }
+.mdx-profile-activity-col--scroll::-webkit-scrollbar-thumb { background: rgba(var(--mdx-accent), .3); border-radius: 3px; }
+.mdx-profile-activity-col--scroll::-webkit-scrollbar-thumb:hover { background: rgba(var(--mdx-accent), .5); }
+@supports not selector(::-webkit-scrollbar) {
+  .mdx-profile-activity-col--scroll { scrollbar-width: thin; scrollbar-color: rgba(var(--mdx-accent), .3) rgba(var(--mdx-recess), .2); }
+}
+/* On phones the whole popup scrolls and keeps the height it has with the invites closed. */
+.mdx-profile-dialog.mdx-profile-dialog--fixed {
+  height: var(--mdx-profile-dialog-height);
+}
 /* No invites and no notifications: the account column alone, in the narrow dialog's own padding. */
 .mdx-profile-view.mdx-profile-view--single {
   grid-template-columns: minmax(0, 1fr);
