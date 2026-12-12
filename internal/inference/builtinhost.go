@@ -64,8 +64,8 @@ const (
 
 // hostedVariant is one selectable built-in weight build.
 type hostedVariant struct {
-	ID      string // panel-facing: "q1" | "v2_pq2"
-	ModelID string // engine manifest id: "27b" | "27b_v2_pq2"
+	ID      string // panel-facing: "q1" | "v25_pq2" | "v25_ptq1"
+	ModelID string // engine manifest id: "27b" | "27b_v25_pq2" | "27b_v25_ptq1"
 	Label   string
 	Bytes   int64 // full download size
 }
@@ -188,7 +188,11 @@ func engineManifestModels(fsys fs.FS) ([]engineManifestModel, bool) {
 // can still be reclaimed from the engine's OPFS cache.
 var retiredHostedVariants = []hostedVariant{
 	{ID: "q2", ModelID: "27b_q2", Label: "Bonsai 27B Q2"},
+	{ID: "v2_pq2", ModelID: "27b_v2_pq2", Label: "Bonsai 2 27B PQ2"},
 }
+
+// replacedHostedVariants: a retired build's routes run on its replacement, its weights go once that is verified.
+var replacedHostedVariants = map[string]string{"v2_pq2": "v25_pq2"}
 
 // retiredVariantsFromManifest keeps the retired builds the engine dist still
 // lists: the engine cannot evict a model id its manifest does not know.
@@ -208,10 +212,11 @@ func retiredVariantsFromManifest(fsys fs.FS) []hostedVariant {
 }
 
 // variantsFromManifest maps the engine manifest onto the supported 27B panel
-// variants: the small binary Q1_0 build ("q1") and Bonsai 2 PQ2 ("v2_pq2").
-// The first-generation ternary Q2_0 build ("27b_q2") may still be listed by
-// the engine dist but is deliberately not offered; its former panel id "q2"
-// is therefore unknown to the host (see retiredHostedVariants). WaveCut owns
+// variants: the small binary Q1_0 build ("q1") and Bonsai 2.5 in its two
+// ternary packings, PQ2_0 ("v25_pq2") and PTQ1_0 ("v25_ptq1"). The retired
+// Q2_0 ("27b_q2") and Bonsai 2 PQ2 ("27b_v2_pq2") builds may still be listed
+// by the engine dist but are deliberately not offered (see
+// retiredHostedVariants). WaveCut owns
 // the automatic FP16/FP32 WebGPU choice; Multidex keeps selecting the same
 // model and cached weights. Downloads of different variants may run in
 // parallel; only one is resident in the engine at a time.
@@ -226,11 +231,13 @@ func variantsFromManifest(fsys fs.FS) []hostedVariant {
 		switch m.ID {
 		case "27b":
 			variants = append(variants, hostedVariant{ID: "q1", ModelID: "27b", Label: "Bonsai 27B Q1", Bytes: m.DownloadBytes})
-		case "27b_v2_pq2":
-			variants = append(variants, hostedVariant{ID: "v2_pq2", ModelID: "27b_v2_pq2", Label: "Bonsai 2 27B PQ2", Bytes: m.DownloadBytes})
+		case "27b_v25_pq2":
+			variants = append(variants, hostedVariant{ID: "v25_pq2", ModelID: "27b_v25_pq2", Label: "Bonsai 2.5 27B PQ2", Bytes: m.DownloadBytes})
+		case "27b_v25_ptq1":
+			variants = append(variants, hostedVariant{ID: "v25_ptq1", ModelID: "27b_v25_ptq1", Label: "Bonsai 2.5 27B PTQ1", Bytes: m.DownloadBytes})
 		}
 	}
-	order := map[string]int{"q1": 0, "v2_pq2": 1}
+	order := map[string]int{"q1": 0, "v25_pq2": 1, "v25_ptq1": 2}
 	sort.SliceStable(variants, func(i, j int) bool { return order[variants[i].ID] < order[variants[j].ID] })
 	if len(variants) == 0 {
 		return fallback
@@ -479,6 +486,8 @@ type BuiltinHost struct {
 	// retired lists the no-longer-offered builds the engine dist still ships;
 	// only EvictVariantCache accepts them.
 	retired []hostedVariant
+	// reclaiming admits one background deletion of replaced weights at a time.
+	reclaiming atomic.Bool
 
 	// autoProbeCache enables the boot-time cache re-detection probe (see
 	// EnableBootCacheProbe). Off by default so the deterministic test harness
@@ -602,6 +611,9 @@ func NewBuiltinHostFS(fsys fs.FS, src string) (*BuiltinHost, error) {
 // variant resolves a panel variant id; unknown or legacy ids ("bonsai", "")
 // fall back to the first variant.
 func (h *BuiltinHost) variant(id string) hostedVariant {
+	if replacement, ok := replacedHostedVariants[id]; ok {
+		id = replacement
+	}
 	for _, v := range h.variants {
 		if v.ID == id {
 			return v
@@ -624,10 +636,14 @@ func (h *BuiltinHost) ResolveRequestedVariantID(id string) (string, bool) {
 	return h.ResolveExplicitVariantID(id)
 }
 
-// ResolveExplicitVariantID accepts only a concrete hosted variant. Automatic
-// activation must never inherit the legacy empty/unknown-to-first fallback
-// used by the user-facing download endpoint.
+// ResolveExplicitVariantID accepts only a concrete hosted variant, or a
+// retired build whose replacement is offered. Automatic activation must never
+// inherit the legacy empty/unknown-to-first fallback used by the user-facing
+// download endpoint.
 func (h *BuiltinHost) ResolveExplicitVariantID(id string) (string, bool) {
+	if replacement, ok := replacedHostedVariants[id]; ok {
+		id = replacement
+	}
 	for _, variant := range h.variants {
 		if variant.ID == id {
 			return variant.ID, true
@@ -1759,7 +1775,7 @@ func (h *BuiltinHost) refineNativeLoadFailure(ctx context.Context, epoch uint64,
 
 func allowlistedHostedModelID(modelID string) string {
 	switch modelID {
-	case "27b", "27b_v2_pq2":
+	case "27b", "27b_v2_pq2", "27b_v25_pq2", "27b_v25_ptq1":
 		return modelID
 	default:
 		return ""
@@ -2710,6 +2726,7 @@ func (h *BuiltinHost) startBootProbeBatch(epoch uint64) {
 			}
 			h.loadMu.Unlock()
 		}
+		go h.reclaimReplacedWeights(epoch)
 	}()
 }
 
@@ -2979,6 +2996,62 @@ func (h *BuiltinHost) cacheVariant(variantID string) (variant hostedVariant, ret
 	return hostedVariant{}, false, false
 }
 
+// reclaimRetryInterval spaces the retries while the engine is busy, for up to reclaimRetryWindow.
+var (
+	reclaimRetryInterval = time.Minute
+	reclaimRetryWindow   = 30 * time.Minute
+)
+
+func replacesRetiredBuild(variantID string) bool {
+	for _, replacement := range replacedHostedVariants {
+		if replacement == variantID {
+			return true
+		}
+	}
+	return false
+}
+
+// reclaimReplacedWeights deletes a retired build's weights once its replacement is verified on disk.
+func (h *BuiltinHost) reclaimReplacedWeights(epoch uint64) {
+	if !h.reclaiming.CompareAndSwap(false, true) {
+		return
+	}
+	defer h.reclaiming.Store(false)
+	for retiredID, replacementID := range replacedHostedVariants {
+		if _, retired, found := h.cacheVariant(retiredID); !found || !retired {
+			continue
+		}
+		deadline := time.Now().Add(reclaimRetryWindow)
+		for {
+			if !h.epochCurrent(epoch) {
+				return
+			}
+			h.loadMu.Lock()
+			state := h.vstate[replacementID]
+			verified := state != nil && state.Downloaded
+			h.loadMu.Unlock()
+			if !verified {
+				break
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			deleted, err := h.EvictVariantCache(ctx, retiredID)
+			cancel()
+			if err == nil {
+				if deleted > 0 {
+					log.Printf("builtin engine: removed %d cached files of retired %s, %s is verified on disk", deleted, retiredID, replacementID)
+				}
+				break
+			}
+			if time.Now().After(deadline) {
+				log.Printf("builtin engine: retired %s weights stay until the next engine start: %v", retiredID, err)
+				break
+			}
+			log.Printf("builtin engine: retired %s weights are kept for now: %v", retiredID, err)
+			time.Sleep(reclaimRetryInterval)
+		}
+	}
+}
+
 // ResolveCacheVariantID reports the build id EvictVariantCache acts on, so a
 // retired build's eviction is never reported under another model's id.
 func (h *BuiltinHost) ResolveCacheVariantID(variantID string) string {
@@ -2989,9 +3062,9 @@ func (h *BuiltinHost) ResolveCacheVariantID(variantID string) string {
 }
 
 // EvictVariantCache is the explicit diagnostic recovery for a corrupted OPFS
-// shard set. It never runs automatically and only changes Go's sticky cache
-// state after the engine confirms deletion. It also reclaims the weights of a
-// retired build (see retiredHostedVariants), which has no panel state.
+// shard set and only changes Go's sticky cache state after the engine
+// confirms deletion. It also reclaims the weights of a retired build (see
+// retiredHostedVariants), which has no panel state, also automatically.
 func (h *BuiltinHost) EvictVariantCache(ctx context.Context, variantID string) (int, error) {
 	release, admissionErr := h.admitEngineOperation(nil)
 	if admissionErr != nil {
@@ -3601,6 +3674,10 @@ func (h *BuiltinHost) runVariantFlow(v hostedVariant, needDownload, cacheOnly bo
 		}
 		h.vstate[v.ID].markDownloaded()
 		h.loadMu.Unlock()
+		// Background engine upkeep runs with the boot probe, never in the deterministic harness.
+		if h.autoProbeCache && replacesRetiredBuild(v.ID) {
+			go h.reclaimReplacedWeights(epoch)
+		}
 	}
 
 	// Load step: exactly one variant owns the engine. A competing load keeps
@@ -5000,6 +5077,9 @@ func (p *hostedChatProvider) generateOnPage(ctx context.Context, system string, 
 		"topK":        topK,
 		"cachePrompt": cachePrompt,
 		"seed":        seed,
+	}
+	if minP, ok := builtinMinP(p.samplingProviderID()); ok {
+		params["minP"] = minP
 	}
 	if prefixRequested {
 		// Only the qualified static-prefix runtime may enable native reuse. The

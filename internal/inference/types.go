@@ -42,9 +42,11 @@ type ChatProvider interface {
 type GenerationProfile string
 
 const (
-	bonsaiBuiltinProviderID   = "builtin:q1"
-	bonsaiBuiltinQ2ProviderID = "builtin:q2"
-	bonsai2BuiltinProviderID  = "builtin:v2_pq2"
+	bonsaiBuiltinProviderID       = "builtin:q1"
+	bonsaiBuiltinQ2ProviderID     = "builtin:q2"
+	bonsai2BuiltinProviderID      = "builtin:v2_pq2"
+	bonsai25PQ2BuiltinProviderID  = "builtin:v25_pq2"
+	bonsai25PTQ1BuiltinProviderID = "builtin:v25_ptq1"
 
 	ProfileChat GenerationProfile = "chat"
 	// ProfileAgent is the measured starting profile for the rebuilt tool loop.
@@ -262,17 +264,17 @@ func profileSampling(profile GenerationProfile) (temperature, topP float64, topK
 
 // profileSamplingForProvider keeps the public/API provider presets stable and
 // applies model-card sampling only to the bundled Bonsai runtimes. The original
-// models use 0.70/0.95/20 for native thinking; Bonsai 2 uses 1.00/0.95/20.
+// models use 0.70/0.95/20 for native thinking; Bonsai 2 and 2.5 use 1.00/0.95/20.
 // Its safety retries must remain strictly hotter than that starting point on
 // every sampling axis so a detected attractor is not retried with a narrower
 // distribution. Constrained generation profiles retain the proven generic
 // low-variance presets until they are measured independently.
 func profileSamplingForProvider(providerID string, profile GenerationProfile) (temperature, topP float64, topK int, seed int64) {
-	if providerID == bonsai2BuiltinProviderID {
+	if isBonsai2Family(providerID) {
 		base, _ := splitGenerationProfile(profile)
 		switch base {
 		case ProfileChat, ProfileAgent, ProfileControl, ProfileIcon:
-			// Official Bonsai 2 card: native thinking starts at 1.0/0.95/20.
+			// Official Bonsai 2 and 2.5 cards: native thinking starts at 1.0/0.95/20.
 			// Explicit call/context sampling overrides still apply downstream.
 			_, _, _, seed := profileSampling(profile)
 			return 1.00, 0.95, 20, seed
@@ -305,6 +307,23 @@ func profileSamplingForProvider(providerID string, profile GenerationProfile) (t
 	default:
 		return profileSampling(profile)
 	}
+}
+
+func isBonsai2Family(providerID string) bool {
+	switch providerID {
+	case bonsai2BuiltinProviderID, bonsai25PQ2BuiltinProviderID, bonsai25PTQ1BuiltinProviderID:
+		return true
+	}
+	return false
+}
+
+// builtinMinP: the Bonsai 2.5 files default min-p to 0.05, their model card asks for 0.
+func builtinMinP(providerID string) (float64, bool) {
+	switch providerID {
+	case bonsai25PQ2BuiltinProviderID, bonsai25PTQ1BuiltinProviderID:
+		return 0, true
+	}
+	return 0, false
 }
 
 // repairGenerationProfile carries the bounded repair-attempt index without

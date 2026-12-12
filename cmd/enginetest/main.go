@@ -7,7 +7,7 @@
 // (and the crash forensics) to stdout. Use it to diagnose machines where the
 // built-in inference misbehaves:
 //
-//	enginetest [-dir <engine dist>] [-ctx 163840] [-variant q1|v2_pq2] [-prompt "..."]
+//	enginetest [-dir <engine dist>] [-ctx 163840] [-variant q1|v25_pq2|v25_ptq1] [-prompt "..."]
 package main
 
 import (
@@ -39,7 +39,7 @@ func main() {
 
 	dir := flag.String("dir", "", "engine dist directory (default: auto-discover)")
 	ctxSize := flag.Int("ctx", 0, "context size (default 163840; lower on small GPUs)")
-	variant := flag.String("variant", "q1", "weight build: q1 | v2_pq2")
+	variant := flag.String("variant", "q1", "weight build: q1 | v25_pq2 | v25_ptq1")
 	prompt := flag.String("prompt", "Hello! Reply with one short sentence.", "test prompt")
 	hidden := flag.Bool("hidden", false, "run the engine window hidden, exactly like the app does")
 	connectOnly := flag.Bool("connect-only", false, "only verify the engine page connects; no model download/load")

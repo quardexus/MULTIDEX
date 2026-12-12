@@ -1,0 +1,102 @@
+[
+  {
+    "id": "27b_v25_pq2",
+    "displayName": "Bonsai 2.5 27B PQ2",
+    "architecture": "qwen35",
+    "source": {
+      "repo": "prism-ml/Ternary-Bonsai-2.5-27B-GGUF",
+      "revision": "28a7093cc25bc151cc2b284c5570f12ce343fdcf",
+      "file": "Ternary-Bonsai-2.5-27B-PQ2_0.gguf",
+      "bytes": 7253354848,
+      "sha256": "103a11c94324029d8bae3f8152f30bba414730064cfb77438f8589db72e1aa85"
+    },
+    "files": [
+      {
+        "path": "Ternary-Bonsai-2.5-27B-PQ2_0.gguf",
+        "bytes": 7253354848,
+        "sha256": "103a11c94324029d8bae3f8152f30bba414730064cfb77438f8589db72e1aa85",
+        "url": "https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF/resolve/28a7093cc25bc151cc2b284c5570f12ce343fdcf/Ternary-Bonsai-2.5-27B-PQ2_0.gguf"
+      }
+    ],
+    "downloadBytes": 7253354848,
+    "contextLength": 262144,
+    "defaultContext": 163840,
+    "cpuFallback": false,
+    "largestTensorBytes": 337715200,
+    "requiredLimits": {
+      "maxStorageBufferBindingSize": 337715200
+    },
+    "chatTemplate": {
+      "bytes": 8952,
+      "sha256": "c3cf9e34abf4f9e36c2d72165aa9c132d3e2a725b6c2586aaa3a8af9d7a81041",
+      "markers": {
+        "think": true,
+        "toolCall": true,
+        "toolResponse": true
+      }
+    },
+    "hybridDimensions": {
+      "fullAttentionInterval": 4,
+      "ssmConvKernel": 4,
+      "ssmGroupCount": 16,
+      "ssmInnerSize": 6144,
+      "ssmStateSize": 128,
+      "ssmTimeStepRank": 48
+    },
+    "nextNTensorCount": 0,
+    "runtimePolicy": {
+      "tokenEmbeddingOnWebGPU": true,
+      "requireSingleWebGPUGraph": true
+    }
+  },
+  {
+    "id": "27b_v25_ptq1",
+    "displayName": "Bonsai 2.5 27B PTQ1",
+    "architecture": "qwen35",
+    "source": {
+      "repo": "prism-ml/Ternary-Bonsai-2.5-27B-GGUF",
+      "revision": "28a7093cc25bc151cc2b284c5570f12ce343fdcf",
+      "file": "Ternary-Bonsai-2.5-27B-PTQ1_0.gguf",
+      "bytes": 5993834848,
+      "sha256": "929560ec9d37cf3cadd4b00cc87b51c570082a628dd830b4692dc0b2ed18dbbe"
+    },
+    "files": [
+      {
+        "path": "Ternary-Bonsai-2.5-27B-PTQ1_0.gguf",
+        "bytes": 5993834848,
+        "sha256": "929560ec9d37cf3cadd4b00cc87b51c570082a628dd830b4692dc0b2ed18dbbe",
+        "url": "https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF/resolve/28a7093cc25bc151cc2b284c5570f12ce343fdcf/Ternary-Bonsai-2.5-27B-PTQ1_0.gguf"
+      }
+    ],
+    "downloadBytes": 5993834848,
+    "contextLength": 262144,
+    "defaultContext": 163840,
+    "cpuFallback": false,
+    "largestTensorBytes": 278118400,
+    "requiredLimits": {
+      "maxStorageBufferBindingSize": 278118400
+    },
+    "chatTemplate": {
+      "bytes": 8952,
+      "sha256": "c3cf9e34abf4f9e36c2d72165aa9c132d3e2a725b6c2586aaa3a8af9d7a81041",
+      "markers": {
+        "think": true,
+        "toolCall": true,
+        "toolResponse": true
+      }
+    },
+    "hybridDimensions": {
+      "fullAttentionInterval": 4,
+      "ssmConvKernel": 4,
+      "ssmGroupCount": 16,
+      "ssmInnerSize": 6144,
+      "ssmStateSize": 128,
+      "ssmTimeStepRank": 48
+    },
+    "nextNTensorCount": 0,
+    "runtimePolicy": {
+      "tokenEmbeddingOnWebGPU": true,
+      "requireSingleWebGPUGraph": true
+    }
+  }
+]

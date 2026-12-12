@@ -13,7 +13,8 @@ and the [model card](https://huggingface.co/prism-ml/Ternary-Bonsai-2-27B-gguf).
 
 This overlay adds PQ2_0 as GGML type 142: 128 weights per 34-byte block. Existing
 Q1_0/type41 (128/18) and Q2_0/type42 (64/18) retain their previous layouts and
-kernels. PTQ1_0/type143 is deliberately not advertised in the catalog.
+kernels. `ptq1.patch`, applied after `fp32-kv.patch`, adds PTQ1_0 as GGML type 143
+for Bonsai 2.5 (see below).
 
 WebGPU limits outstanding submissions to two batches of 64 kernels and drains
 them before admitting another batch. The previous unlimited queue could place
@@ -35,11 +36,42 @@ BF16 get-rows and multiplication decode integer storage into F32 explicitly;
 the actual model's 96 alpha/beta tensors therefore remain on the same GPU graph.
 The shader-f16 fallback also supports these integer-backed formats.
 
+## Bonsai 2.5 and PTQ1_0
+
+Bonsai 2.5 27B ([model card](https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF),
+revision `28a7093c`) ships the same architecture, Hadamard metadata and chat
+template as Bonsai 2 in two ternary packings. Its PQ2_0 file uses the existing
+PQ2 kernels; its GDN alpha/beta projections are plain F32 instead of BF16.
+Its PTQ1_0 file packs the same trits densely: a 28-byte block holds 128 weights
+as 24 `qs` bytes of five base-3 trits, 2 `qh` bytes of four, and one FP16 scale
+(1.75 bits per weight). `qs[b]` holds weights `b + 16n` for `b < 16` and
+`64 + b + 8n` above; `qh[h]` holds `120 + h + 2n`. A trit is
+`((byte * 3^n mod 256) * 3) >> 8`, minus one.
+
+The reference quantizer, dequantizer and row quantizer come verbatim from the
+Prism release cited above; the CPU dot product dequantizes a block and
+accumulates in double, as the PQ2 one does. The WebGPU kernels are our own:
+get-rows decodes a whole block, the matrix-vector kernel gives each of 16
+threads the weights `t + 16i` (five trits of `qs[t]`, two or three of
+`qs[16 + t % 8]` and, from `t = 8`, one of `qh`), and the tiled kernel decodes
+four aligned weights from one 32-bit load. PTQ1_0 sorts after the K-quants, so
+the shader library routes it to the 128-weight block size and the legacy
+output count explicitly. The no-shader-f16 path rewrites these kernels like
+every other one.
+
+The rebuilt payload (`wllama.wasm` 8,068,322 bytes; `wllama.js` unchanged at
+139,213 bytes) was reproduced byte for byte by a cold build from a fresh pinned
+checkout with the five tracked patches, without `-WriteContract`.
+
 ## Verification
 
 Qualification harnesses and synthetic test fixtures are maintained outside this
 core source distribution. When qualifying a native rebuild with an external
-harness, the following environment flags control backend and cache modes:
+harness, the following environment flags control backend and cache modes.
+Without `BONSAI2_PACK`, `BONSAI2_ALPHA_BETA` or `BONSAI2_LEGACY` the numerical
+test runs three cases: Bonsai 2 (PQ2, BF16 alpha/beta) and both Bonsai 2.5
+packings (PQ2 and PTQ1, F32 alpha/beta); `BONSAI2_PACK=pq2|ptq1` and
+`BONSAI2_ALPHA_BETA=bf16|f32` pick one:
 `BONSAI2_NATIVE_TEST=1`,
 `BONSAI2_NATIVE_BACKEND=wasm` or `webgpu`, and `BONSAI2_BLOCK=128` or `1024`.
 `BONSAI2_LEGACY=q1|q2` selects the legacy pair;

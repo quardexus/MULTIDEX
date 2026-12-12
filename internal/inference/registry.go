@@ -447,9 +447,11 @@ func (s *Registry) Resolve(ctx context.Context, providerID, model string) (ChatP
 	case "builtin":
 		// Built-in models run only in the engine page Multidex starts and
 		// owns (builtinhost.go). The picker id carries the weight build
-		// ("builtin:q1"/"builtin:v2_pq2"); the legacy "builtin:bonsai" id
-		// resolves to the first variant. A retired or unknown build such as
-		// "builtin:q2" is refused rather than served by another model. Without
+		// ("builtin:q1"/"builtin:v25_pq2"/"builtin:v25_ptq1"); the legacy
+		// "builtin:bonsai" id resolves to the first variant and Bonsai 2's
+		// "builtin:v2_pq2" to its replacement, Bonsai 2.5 PQ2. Another retired
+		// or unknown build such as "builtin:q2" is refused rather than served
+		// by another model. Without
 		// a connected engine page the call is refused as unavailable and never
 		// falls back to another endpoint: 127.0.0.1:1234, the retired
 		// bonsai-local-api bridge, is where LM Studio and other unrelated
@@ -458,13 +460,14 @@ func (s *Registry) Resolve(ctx context.Context, providerID, model string) (ChatP
 		if host == nil {
 			return nil, newBuiltinUnavailable(nil, providerID, BuiltinUnavailableNoEngine, nil)
 		}
-		if _, ok := host.ResolveRequestedVariantID(id); !ok {
+		resolved, ok := host.ResolveRequestedVariantID(id)
+		if !ok {
 			return nil, fmt.Errorf("built-in model %q is not available", providerID)
 		}
 		if !host.PageConnected() {
 			return nil, newBuiltinUnavailable(host, providerID, BuiltinUnavailableNotConnected, errHostedPageNotConnected)
 		}
-		return newHostedVariantChatProvider(host, id), nil
+		return newHostedVariantChatProvider(host, resolved), nil
 
 	case "cli":
 		// The picker offered this agent from the same snapshot — no need to

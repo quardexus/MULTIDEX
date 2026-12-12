@@ -9,6 +9,9 @@ const sizeGB = bytes => `${(bytes / 1e9).toFixed(1)} GB`;
 const storageRead = key => { try { return localStorage.getItem(key); } catch { return null; } };
 const storageGet = key => storageRead(key) || '';
 const storageSet = (key, value) => { try { localStorage.setItem(key, value); } catch { /* optional preference */ } };
+// Bonsai 2 left the list; its saved routes run on Bonsai 2.5 PQ2, the build that replaced it.
+const replacedProviders = new Map([['builtin:v2_pq2', 'builtin:v25_pq2']]);
+export const currentProviderID = id => replacedProviders.get(String(id || '')) || String(id || '');
 
 // Claude's literal `default` clears a native override; omitting --model keeps
 // the CLI's own selection. Offer the latter once, while preserving explicit
@@ -122,7 +125,7 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
   // follows the existing history-mode visibility rules.
   const nativeBar = button?.parentNode;
   nativeBar?.parentNode?.insertBefore(nativeError, nativeBar.nextSibling);
-  let state = null, selection = {provider: storageGet('agent-provider'), model: '', effort: ''}, effortCatalog = null, exactModel = false;
+  let state = null, selection = {provider: currentProviderID(storageGet('agent-provider')), model: '', effort: ''}, effortCatalog = null, exactModel = false;
   let pendingModelChoice = '', inheritedModelCandidate = '';
   // A remembered effort whose model's facts are not known yet (a model picked
   // from the early names list, a provider chosen before its facts arrive, a
@@ -329,7 +332,7 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
     const rememberEffort = persist && !Object.prototype.hasOwnProperty.call(value, 'effort')
       || !!pendingModelChoice && pendingModelChoice === value.provider;
     exactModel = persist ? false : preserveDefault;
-    const next = {provider: String(value.provider || ''), model: String(value.model || ''), effort: String(value.effort || '')};
+    const next = {provider: currentProviderID(value.provider), model: String(value.model || ''), effort: String(value.effort || '')};
     if (next.provider !== selection.provider || persist) inheritedModelCandidate = '';
     if (next.provider !== selection.provider) pendingModelChoice = '';
     if (next.provider !== selection.provider || next.model !== selection.model) pendingEffort = null;
@@ -664,12 +667,12 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
       // very model a remembered effort waits for, with no effort, changes
       // nothing, so the wait goes on: a new chat adopting the composer's route,
       // then re-applying it as its running turn. A switch decides ownership.
-      const echo = !!pendingEffort && pendingEffort.provider === String(value?.provider || '') &&
+      const echo = !!pendingEffort && pendingEffort.provider === currentProviderID(value?.provider) &&
         pendingEffort.model === String(value?.model || '') && !value?.effort;
       pendingModelChoice = ''; if (!echo) pendingEffort = null;
       exactModel = (modelOrigin !== 'inherited' || String(value?.provider || '').startsWith('cli:')) && Object.prototype.hasOwnProperty.call(value || {}, 'model');
       inheritedModelCandidate = exactModel ? '' : String(value?.model || '');
-      const next = {provider: String(value?.provider || ''), model: String(value?.model || ''), effort: String(value?.effort || '')};
+      const next = {provider: currentProviderID(value?.provider), model: String(value?.model || ''), effort: String(value?.effort || '')};
       if (next.provider !== selection.provider || next.model !== selection.model || next.effort !== selection.effort) {
         if (next.provider !== selection.provider) autoLoad = null;
         ++routeRevision;

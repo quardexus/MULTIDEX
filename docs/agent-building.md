@@ -283,16 +283,23 @@ API can update an edited profile explicitly to `tools/8`. Stale profile referenc
 and editor revisions receive a conflict. Earlier binaries cannot create sessions
 from the new profile; releases are immutable and recovery is by a newer release.
 
-The built-in model list offers Bonsai 27B Q1 and Bonsai 2 27B PQ2. The
-first-generation ternary Bonsai 27B Q2 is no longer offered, even when the
+The built-in model list offers Bonsai 27B Q1 and Bonsai 2.5 27B in its two
+ternary packings, PQ2 (`builtin:v25_pq2`, 7.3 GB) and PTQ1 (`builtin:v25_ptq1`,
+6.0 GB). Bonsai 2 27B PQ2 is no longer offered: a saved selection or route
+naming `builtin:v2_pq2` runs on Bonsai 2.5 PQ2, and its weights are deleted
+from the engine cache once Bonsai 2.5 PQ2 is downloaded and verified. The
+first-generation ternary Bonsai 27B Q2 is not offered either, even when the
 engine manifest still lists it: a saved selection or route naming `builtin:q2`
 stays explicit and shows as unavailable instead of switching to another model,
 and sending on it is refused with a visible message. Weights already downloaded
 for it stay in the engine cache; the diagnostic
 `POST /api/v1/debug/agent/builtin/cache/evict` with `{"variant":"q2"}` can still
 reclaim them.
-The qualified native runtime implements PQ2, signed Hadamard transforms and
-BF16 WebGPU operations. Q1 model identities, URLs, hashes and downloaded caches
-are preserved. The native contract pins the precise source patches and WASM/JS
-bytes; packaging refuses an unqualified engine. See
-[Bonsai 2 qualification](../scripts/bonsai-prefix-native/BONSAI2.md).
+Bonsai 2.5 samples as its model card asks: 1.0/0.95/20 for native thinking and
+min-p 0, which the host sends explicitly because the model files default it to
+0.05.
+The qualified native runtime implements PQ2 and PTQ1, signed Hadamard
+transforms and BF16 WebGPU operations. Q1 model identities, URLs, hashes and
+downloaded caches are preserved. The native contract pins the precise source
+patches and WASM/JS bytes; packaging refuses an unqualified engine. See
+[Bonsai 2 and 2.5 qualification](../scripts/bonsai-prefix-native/BONSAI2.md).

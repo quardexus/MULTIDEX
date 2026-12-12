@@ -16,6 +16,7 @@ const { applyBonsaiCacheOnlyPatch } = require('./bonsai-cache-only-patch');
 const { applyBonsaiStructuredOutputPatch } = require('./bonsai-structured-output-patch');
 const { applyBonsaiPrefixCachePatch, readNativePayload } = require('./bonsai-prefix-cache-patch');
 const { applyBonsai2RuntimePatch } = require('./bonsai2-runtime-patch');
+const { applyBonsai25RuntimePatch } = require('./bonsai25-runtime-patch');
 const { applyBonsaiContextWindowPatch } = require('./bonsai-context-window-patch');
 
 function resolveBuiltinEngineDist(appRoot) {
@@ -67,6 +68,7 @@ function prepareBuiltinEngine({
   let structuredOutputPatch = null;
   let prefixCachePatch = null;
   let bonsai2Patch = null;
+  let bonsai25Patch = null;
   let contextWindowPatch = null;
   try {
     fs.cpSync(engineDist, staging, {
@@ -102,7 +104,10 @@ function prepareBuiltinEngine({
     bonsai2Patch = applyBonsai2RuntimePatch(staging, {
       nativeContract: nativePayload.contract, prefixReceipt: prefixCachePatch,
     });
-    contextWindowPatch = applyBonsaiContextWindowPatch(staging, bonsai2Patch, nativePayload.contract);
+    bonsai25Patch = applyBonsai25RuntimePatch(staging, {
+      nativeContract: nativePayload.contract, previous: bonsai2Patch,
+    });
+    contextWindowPatch = applyBonsaiContextWindowPatch(staging, bonsai25Patch, nativePayload.contract);
     const childEnv = { ...process.env, GOWORK: resolveReleaseGoWork(appRoot) };
     delete childEnv.UPDATE_SIGNING_KEY;
     delete childEnv.AUTHOR_SIGNING_KEY;
@@ -131,6 +136,7 @@ function prepareBuiltinEngine({
     structuredOutputPatch,
     prefixCachePatch,
     bonsai2Patch,
+    bonsai25Patch,
     contextWindowPatch,
     cleanup,
   };

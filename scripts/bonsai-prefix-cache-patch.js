@@ -114,7 +114,7 @@ function readNativePayload(root = path.resolve(__dirname, '../../.release-deps/b
     if (bytes.length !== expected.bytes || sha256(bytes) !== expected.sha256) throw new Error(`Prefix native artifact SHA-256 mismatch: ${name}`);
     assets[name] = bytes;
   }
-  for (const name of ['base.patch', 'prefix.patch', 'bonsai2.patch', 'fp32-kv.patch']) {
+  for (const name of ['base.patch', 'prefix.patch', 'bonsai2.patch', 'fp32-kv.patch', 'ptq1.patch']) {
     if (sha256(fs.readFileSync(path.join(__dirname, 'bonsai-prefix-native', name))) !== contract.patches[name]) throw new Error(`Prefix native source patch SHA-256 mismatch: ${name}`);
   }
   const identity = sha256(Buffer.concat([contractBytes, Buffer.from(normalize(waveCutPrefixCompletion.toString())),

@@ -52,7 +52,7 @@ type BuiltinStatus struct {
 
 // BuiltinVariantStatus is one selectable weight build row in the panel.
 type BuiltinVariantStatus struct {
-	ID          string  `json:"id"` // "q1" | "v2_pq2"
+	ID          string  `json:"id"` // "q1" | "v25_pq2" | "v25_ptq1"
 	Label       string  `json:"label"`
 	Bytes       int64   `json:"bytes"`
 	State       string  `json:"state"` // idle|downloading|downloaded|loading|loaded|error

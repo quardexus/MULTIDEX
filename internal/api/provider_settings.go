@@ -325,7 +325,7 @@ func (s *Server) handleAgentBuiltinUnload(w http.ResponseWriter, _ *http.Request
 }
 
 // handleAgentBuiltinDownload starts the built-in model download for the
-// requested weight build ({"variant":"q1"|"v2_pq2"}, defaults to the first).
+// requested weight build ({"variant":"q1"|"v25_pq2"|"v25_ptq1"}, defaults to the first).
 // A named build the host no longer offers (the retired "q2") is refused, never
 // replaced by another model. The call returns immediately; progress is polled
 // via handleAgentBuiltinStatus. Downloads of different variants run in

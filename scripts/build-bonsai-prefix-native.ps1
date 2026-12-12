@@ -62,11 +62,12 @@ if ((& git -C $EmsdkRoot rev-parse HEAD) -ne $emsdkRevision) { throw 'The pinned
 $emsdkReleases = Get-Content -LiteralPath (Join-Path $EmsdkRoot 'emscripten-releases-tags.json') -Raw | ConvertFrom-Json
 if ($emsdkReleases.releases.$emscriptenVersion -ne $emscriptenRelease) { throw 'Unexpected Emscripten release revision' }
 
-$patchNames = @('base.patch', 'prefix.patch', 'bonsai2.patch', 'fp32-kv.patch')
+$patchNames = @('base.patch', 'prefix.patch', 'bonsai2.patch', 'fp32-kv.patch', 'ptq1.patch')
 $contract = $null
 if (Test-Path -LiteralPath $contractPath) { $contract = Get-Content -LiteralPath $contractPath -Raw | ConvertFrom-Json }
 if (!$WriteContract -and !$contract) { throw 'The reviewed native contract is missing' }
 if (!$WriteContract -and $contract.fp32QuantizedKv -ne 'q4_0-flash/1') { throw 'The reviewed native FP32 quantized KV capability is missing' }
+if (!$WriteContract -and $contract.ptq1 -ne 'ptq1-webgpu/1') { throw 'The reviewed native PTQ1_0 capability is missing' }
 $toolchainFiles = [ordered]@{}
 foreach ($relative in @('upstream/bin/clang.exe', 'upstream/bin/wasm-ld.exe', 'upstream/bin/wasm-opt.exe',
     'upstream/bin/wasm-emscripten-finalize.exe', 'upstream/emscripten/emcc.py', 'upstream/emscripten/tools/link.py')) {
@@ -153,7 +154,7 @@ foreach ($name in @('wllama.js', 'wllama.wasm')) {
 if ($WriteContract) {
     $patches = [ordered]@{}
     foreach ($name in $patchNames) { $patches[$name] = Hash-File (Join-Path $patchRoot $name) }
-    $next = [ordered]@{version='wavecut-static-prefix-native/1'; bonsai2='pq2-hadamard-bf16-webgpu/1'; fp32QuantizedKv='q4_0-flash/1'; wllamaRevision=$wllamaRevision; llamaCppRevision=$llamaRevision;
+    $next = [ordered]@{version='wavecut-static-prefix-native/1'; bonsai2='pq2-hadamard-bf16-webgpu/1'; fp32QuantizedKv='q4_0-flash/1'; ptq1='ptq1-webgpu/1'; wllamaRevision=$wllamaRevision; llamaCppRevision=$llamaRevision;
         emscripten=$emscriptenVersion; emsdkRevision=$emsdkRevision; emscriptenRelease=$emscriptenRelease;
         llvmDeterminismFix='fd76c9bdf10383ae536d8c504dafe3bd91947d83'; cmake='3.31.8'; ninja='1.12.1'; dawnTag='v20260317.182325'; dawnSha256=$dawnSha;
         upstreamPatchSha256='c104c8424d58c63728eaa158374ec6ccbd1d6fea362a22f58b7a292fe0c6d186';
