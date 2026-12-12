@@ -120,6 +120,14 @@ func unwrapOllamaReplyEnvelope(raw string) (string, bool) {
 	return canonical, true
 }
 
+// EnvelopeToolCall converts one complete envelope call into the protocol's tool_call text.
+func EnvelopeToolCall(raw string) (string, bool) {
+	if fields, ok := singleJSONObject(raw); !ok || len(fields) != 1 || fields["call"] == nil {
+		return "", false
+	}
+	return unwrapOllamaReplyEnvelope(raw)
+}
+
 // singleJSONObject decodes text that is exactly one JSON object.
 func singleJSONObject(text string) (map[string]json.RawMessage, bool) {
 	dec := json.NewDecoder(strings.NewReader(text))

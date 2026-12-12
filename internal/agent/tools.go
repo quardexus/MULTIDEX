@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/quardexus/multidex/internal/agent/subagents"
 	"github.com/quardexus/multidex/internal/appcontract"
 	"github.com/quardexus/multidex/internal/inference"
 )
@@ -192,6 +193,7 @@ func (s *Service) runTools(ctx context.Context, conv *conversation, run *activeT
 	var planReview planReconciliation
 	var savedLoop *quotaToolLoop
 	retiredBudgetRetry, retiredBudgetNotice := false, false
+	emptyReplyRetried := false
 	const retiredBudgetContinuation = "[Multidex continuation] The former tool-action count limit has been removed. Continue the unfinished request using the saved results and plan. Do not repeat completed actions."
 	resumingFallback := run.fallbackResumeLoop != nil
 	if resumingFallback {
@@ -387,6 +389,14 @@ func (s *Service) runTools(ctx context.Context, conv *conversation, run *activeT
 				messages = continuedMessages
 				continue
 			}
+			// One retry when the call was left in the reasoning; that call itself never runs.
+			if recoverTools && !emptyReplyRetried && strings.TrimSpace(result.Text) == "" && ctx.Err() == nil && subagents.ProviderMode(executionTurn(attempt).Provider) == subagents.Own {
+				if tool := reasoningToolCall(liveReasoning(conv, run), turn.Mode); tool != "" {
+					emptyReplyRetried = true
+					messages = append(messages, emptyReplyCallNotice(tool))
+					continue
+				}
+			}
 			if !planReview.attempted && strings.TrimSpace(result.Text) != "" && len(result.Text) <= maxOutputBytes && ctx.Err() == nil {
 				if afterStep, needed := needsTaskPlanReview(conv, run, turn.Mode); needed {
 					planReview.attempted, planReview.pending, planReview.afterStep = true, true, afterStep
@@ -411,6 +421,7 @@ func (s *Service) runTools(ctx context.Context, conv *conversation, run *activeT
 			}
 			return result, nil
 		}
+		emptyReplyRetried = false
 		conv.mu.Lock()
 		number := len(conv.turns[len(conv.turns)-1].Steps) + 1
 		completionID := conv.turns[len(conv.turns)-1].CompletionID

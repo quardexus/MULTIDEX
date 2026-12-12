@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 
 	"github.com/quardexus/multidex/internal/inference"
 )
@@ -33,6 +34,52 @@ func toolInputFailure(mode, name string, input map[string]interface{}, err error
 		receipt.Error.Hint = hint
 	}
 	return receipt
+}
+
+// reasoningToolCall names a complete, known tool call that ends the reasoning; that call is never executed.
+func reasoningToolCall(reasoning, mode string) string {
+	text := strings.TrimSpace(reasoning)
+	if unfenced := strings.TrimRight(text, "`"); len(text)-len(unfenced) >= 3 {
+		text = strings.TrimSpace(unfenced)
+	}
+	if !strings.HasSuffix(text, "}") {
+		return ""
+	}
+	for end, lines := len(text), 0; end > 0 && lines < 256; lines++ {
+		start := strings.LastIndexByte(text[:end], '\n') + 1
+		if line := strings.TrimLeft(text[start:end], " \t"); strings.HasPrefix(line, "{") {
+			at := end - len(line)
+			if at+mixedJSONSpan(text[at:]) == len(text) {
+				return reasoningCallName(text[at:], mode)
+			}
+		}
+		end = start - 1
+	}
+	return ""
+}
+
+func reasoningCallName(candidate, mode string) string {
+	if canonical, ok := inference.EnvelopeToolCall(candidate); ok {
+		candidate = canonical
+	}
+	if request, err := parseToolReplyForMode(candidate, mode); err == nil && request != nil {
+		return request.Name
+	}
+	return ""
+}
+
+// emptyReplyCallNotice asks the model once to send the call it left in its reasoning.
+func emptyReplyCallNotice(tool string) inference.Message {
+	return inference.Message{Role: "user", Content: "[Multidex] Your reply was empty. Your reasoning ended with a call to " + tool + ", but only the reply is read, so nothing was executed. If you still intend that call, send it as your reply now; otherwise answer the user."}
+}
+
+func liveReasoning(conv *conversation, run *activeTurn) string {
+	conv.mu.Lock()
+	defer conv.mu.Unlock()
+	if conv.active != run {
+		return ""
+	}
+	return conv.live.Reasoning
 }
 
 func appendToolObservation(messages []inference.Message, step ToolStep, notice string) []inference.Message {
