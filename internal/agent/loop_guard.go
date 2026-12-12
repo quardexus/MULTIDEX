@@ -18,8 +18,8 @@ const (
 	minLoopCycleDisplayRunes = 16
 	loopHashBase             = uint64(0x9e3779b185ebca87)
 
-	// Degenerate cycles — one or two distinct tokens looping ("12 22 12 22…",
-	// endless dashes) — never pass the ≥3-distinct-words credibility gate of
+	// Degenerate cycles — a few distinct tokens looping ("12 22 12 22…",
+	// endless dashes, "]}}]}}…") — never pass the ≥3-distinct-words credibility gate of
 	// the semantic level, so they get their own strict-period tracker. Both
 	// bounds must hold before a trip: enough completed copies to rule out a
 	// stutter, and enough visible mass to rule out legitimate short runs —
@@ -28,6 +28,8 @@ const (
 	// unheard of; a looping one produces it within seconds.
 	degenerateLoopMinRepeats = 24
 	degenerateLoopMinRunes   = 512
+	// Periods from 3 up to this count only cycles without words, such as an endless "]}}".
+	degenerateLoopMaxPeriod = 16
 )
 
 type modelLoop struct {
@@ -57,11 +59,11 @@ type semanticLoopDetector struct {
 	// is the length (in tokens) of the current suffix satisfying
 	// token[i] == token[i-p]; runRunes carries its display mass. Independent
 	// of the bounded token window, so a rebuild never resets them.
-	seenTokens int
-	prevTok    [2]string
-	prevRunes  [2]int
-	runTokens  [2]int
-	runRunes   [2]int
+	seenTokens  int
+	recentTok   [degenerateLoopMaxPeriod]string
+	recentRunes [degenerateLoopMaxPeriod]int
+	runTokens   [degenerateLoopMaxPeriod]int
+	runRunes    [degenerateLoopMaxPeriod]int
 }
 
 func (d *semanticLoopDetector) Write(text string) *modelLoop {
@@ -123,42 +125,45 @@ func (d *semanticLoopDetector) flushWord() *modelLoop {
 }
 
 // observeDegenerate maintains the strict-period suffix counters and trips on
-// vocabulary-poor cycles the semantic level deliberately ignores. A period-1
-// cycle also satisfies the period-2 recurrence, so the tighter period always
-// trips first. O(1) per token.
+// vocabulary-poor cycles the semantic level deliberately ignores. A cycle also
+// satisfies the recurrences of its multiples, so the tightest period trips
+// first. O(degenerateLoopMaxPeriod) per token.
 func (d *semanticLoopDetector) observeDegenerate(token string) *modelLoop {
 	runes := len([]rune(token))
-	if d.seenTokens >= 1 && token == d.prevTok[1] {
-		d.runTokens[0]++
-		d.runRunes[0] += runes
-	} else {
-		d.runTokens[0] = 1
-		d.runRunes[0] = runes
+	for period := 1; period <= degenerateLoopMaxPeriod; period++ {
+		if d.seenTokens >= period && token == d.recentTok[(d.seenTokens-period)%degenerateLoopMaxPeriod] {
+			d.runTokens[period-1]++
+			d.runRunes[period-1] += runes
+			continue
+		}
+		// The newest period tokens are trivially periodic; the run restarts there.
+		tail := min(d.seenTokens, period-1)
+		d.runTokens[period-1] = tail + 1
+		d.runRunes[period-1] = runes
+		for back := 1; back <= tail; back++ {
+			d.runRunes[period-1] += d.recentRunes[(d.seenTokens-back)%degenerateLoopMaxPeriod]
+		}
 	}
-	if d.seenTokens >= 2 && token == d.prevTok[0] {
-		d.runTokens[1]++
-		d.runRunes[1] += runes
-	} else if d.seenTokens >= 1 {
-		// A fresh two-token tail is trivially period-2; the run restarts here.
-		d.runTokens[1] = 2
-		d.runRunes[1] = d.prevRunes[1] + runes
-	} else {
-		d.runTokens[1] = 1
-		d.runRunes[1] = runes
-	}
-	d.prevTok[0], d.prevRunes[0] = d.prevTok[1], d.prevRunes[1]
-	d.prevTok[1], d.prevRunes[1] = token, runes
+	d.recentTok[d.seenTokens%degenerateLoopMaxPeriod] = token
+	d.recentRunes[d.seenTokens%degenerateLoopMaxPeriod] = runes
 	d.seenTokens++
-	if d.runTokens[0] >= degenerateLoopMinRepeats && d.runRunes[0] >= degenerateLoopMinRunes {
-		d.loop = &modelLoop{PeriodTokens: 1}
-	} else if d.runTokens[1] >= 2*degenerateLoopMinRepeats && d.runRunes[1] >= degenerateLoopMinRunes {
-		d.loop = &modelLoop{PeriodTokens: 2}
-	}
-	if d.loop != nil {
-		copy := *d.loop
-		return &copy
+	for period := 1; period <= degenerateLoopMaxPeriod; period++ {
+		if d.runTokens[period-1] >= period*degenerateLoopMinRepeats && d.runRunes[period-1] >= degenerateLoopMinRunes && (period <= 2 || d.wordlessCycle(period)) {
+			d.loop = &modelLoop{PeriodTokens: period}
+			copy := *d.loop
+			return &copy
+		}
 	}
 	return nil
+}
+
+func (d *semanticLoopDetector) wordlessCycle(period int) bool {
+	for back := 1; back <= period; back++ {
+		if tokenHasLetterOrDigit(d.recentTok[(d.seenTokens-back)%degenerateLoopMaxPeriod]) {
+			return false
+		}
+	}
+	return true
 }
 
 func (d *semanticLoopDetector) appendToken(token string) *modelLoop {
