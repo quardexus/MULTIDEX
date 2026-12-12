@@ -227,10 +227,8 @@ func validateAgentSchedule(spec agentScheduleSpec) error {
 	if len(spec.Effort) > 32 {
 		return scheduleError("invalid", "effort is too long")
 	}
-	if spec.Provider != "" {
-		if _, err := subagents.ResolveMode("", spec.Provider); err != nil {
-			return scheduleError("invalid", err.Error())
-		}
+	if spec.Provider != "" && subagents.ProviderMode(spec.Provider) == "" {
+		return scheduleError("invalid", "provider must be a route id such as api:<id>, local:<id>, builtin:<id> or cli:<id>; omit it to use this conversation's provider")
 	}
 	return agent.ValidateFallbackRoute(spec.Fallback)
 }
