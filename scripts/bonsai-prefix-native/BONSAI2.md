@@ -19,7 +19,8 @@ for Bonsai 2.5 (see below).
 WebGPU limits outstanding submissions to two batches of 64 kernels and drains
 them before admitting another batch. The previous unlimited queue could place
 the entire graph behind a 30-second fence even on a progressing, busy GPU.
-The 30-second watchdog and native queue/device errors remain unchanged. This
+The watchdog and native queue/device errors remain unchanged here; `gpu-wait.patch`,
+applied last, later raised the watchdog from 30 seconds to 10 minutes. This
 changes scheduling, not the model math or snapshot layout. The queue budget is
 printed in the native backend report for verification.
 

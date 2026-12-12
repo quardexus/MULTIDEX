@@ -62,7 +62,7 @@ if ((& git -C $EmsdkRoot rev-parse HEAD) -ne $emsdkRevision) { throw 'The pinned
 $emsdkReleases = Get-Content -LiteralPath (Join-Path $EmsdkRoot 'emscripten-releases-tags.json') -Raw | ConvertFrom-Json
 if ($emsdkReleases.releases.$emscriptenVersion -ne $emscriptenRelease) { throw 'Unexpected Emscripten release revision' }
 
-$patchNames = @('base.patch', 'prefix.patch', 'bonsai2.patch', 'fp32-kv.patch', 'ptq1.patch')
+$patchNames = @('base.patch', 'prefix.patch', 'bonsai2.patch', 'fp32-kv.patch', 'ptq1.patch', 'gpu-wait.patch')
 $contract = $null
 if (Test-Path -LiteralPath $contractPath) { $contract = Get-Content -LiteralPath $contractPath -Raw | ConvertFrom-Json }
 if (!$WriteContract -and !$contract) { throw 'The reviewed native contract is missing' }

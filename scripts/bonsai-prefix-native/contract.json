@@ -32,7 +32,8 @@
     "prefix.patch": "cded5624b1cda79e171134956566bf39ce2c4e98305435704eb5ce2a54f1c7c0",
     "bonsai2.patch": "6b77dbc60a353f9ff3e73ee9f78bf71d4bf397be77c4fa0b7b877be8e6f31255",
     "fp32-kv.patch": "937468b3af2641e9f125d7445128b7f02a2863ddf4544007d927be9fcb10b502",
-    "ptq1.patch": "a8bd0857ac163d1112bbc1e3f897170d8ff0eb88d2f9c195a29296685a43947e"
+    "ptq1.patch": "a8bd0857ac163d1112bbc1e3f897170d8ff0eb88d2f9c195a29296685a43947e",
+    "gpu-wait.patch": "5d30e46f435dd702c8a4770e83e1af0d86194fc53067900f883a60280812fc64"
   },
   "sourceFiles": {
     "CMakeLists.txt": "00276393a5b15062f9b13ddab89950a9710a05cff1ce3a99e4404ee60b3f29ee",
@@ -47,7 +48,7 @@
     "llama.cpp/ggml/src/ggml-quants.h": "ad883289fae7235d4a05c340375e5ed9e8ebc27c3f4c4d100ea6fb18082231a3",
     "llama.cpp/ggml/src/ggml-webgpu/ggml-webgpu-fp32-compat.hpp": "6bb355d6ab0dde229c430e78cd53921f297fefaa460ac4654f1a87d8fa5d3198",
     "llama.cpp/ggml/src/ggml-webgpu/ggml-webgpu-shader-lib.hpp": "872dd33b0591c5aa223076d8c14b1d57921fdb204b7bfabd245566193663a8a8",
-    "llama.cpp/ggml/src/ggml-webgpu/ggml-webgpu.cpp": "737e7639fa7f2b5c7de098ed8d44cfb05d83d3fe88d0ce1ccb69e8e2862bfa99",
+    "llama.cpp/ggml/src/ggml-webgpu/ggml-webgpu.cpp": "4ee47f8af6ff869bf0804c13b73cff19ec97c34233b474b1f366211d08815284",
     "llama.cpp/ggml/src/ggml-webgpu/wgsl-shaders/flash_attn_tile.wgsl": "6e943ed4044510c64ce4827419dc38c2c35ccbb8997a41255323665a26e61171",
     "llama.cpp/ggml/src/ggml-webgpu/wgsl-shaders/flash_attn_vec_blk.wgsl": "060bb9f54fa8c06b961b53abbc047b9cabcbc41890097e641d4e42e38e16245e",
     "llama.cpp/ggml/src/ggml-webgpu/wgsl-shaders/flash_attn_vec_split.wgsl": "92fbaa443bee09c7bce0358f7f0eaca92cd1cc777dcfc46e52a160773bcc598c",
@@ -81,7 +82,7 @@
     },
     "wllama.wasm": {
       "bytes": 8068322,
-      "sha256": "8aaa877b8fee6a832ff8021bd3dc18365ba9b70bbd20226a0d69377e4767710f"
+      "sha256": "d428106ebbc241bb9251a9432473fddf99150089be4f93188ffe10086ffd28d8"
     }
   }
 }

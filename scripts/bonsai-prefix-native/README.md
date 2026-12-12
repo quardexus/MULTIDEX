@@ -77,7 +77,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-bonsai-prefix-
   -Ninja C:/toolchain/ninja/ninja.exe
 ```
 
-The default source and output trees are ignored `.release-deps/kv-native-toolchain/wllama` and `.release-deps/bonsai-prefix-native`. An existing reviewed checkout requires `-PreparedSource`; a fresh checkout applies the five tracked patches in order: base, prefix, Bonsai 2, FP32 KV and PTQ1_0 (Bonsai 2.5). Each SDK uses its own `build-prefix-<emscripten-version>-wasm64` directory, so cached compilers and objects from an older toolchain cannot be reused. The wasm64, pthread and exception ABI flags are supplied before CMake's compiler probes, which prevents implicit wasm32 libraries from entering a wasm64 link. `-WriteContract` is for intentionally reviewing/repinning a source/toolchain change, not ordinary release builds. Without it, any patch/source/toolchain/binary drift fails the build. Native compilation can take several minutes.
+The default source and output trees are ignored `.release-deps/kv-native-toolchain/wllama` and `.release-deps/bonsai-prefix-native`. An existing reviewed checkout requires `-PreparedSource`; a fresh checkout applies the six tracked patches in order: base, prefix, Bonsai 2, FP32 KV, PTQ1_0 (Bonsai 2.5) and the GPU wait ceiling. Each SDK uses its own `build-prefix-<emscripten-version>-wasm64` directory, so cached compilers and objects from an older toolchain cannot be reused. The wasm64, pthread and exception ABI flags are supplied before CMake's compiler probes, which prevents implicit wasm32 libraries from entering a wasm64 link. `-WriteContract` is for intentionally reviewing/repinning a source/toolchain change, not ordinary release builds. Without it, any patch/source/toolchain/binary drift fails the build. Native compilation can take several minutes.
 
 The initial 2026-09-22 prefix qualification, before the Bonsai 2 overlay, built the reviewed source and two patches in independent fresh source/build/output trees (`prefix-sdk6-a` and `prefix-sdk6-b`). Both produced byte-identical JS (139,049 bytes) and WASM (7,999,989 bytes). The independently generated contracts were also byte-identical; a subsequent ordinary build of the second tree passed the first contract without `-WriteContract`. The current three-patch artifact has its own hashes and qualification in `contract.json` and `bonsai2-qualification.json`. The 2026-09-26 dialog park revision (only `prefix.patch` changed) was repinned with `-WriteContract` in the prepared tree, then rebuilt cold from a fresh pinned checkout with the three tracked patches; that build passed the contract without `-WriteContract`, with byte-identical JS (139,049 bytes, unchanged) and WASM (8,042,158 bytes).
 
@@ -87,6 +87,13 @@ the same JS (139,049 bytes) and WASM (8,042,264 bytes). The native queue regress
 compiles the actual admission functions against a deterministic slow queue (with
 `BONSAI_NATIVE_SOURCE_ROOT=<prepared tree>`) and checks ordered completion of a
 graph longer than the watchdog and propagation of a real queue failure.
+`gpu-wait.patch` (2026-12-12), applied last, raises the WebGPU wait ceiling
+from 30 seconds to 10 minutes. The first graph also waits for the WGSL pipeline
+compiles, and on a busy Intel iGPU one Bonsai 2.5 PTQ1 load aborted with
+`(ABORT)` after 30 s. A wait past the ceiling still aborts; the abort message
+and the native report (`wait timeout = 600000 ms`) name the new limit. A fresh
+pinned clone with the six patches, built without `-WriteContract`, matched the
+contract: the same JS (139,213 bytes, unchanged) and WASM (8,068,322 bytes).
 Current full-model and numerical measurements are recorded separately in
 `queue-qualification-0.7.23.json`; `bonsai2-qualification.json` retains the older
 measurements and their original native identities.
