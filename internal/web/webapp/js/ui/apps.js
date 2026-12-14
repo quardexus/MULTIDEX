@@ -9,7 +9,7 @@ import { bindText, t, unbindText } from '../i18n.js';
 import { currentSection, showSection } from '../router.js';
 import { bindPublisherName, bindPublisherVerification } from './publisher-label.js';
 import { esc, formatName } from '../util.js';
-import { isModuleAPIReady, waitForModuleInStatus, waitForModuleStatus, waitForModuleStopped, requestModuleStop, stopModuleAfterFailedStart } from './module-wait.js';
+import { isModuleAPIReady, waitForModuleInStatus, waitForModuleStatus, waitForModuleStopped, MODULE_START_TIMEOUT_MS, MODULE_READY_TIMEOUT_MS, requestModuleStart, requestModuleStop, stopModuleAfterFailedStart } from './module-wait.js';
 import { openConfigEditor } from './config-editor.js';
 import {choosePackageExecution} from './module-execution.js';
 import { confirmDialog } from './confirm-dialog.js';
@@ -1136,7 +1136,7 @@ async function activateVersion(name, version, button, channel = '') {
   versionActivations.set(name, activation);
   setButtonBusy(button, true, tr => tr('versions.switching', 'Switching…'));
   try {
-    const result = await api('POST', archivedVersionURL(`/api/v1/modules/${encodeURIComponent(name)}/versions/${encodeURIComponent(version)}/activate`, channel));
+    const result = await api('POST', archivedVersionURL(`/api/v1/modules/${encodeURIComponent(name)}/versions/${encodeURIComponent(version)}/activate`, channel), null, MODULE_START_TIMEOUT_MS);
     const warnings = [
       ['restart_error', 'versions.restart_failed', 'Application could not start: {error}'],
       ['config_restore_error', 'versions.config_restore_failed', 'Runtime settings could not be restored: {error}'],
@@ -1205,8 +1205,8 @@ async function startApp(name, card = null) {
   }
   showToast(`Starting ${label}...`, 'info');
   try {
-    await api('POST', `/api/v1/modules/${encodeURIComponent(name)}/start`);
-    await waitForModuleStatus(name, 'running', 90000);
+    await requestModuleStart(name);
+    await waitForModuleStatus(name, 'running', MODULE_READY_TIMEOUT_MS);
     clearPending(name);
     await refreshAppsState();
     showToast(`${label} started`, 'success');
@@ -1938,8 +1938,8 @@ export async function openInstalledApp(name, options = {}) {
         showToast(`Starting ${moduleDisplayName(app)}...`, 'info');
       }
       try {
-        if (startsHere) await api('POST', `/api/v1/modules/${encodeURIComponent(name)}/start`);
-        app = await waitForModuleStatus(name, 'running', 90000);
+        if (startsHere) await requestModuleStart(name);
+        app = await waitForModuleStatus(name, 'running', MODULE_READY_TIMEOUT_MS);
         if (startsHere) showToast(`${moduleDisplayName(app)} started`, 'success');
       } catch (error) {
         if (startsHere && error?.code !== 'package_dependencies_missing') await stopModuleAfterFailedStart(name);
@@ -2000,7 +2000,7 @@ function reloadAppFrame(entry, { ifUnowned = false } = {}) {
     requireCurrentAppEntry(name, entry);
     const modules = Array.isArray(status.modules) ? status.modules : Object.values(status.modules || {});
     let module = modules.find(item => item.name === name);
-    if (module?.status === 'starting') module = await waitForModuleStatus(name, 'running', 90000);
+    if (module?.status === 'starting') module = await waitForModuleStatus(name, 'running', MODULE_READY_TIMEOUT_MS);
     requireCurrentAppEntry(name, entry);
     if (!module || module.status !== 'running' || !module.frontend) {
       closeAppTab(name);

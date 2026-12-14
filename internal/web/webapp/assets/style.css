@@ -3167,8 +3167,12 @@ select option { font-weight: 400; }
   border-left-color: var(--border);
 }
 
+/* .agent-panel carries a 1px border-left inside its border-box width (--agent-w),
+   leaving calc(--agent-w - 1px) of content width. Match the inner column so the
+   bordered panel never overflows by 1px and the header buttons stay at the exact
+   same viewport x when toggling .agent-panel--max (position: fixed; inset: 0). */
 .agent-panel-inner {
-  width: var(--agent-w);
+  width: calc(var(--agent-w) - 1px);
   height: 100vh;
   display: flex;
   flex-direction: column;

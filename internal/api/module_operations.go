@@ -166,11 +166,17 @@ func (s *Server) startModuleContext(ctx context.Context, name string) (bool, err
 		return false, err
 	}
 	defer release()
+	s.revokeLaunchVerificationPass(name)
 	claimed, err := s.ensureModuleVerified(name)
 	if err != nil {
 		return claimed, fmt.Errorf("%w: %w", errModuleLaunchValidation, err)
 	}
-	return claimed, s.dexus.StartModule(name)
+	s.grantLaunchVerificationPass(name)
+	if err := s.dexus.StartModule(name); err != nil {
+		s.revokeLaunchVerificationPass(name)
+		return claimed, err
+	}
+	return claimed, nil
 }
 
 // ensureModuleRunningContext joins an existing start under the same alias
@@ -208,6 +214,7 @@ func (s *Server) ensureModuleRunningValidatedContext(ctx context.Context, name s
 			return nil, nil
 		}
 	}
+	s.revokeLaunchVerificationPass(name)
 	if _, err := s.ensureModuleVerified(name); err != nil {
 		return nil, fmt.Errorf("%w: %w", errModuleLaunchValidation, err)
 	}
@@ -219,7 +226,12 @@ func (s *Server) ensureModuleRunningValidatedContext(ctx context.Context, name s
 			return denied, nil
 		}
 	}
-	return nil, s.dexus.StartModule(name)
+	s.grantLaunchVerificationPass(name)
+	if err := s.dexus.StartModule(name); err != nil {
+		s.revokeLaunchVerificationPass(name)
+		return nil, err
+	}
+	return nil, nil
 }
 
 func (s *Server) stopModuleContext(ctx context.Context, name string) error {
@@ -228,6 +240,7 @@ func (s *Server) stopModuleContext(ctx context.Context, name string) error {
 		return err
 	}
 	defer release()
+	s.revokeLaunchVerificationPass(name)
 	err = s.dexus.StopModule(name)
 	if err == nil {
 		s.revokeFrameTokens(name)

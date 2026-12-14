@@ -6,6 +6,16 @@ import { readModuleStatus } from './module-status.js';
 
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
+// Starting a module may wait for its alias lock (for example behind the
+// startup signature pass) and verify a large signed package before the process
+// launches. Keep every UI start surface on the same generous bounded timeout.
+export const MODULE_START_TIMEOUT_MS = 180_000;
+export const MODULE_READY_TIMEOUT_MS = 180_000;
+
+export function requestModuleStart(name) {
+  return api('POST', `/api/v1/modules/${encodeURIComponent(name)}/start`, null, MODULE_START_TIMEOUT_MS);
+}
+
 // Docker confirms daemon-side stop/removal before replying. Keep every UI
 // surface on the same bounded request; a failed request is never replayed.
 export function requestModuleStop(name) {

@@ -21,8 +21,11 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/quardexus/multidex/internal/qsign"
@@ -350,33 +353,118 @@ func verifyInstalledIdentityRoot(root *os.Root, expectedAlias string) (SigResult
 	if err != nil {
 		return res, err
 	}
-	var verifiedBytes, ordinaryBytes uint64
-	for name, want := range sig.Files {
+	names := make([]string, 0, len(sig.Files))
+	for name := range sig.Files {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+
+	type fileVerifyOutcome struct {
+		size   int64
+		reason string
+		err    error
+	}
+	outcomes := make([]fileVerifyOutcome, len(names))
+	var totalVerified, totalOrdinary atomic.Uint64
+	var stop atomic.Bool
+
+	verifyOne := func(idx int) {
+		if stop.Load() {
+			return
+		}
+		name := names[idx]
+		want := sig.Files[name]
 		got, size, err := hashRootRegularFileBounded(root, filepath.FromSlash(name), int64(payloadFileLimit(images, name)))
 		if err != nil {
 			if os.IsNotExist(err) {
-				res.Reason = "signed installed file is missing: " + name
-				return res, nil
+				outcomes[idx].reason = "signed installed file is missing: " + name
+			} else {
+				outcomes[idx].err = fmt.Errorf("hash signed installed file %s: %w", name, err)
 			}
-			return res, fmt.Errorf("hash signed installed file %s: %w", name, err)
+			stop.Store(true)
+			return
 		}
-		verifiedBytes += uint64(size)
+		outcomes[idx].size = size
+		vTotal := totalVerified.Add(uint64(size))
+		if !images[name] && totalOrdinary.Add(uint64(size)) > MaxArchiveExpandedBytes {
+			outcomes[idx].err = fmt.Errorf("installed signed payload exceeds %d bytes", MaxArchiveExpandedBytes)
+			stop.Store(true)
+			return
+		}
+		if vTotal > MaxContainerExpandedBytes {
+			outcomes[idx].err = fmt.Errorf("installed signed payload exceeds %d bytes", MaxContainerExpandedBytes)
+			stop.Store(true)
+			return
+		}
+		if !strings.EqualFold(got, want) {
+			if name == "manifest.json" {
+				outcomes[idx].reason = "installed manifest does not match supplier signature"
+			} else {
+				outcomes[idx].reason = "signed installed file digest mismatch: " + name
+			}
+			stop.Store(true)
+			return
+		}
+	}
+
+	workers := runtime.GOMAXPROCS(0)
+	if workers < 1 {
+		workers = 1
+	}
+	if workers > 8 {
+		workers = 8
+	}
+	if len(names) <= 4 || workers == 1 {
+		for i := range names {
+			verifyOne(i)
+			if stop.Load() {
+				break
+			}
+		}
+	} else {
+		if workers > len(names) {
+			workers = len(names)
+		}
+		var next atomic.Int64
+		var wg sync.WaitGroup
+		wg.Add(workers)
+		for range workers {
+			go func() {
+				defer wg.Done()
+				for {
+					if stop.Load() {
+						return
+					}
+					idx := int(next.Add(1) - 1)
+					if idx >= len(names) {
+						return
+					}
+					verifyOne(idx)
+				}
+			}()
+		}
+		wg.Wait()
+	}
+
+	var verifiedBytes, ordinaryBytes uint64
+	for i, name := range names {
+		outcome := outcomes[i]
+		if outcome.err != nil {
+			return res, outcome.err
+		}
+		if outcome.reason != "" {
+			res.Reason = outcome.reason
+			return res, nil
+		}
+		verifiedBytes += uint64(outcome.size)
 		if !images[name] {
-			ordinaryBytes += uint64(size)
+			ordinaryBytes += uint64(outcome.size)
 		}
 		if ordinaryBytes > MaxArchiveExpandedBytes {
 			return res, fmt.Errorf("installed signed payload exceeds %d bytes", MaxArchiveExpandedBytes)
 		}
 		if verifiedBytes > MaxContainerExpandedBytes {
 			return res, fmt.Errorf("installed signed payload exceeds %d bytes", MaxContainerExpandedBytes)
-		}
-		if !strings.EqualFold(got, want) {
-			if name == "manifest.json" {
-				res.Reason = "installed manifest does not match supplier signature"
-			} else {
-				res.Reason = "signed installed file digest mismatch: " + name
-			}
-			return res, nil
 		}
 	}
 

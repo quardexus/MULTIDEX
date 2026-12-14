@@ -955,6 +955,7 @@ func (s *Server) installVerifiedDexPackageLockedContext(ctx context.Context, pat
 		errors.As(err, &settlement.backupRejected)
 		return installOutcome{}, err
 	}
+	s.revokeLaunchVerificationPass(manifest.Name)
 	result := tx.Result
 	if s.moduleLineages != nil {
 		binding := moduleExecutionBinding{Target: result.ExecutionTarget, Environments: runtimeEnvironments}
@@ -2976,6 +2977,7 @@ func (s *Server) finalizeModuleUninstallState(name string) error {
 			return fmt.Errorf("persist isolated origin rotation: %w", err)
 		}
 	}
+	s.revokeLaunchVerificationPass(name)
 	if s.standaloneApprovals != nil {
 		if _, err := s.standaloneApprovals.prepareRemove(name); err != nil {
 			return fmt.Errorf("persist standalone approval removal: %w", err)

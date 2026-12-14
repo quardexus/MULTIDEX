@@ -3,7 +3,7 @@ import { showToast } from '../components/toast.js';
 import { reportDependencyError } from '../components/package-dependencies.js';
 import { bindText, t } from '../i18n.js';
 import { esc, setEl } from '../util.js';
-import { waitForModuleStatus, waitForModuleStopped, requestModuleStop, stopModuleAfterFailedStart } from './module-wait.js';
+import { waitForModuleStatus, waitForModuleStopped, MODULE_READY_TIMEOUT_MS, requestModuleStart, requestModuleStop, stopModuleAfterFailedStart } from './module-wait.js';
 import { clearPending, effectiveState, hasPending, reconcilePending, setPending, setVerifyRunning } from './module-state.js';
 import { getModuleIcon, openAppAPIModal, openVersionsModal } from './apps.js';
 import { getModuleMetadata, moduleDisplayName } from './module-metadata.js';
@@ -187,9 +187,9 @@ async function startModule(name) {
   setPending(name, 'starting');
   lockRowBusy(name, 'starting');
   try {
-    await api('POST', `/api/v1/modules/${encodeURIComponent(name)}/start`);
+    await requestModuleStart(name);
     showToast(`Starting ${name}`, 'info');
-    await waitForModuleStatus(name, 'running', 90000);
+    await waitForModuleStatus(name, 'running', MODULE_READY_TIMEOUT_MS);
     clearPending(name);
     await refreshModuleState();
     showToast(`${name} started`, 'success');

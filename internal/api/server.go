@@ -212,6 +212,15 @@ type Server struct {
 	verifyAutostart bool // startup intent, unchanged by settings edits during the pass
 	verifiedNames   map[string]bool
 
+	// launchVerified carries a single-use short-lived pass from
+	// startModuleContext/ensureModuleRunningValidatedContext (which already
+	// ran the full foreground verification under the alias lock) into the
+	// immediate Dexus launchValidator callback, preventing a redundant second
+	// full-tree hash right before cmd.Start(). Direct Dexus starts and any
+	// intervening stop/install/uninstall/activation always revalidate fully.
+	launchVerifiedMu sync.Mutex
+	launchVerified   map[string]launchVerificationPass
+
 	// moduleOps is the single in-process admission queue for every lifecycle
 	// mutation. It is keyed by module alias: operations on the same installed
 	// tree serialize, while unrelated package preparation remains concurrent.
@@ -1209,7 +1218,69 @@ func (s *Server) validatedModuleActivationReceipt(name string) (moduleLineage, b
 // validateNativeModuleLaunch is the Dexus callback; Multidex also invokes the
 // same backend verdict before web starts, autostarts and document serving.
 func (s *Server) validateNativeModuleLaunch(name string) error {
+	if s.consumeLaunchVerificationPass(name) {
+		return nil
+	}
 	return s.validateModuleLaunch(name)
+}
+
+type launchVerificationPass struct {
+	revision string
+	command  string
+	workDir  string
+	expires  time.Time
+}
+
+const launchVerificationPassTTL = 10 * time.Second
+
+func (s *Server) currentLaunchPassSnapshot(name string) (revision, command, workDir string) {
+	if s.moduleLineages != nil {
+		if lineage, ok := s.moduleLineages.entry(name); ok && !lineage.Tombstoned {
+			revision = lineage.Revision
+		}
+	}
+	if s.dexus != nil {
+		if cfg, err := s.dexus.GetModuleConfig(name); err == nil && cfg != nil {
+			command = cfg.Command
+			workDir = cfg.WorkDir
+		}
+	}
+	return revision, command, workDir
+}
+
+func (s *Server) grantLaunchVerificationPass(name string) {
+	revision, command, workDir := s.currentLaunchPassSnapshot(name)
+	s.launchVerifiedMu.Lock()
+	if s.launchVerified == nil {
+		s.launchVerified = make(map[string]launchVerificationPass)
+	}
+	s.launchVerified[name] = launchVerificationPass{
+		revision: revision,
+		command:  command,
+		workDir:  workDir,
+		expires:  time.Now().Add(launchVerificationPassTTL),
+	}
+	s.launchVerifiedMu.Unlock()
+}
+
+func (s *Server) revokeLaunchVerificationPass(name string) {
+	s.launchVerifiedMu.Lock()
+	delete(s.launchVerified, name)
+	s.launchVerifiedMu.Unlock()
+}
+
+func (s *Server) consumeLaunchVerificationPass(name string) bool {
+	s.launchVerifiedMu.Lock()
+	pass, ok := s.launchVerified[name]
+	if ok {
+		delete(s.launchVerified, name)
+	}
+	s.launchVerifiedMu.Unlock()
+	if !ok || time.Now().After(pass.expires) {
+		return false
+	}
+	revision, command, workDir := s.currentLaunchPassSnapshot(name)
+	return revision == pass.revision && command == pass.command && workDir == pass.workDir
 }
 
 func (s *Server) setupRoutes(webFS fs.FS) {
