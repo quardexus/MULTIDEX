@@ -3,6 +3,7 @@
 import { api, listen } from '../api.js';
 import { showToast } from '../components/toast.js';
 import { t } from '../i18n.js';
+import { formatFriendlyError } from './friendly-errors.js';
 
 const UPDATE_SERVER = 'https://update.quardexus.com';
 const PLATFORM_RE   = /^(windows|linux|darwin)-(amd64|arm64)$/;
@@ -194,7 +195,7 @@ function onSelfUpdate(p) {
       _cancelling = false;
       _launching = false;
       resetUpdateProgress();
-      showToast(`${t('update.error', 'Update error:')} ${p.error || ''}`, 'error');
+      showToast(`${t('update.error', 'Update error:')} ${formatFriendlyError(p.error, t)}`, 'error');
       resetUpdateButton();
       restoreUpdateOffer();
       break;
@@ -455,14 +456,14 @@ async function postponeUpdate() {
         : (await api('POST', '/api/v1/update/cancel'), '');
       if (err) {
         _cancelling = false;
-        showToast(err, 'error');
+        showToast(formatFriendlyError(err, t), 'error');
         return;
       }
       // Host cleanup is asynchronous. Stay active until the authoritative
       // terminal event arrives, so closing cannot strand a partial file.
     } catch (error) {
       _cancelling = false;
-      showToast(`${t('update.error', 'Update error:')} ${error.message}`, 'error');
+      showToast(`${t('update.error', 'Update error:')} ${formatFriendlyError(error, t)}`, 'error');
       return;
     } finally {
       if (skip) skip.disabled = false;

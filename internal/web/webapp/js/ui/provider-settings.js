@@ -8,6 +8,7 @@ import { createSelectPicker } from './select-picker.js';
 import { bindProviderOrder } from './provider-order.js';
 import { openProfileDialog, openPublisherReauth } from './profile.js';
 import { publisherAction, profilePublisherActionText, profilePublisherVisible, profilePublisherConnection, profilePublisherNoteText, publisherStateText, publisherStateWarns } from './publisher-label.js';
+import { formatFriendlyError } from './friendly-errors.js';
 let providerOrderPending = false;
 let providerOrderRequest = null;
 let providerOrderReload = null;
@@ -26,7 +27,7 @@ export async function loadProviderSettings(mode = '') {
     renderSettings();
   } catch (error) {
     const host = document.getElementById('providerSettings');
-    if (host) { disposePickers(); host.textContent = error.message; }
+    if (host) { disposePickers(); host.textContent = formatFriendlyError(error, t); }
   }
 }
 
@@ -102,7 +103,7 @@ function renderSettings() {
       await api('PUT', '/api/v1/agent/identity', { author_name: idPanel.querySelector('#agentAuthorName').value });
       showToast(t('agent.author_saved', 'Author name saved'), 'success');
       await loadState(); renderSettings();
-    } catch (e) { showToast(e.message, 'error'); }
+    } catch (e) { showToast(formatFriendlyError(e, t), 'error'); }
   });
 
   const provPanel = document.createElement('div');
@@ -141,7 +142,7 @@ function renderSettings() {
         try {
           await api('DELETE', `/api/v1/agent/providers/${encodeURIComponent(p.id)}`);
           await loadState(); renderSettings();
-        } catch (e) { showToast(e.message, 'error'); }
+        } catch (e) { showToast(formatFriendlyError(e, t), 'error'); }
       });
       list.appendChild(row);
     });
@@ -288,7 +289,7 @@ async function moveProviderOrder(ids, focusedID) {
   } catch (error) {
     providerOrderRequest = null;
     applyProviderOrder(expected);
-    showToast(error.message, 'error');
+    showToast(formatFriendlyError(error, t), 'error');
     // A timeout can mean the order was saved. Read it back once; never replay
     // the write blindly or overwrite a concurrent window's provider changes.
     try { await (providerOrderReload || loadState()); renderSettings(); } catch { /* next settings open reconciles */ }
@@ -394,8 +395,9 @@ function showProviderForm(panel, cfg) {
         : t('agent.models_none', 'Provider returned no models — enter the model ID manually');
     } catch (e) {
       if (probe !== modelProbe || !isCurrentForm()) return;
-      status.textContent = `${t('agent.models_error', 'Could not load models:')} ${e.message}. ${t('agent.models_manual', 'Manual model ID is still available.')}`;
-      if (manual) showToast(`Models: ${e.message}`, 'error');
+      const friendly = formatFriendlyError(e, t);
+      status.textContent = `${t('agent.models_error', 'Could not load models:')} ${friendly}. ${t('agent.models_manual', 'Manual model ID is still available.')}`;
+      if (manual) showToast(`Models: ${friendly}`, 'error');
     } finally {
       if (probe === modelProbe && isCurrentForm()) form.querySelector('#apModelsLoad').disabled = false;
     }
@@ -448,7 +450,7 @@ function showProviderForm(panel, cfg) {
       await loadState();
       renderSettings();
 
-    } catch (e) { showToast(e.message, 'error'); }
+    } catch (e) { showToast(formatFriendlyError(e, t), 'error'); }
   });
 }
 
@@ -557,7 +559,7 @@ async function attestPublisher(host) {
       openProfileDialog(host.querySelector('.agent-publisher-action'));
     }
   } catch (error) {
-    showToast(error.message, 'error');
+    showToast(formatFriendlyError(error, t), 'error');
   } finally {
     publisherAttesting = false;
     renderPublisherAccount(host, state?.identity?.attestation);

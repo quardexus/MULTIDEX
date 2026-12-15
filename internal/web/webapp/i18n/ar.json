@@ -1343,5 +1343,16 @@
   "profile.invites_unavailable": "الدعوات غير متاحة حالياً.",
   "profile.invite_status_active": "نشطة",
   "profile.invite_status_redeemed": "مستخدمة",
-  "profile.invite_status_revoked": "ملغاة"
+  "profile.invite_status_revoked": "ملغاة",
+  "agent.builtin_failure_download_network": "تعذر تنزيل النموذج. تحقق من اتصالك بالإنترنت ثم أعد المحاولة.",
+  "agent.builtin_failure_engine_disconnected": "توقف المحرك المدمج بشكل غير متوقع. اضغط على إعادة المحاولة لإعادة تشغيله.",
+  "errors.no_space": "لا توجد مساحة تخزين كافية. حرر بعض المساحة ثم أعد المحاولة.",
+  "errors.connection_refused": "تعذر الاتصال بالخادم. تحقق من أن الخدمة قيد التشغيل وأن عنوانها متاح.",
+  "errors.host_not_found": "تعذر العثور على عنوان الخادم. تحقق من الرابط ومن اتصالك بالإنترنت.",
+  "errors.network_unavailable": "فشل الاتصال بالشبكة. تحقق من اتصالك بالإنترنت ثم أعد المحاولة.",
+  "errors.request_timeout": "انتهت مهلة الطلب. تحقق من الاتصال أو حاول مرة أخرى لاحقاً.",
+  "errors.request_timeout_seconds": "انتهت مهلة الطلب بعد {seconds} ثانية. قد تكون الخدمة مشغولة — حاول مرة أخرى.",
+  "errors.http_unauthorized": "تم رفض الوصول. تحقق من مفتاح API أو بيانات الاعتماد.",
+  "errors.http_rate_limited": "طلبات كثيرة جداً. انتظر قليلاً ثم أعد المحاولة.",
+  "errors.http_server_unavailable": "الخادم غير متاح مؤقتاً. حاول مرة أخرى لاحقاً."
 }

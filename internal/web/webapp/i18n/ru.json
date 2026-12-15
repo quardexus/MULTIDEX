@@ -1343,5 +1343,16 @@
   "profile.invites_unavailable": "Инвайты сейчас недоступны.",
   "profile.invite_status_active": "Активен",
   "profile.invite_status_redeemed": "Использован",
-  "profile.invite_status_revoked": "Отозван"
+  "profile.invite_status_revoked": "Отозван",
+  "agent.builtin_failure_download_network": "Не удалось скачать модель. Проверьте подключение к интернету и повторите попытку.",
+  "agent.builtin_failure_engine_disconnected": "Встроенный движок неожиданно остановился. Нажмите «Повторить», чтобы перезапустить его.",
+  "errors.no_space": "Недостаточно места на диске. Освободите место и повторите попытку.",
+  "errors.connection_refused": "Не удалось подключиться к серверу. Проверьте, запущен ли сервис и доступен ли его адрес.",
+  "errors.host_not_found": "Адрес сервера не найден. Проверьте URL и подключение к интернету.",
+  "errors.network_unavailable": "Ошибка сетевого подключения. Проверьте подключение к интернету и повторите попытку.",
+  "errors.request_timeout": "Превышено время ожидания ответа. Проверьте подключение или попробуйте позже.",
+  "errors.request_timeout_seconds": "Превышено время ожидания ({seconds} с). Сервис может быть занят — попробуйте ещё раз.",
+  "errors.http_unauthorized": "Доступ запрещён. Проверьте API-ключ или права доступа.",
+  "errors.http_rate_limited": "Слишком много запросов. Подождите немного и повторите попытку.",
+  "errors.http_server_unavailable": "Сервер временно недоступен. Попробуйте повторить позже."
 }

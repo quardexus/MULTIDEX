@@ -1343,5 +1343,16 @@
   "profile.invites_unavailable": "Undangan sedang tidak tersedia.",
   "profile.invite_status_active": "Aktif",
   "profile.invite_status_redeemed": "Digunakan",
-  "profile.invite_status_revoked": "Dicabut"
+  "profile.invite_status_revoked": "Dicabut",
+  "agent.builtin_failure_download_network": "Gagal mengunduh model. Periksa koneksi internet Anda, lalu coba lagi.",
+  "agent.builtin_failure_engine_disconnected": "Mesin bawaan berhenti secara tak terduga. Tekan Coba lagi untuk memulainya ulang.",
+  "errors.no_space": "Ruang disk tidak mencukupi. Kosongkan ruang lalu coba lagi.",
+  "errors.connection_refused": "Tidak dapat terhubung ke server. Pastikan layanan sedang berjalan dan alamatnya dapat dijangkau.",
+  "errors.host_not_found": "Alamat server tidak ditemukan. Periksa URL dan koneksi internet Anda.",
+  "errors.network_unavailable": "Koneksi jaringan gagal. Periksa koneksi internet Anda lalu coba lagi.",
+  "errors.request_timeout": "Waktu permintaan habis. Periksa koneksi atau coba lagi nanti.",
+  "errors.request_timeout_seconds": "Waktu permintaan habis setelah {seconds} dtk. Layanan mungkin masih sibuk — coba lagi.",
+  "errors.http_unauthorized": "Akses ditolak. Periksa kunci API atau kredensial Anda.",
+  "errors.http_rate_limited": "Terlalu banyak permintaan. Tunggu sebentar lalu coba lagi.",
+  "errors.http_server_unavailable": "Server sedang tidak tersedia sementara. Coba lagi nanti."
 }

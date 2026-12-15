@@ -9,6 +9,7 @@ package enginewindow
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -131,8 +132,8 @@ func loopbackEngineURL(raw string) bool {
 }
 
 const (
-	parentProbeInterval = 5 * time.Second
-	parentProbeTimeout  = 3 * time.Second
+	parentProbeInterval = 10 * time.Second
+	parentProbeTimeout  = 10 * time.Second
 	parentProbeFailures = 3
 )
 
@@ -169,17 +170,22 @@ func watchParent(ctx context.Context, client *http.Client, infoURL string, ticks
 			return
 		}
 		resp, err := client.Do(req)
+		lastFailure := ""
 		if err == nil {
 			alive := resp.StatusCode == http.StatusOK
+			statusCode := resp.StatusCode
 			resp.Body.Close()
 			if alive {
 				failures = 0
 				continue
 			}
+			lastFailure = fmt.Sprintf("status %d", statusCode)
+		} else {
+			lastFailure = err.Error()
 		}
 		failures++
 		if failures >= parentProbeFailures {
-			log.Printf("builtin engine window: parent gone (%d failed probes), shutting down", failures)
+			log.Printf("builtin engine window: parent gone (%d failed probes, last=%s), shutting down", failures, lastFailure)
 			requestClose("parent watchdog failed three consecutive probes")
 			return
 		}

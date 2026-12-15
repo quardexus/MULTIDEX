@@ -1343,5 +1343,16 @@
   "profile.invites_unavailable": "招待は現在利用できません。",
   "profile.invite_status_active": "有効",
   "profile.invite_status_redeemed": "使用済み",
-  "profile.invite_status_revoked": "失効"
+  "profile.invite_status_revoked": "失効",
+  "agent.builtin_failure_download_network": "モデルをダウンロードできませんでした。インターネット接続を確認して再試行してください。",
+  "agent.builtin_failure_engine_disconnected": "組み込みエンジンが予期せず停止しました。再試行を押して再起動してください。",
+  "errors.no_space": "ディスクの空き容量が不足しています。容量を確保してから再試行してください。",
+  "errors.connection_refused": "サーバーに接続できませんでした。サービスが起動していてアドレスに到達可能か確認してください。",
+  "errors.host_not_found": "サーバーのアドレスが見つかりません。URL とインターネット接続を確認してください。",
+  "errors.network_unavailable": "ネットワーク接続に失敗しました。インターネット接続を確認して再試行してください。",
+  "errors.request_timeout": "リクエストがタイムアウトしました。接続を確認するか、後でもう一度お試しください。",
+  "errors.request_timeout_seconds": "{seconds}秒でリクエストがタイムアウトしました。サービスが処理中の可能性があります — もう一度お試しください。",
+  "errors.http_unauthorized": "アクセスが拒否されました。API キーまたは認証情報を確認してください。",
+  "errors.http_rate_limited": "リクエストが多すぎます。しばらく待ってから再試行してください。",
+  "errors.http_server_unavailable": "サーバーは一時的に利用できません。後でもう一度お試しください。"
 }

@@ -1974,6 +1974,16 @@ func classifyHostedLoadFailure(err error) hostedLoadFailure {
 	case "MODEL_NOT_CACHED":
 		failure.Category = "model_not_cached"
 		return failure
+	case "SHARD_DOWNLOAD_FAILED":
+		if isHostedStorageExhaustedMessage(engineErr.Message) {
+			failure.Category = "storage_insufficient"
+			return failure
+		}
+		if isHostedDownloadNetworkMessage(engineErr.Message) {
+			failure.Category = "download_network"
+			return failure
+		}
+		return failure
 	}
 	if isHostedAdapterUnavailable(err) {
 		failure.Category = "webgpu_adapter_unavailable"
@@ -2013,6 +2023,44 @@ func classifyHostedLoadFailure(err error) hostedLoadFailure {
 func hostedLoadFailureInfo(err error) (category, requirement string) {
 	failure := classifyHostedLoadFailure(err)
 	return failure.Category, failure.Requirement
+}
+
+func isHostedStorageExhaustedMessage(message string) bool {
+	lower := strings.ToLower(message)
+	for _, needle := range []string{
+		"no space available",
+		"no space left on device",
+		"not enough space",
+		"quotaexceeded",
+		"quota exceeded",
+		"enospc",
+		"disk full",
+	} {
+		if strings.Contains(lower, needle) {
+			return true
+		}
+	}
+	return false
+}
+
+func isHostedDownloadNetworkMessage(message string) bool {
+	lower := strings.ToLower(message)
+	for _, needle := range []string{
+		"failed to fetch",
+		"networkerror",
+		"network error",
+		"err_internet_disconnected",
+		"err_network",
+		"err_name_not_resolved",
+		"err_connection_",
+		"err_timed_out",
+		"load failed",
+	} {
+		if strings.Contains(lower, needle) {
+			return true
+		}
+	}
+	return false
 }
 
 // requestRetryBusy is Request for mutable operations: the worker serializes

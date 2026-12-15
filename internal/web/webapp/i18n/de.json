@@ -1343,5 +1343,16 @@
   "profile.invites_unavailable": "Einladungen sind derzeit nicht verfügbar.",
   "profile.invite_status_active": "Aktiv",
   "profile.invite_status_redeemed": "Eingelöst",
-  "profile.invite_status_revoked": "Widerrufen"
+  "profile.invite_status_revoked": "Widerrufen",
+  "agent.builtin_failure_download_network": "Das Modell konnte nicht heruntergeladen werden. Prüfen Sie Ihre Internetverbindung und versuchen Sie es erneut.",
+  "agent.builtin_failure_engine_disconnected": "Die integrierte Engine wurde unerwartet beendet. Klicken Sie auf „Erneut versuchen“, um sie neu zu starten.",
+  "errors.no_space": "Nicht genügend Speicherplatz auf dem Datenträger. Geben Sie Speicherplatz frei und versuchen Sie es erneut.",
+  "errors.connection_refused": "Verbindung zum Server fehlgeschlagen. Prüfen Sie, ob der Dienst läuft und seine Adresse erreichbar ist.",
+  "errors.host_not_found": "Serveradresse nicht gefunden. Prüfen Sie die URL und Ihre Internetverbindung.",
+  "errors.network_unavailable": "Netzwerkverbindung fehlgeschlagen. Prüfen Sie Ihre Internetverbindung und versuchen Sie es erneut.",
+  "errors.request_timeout": "Zeitüberschreitung bei der Anfrage. Prüfen Sie die Verbindung oder versuchen Sie es später erneut.",
+  "errors.request_timeout_seconds": "Zeitüberschreitung nach {seconds} s. Der Dienst ist möglicherweise noch ausgelastet — versuchen Sie es erneut.",
+  "errors.http_unauthorized": "Zugriff verweigert. Prüfen Sie Ihren API-Schlüssel oder Ihre Zugangsdaten.",
+  "errors.http_rate_limited": "Zu viele Anfragen. Warten Sie einen Moment und versuchen Sie es erneut.",
+  "errors.http_server_unavailable": "Der Server ist vorübergehend nicht erreichbar. Versuchen Sie es später erneut."
 }

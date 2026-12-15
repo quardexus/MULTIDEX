@@ -1343,5 +1343,16 @@
   "profile.invites_unavailable": "Lời mời hiện không khả dụng.",
   "profile.invite_status_active": "Khả dụng",
   "profile.invite_status_redeemed": "Đã dùng",
-  "profile.invite_status_revoked": "Đã thu hồi"
+  "profile.invite_status_revoked": "Đã thu hồi",
+  "agent.builtin_failure_download_network": "Không thể tải xuống mô hình. Hãy kiểm tra kết nối mạng rồi thử lại.",
+  "agent.builtin_failure_engine_disconnected": "Động cơ tích hợp đã dừng đột ngột. Nhấn Thử lại để khởi động lại.",
+  "errors.no_space": "Không đủ dung lượng đĩa. Hãy giải phóng dung lượng rồi thử lại.",
+  "errors.connection_refused": "Không thể kết nối tới máy chủ. Hãy kiểm tra dịch vụ đã chạy và địa chỉ có thể truy cập được chưa.",
+  "errors.host_not_found": "Không tìm thấy địa chỉ máy chủ. Hãy kiểm tra URL và kết nối mạng của bạn.",
+  "errors.network_unavailable": "Kết nối mạng thất bại. Hãy kiểm tra kết nối mạng rồi thử lại.",
+  "errors.request_timeout": "Yêu cầu đã hết thời gian chờ. Hãy kiểm tra kết nối hoặc thử lại sau.",
+  "errors.request_timeout_seconds": "Yêu cầu đã hết thời gian chờ sau {seconds} giây. Dịch vụ có thể vẫn đang bận — hãy thử lại.",
+  "errors.http_unauthorized": "Truy cập bị từ chối. Hãy kiểm tra khóa API hoặc thông tin xác thực.",
+  "errors.http_rate_limited": "Quá nhiều yêu cầu. Hãy đợi một lát rồi thử lại.",
+  "errors.http_server_unavailable": "Máy chủ tạm thời không khả dụng. Hãy thử lại sau."
 }

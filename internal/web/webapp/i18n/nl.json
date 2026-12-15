@@ -1343,5 +1343,16 @@
   "profile.invites_unavailable": "Uitnodigingen zijn momenteel niet beschikbaar.",
   "profile.invite_status_active": "Actief",
   "profile.invite_status_redeemed": "Gebruikt",
-  "profile.invite_status_revoked": "Ingetrokken"
+  "profile.invite_status_revoked": "Ingetrokken",
+  "agent.builtin_failure_download_network": "Het model kon niet worden gedownload. Controleer je internetverbinding en probeer het opnieuw.",
+  "agent.builtin_failure_engine_disconnected": "De ingebouwde engine is onverwacht gestopt. Druk op Opnieuw proberen om deze opnieuw te starten.",
+  "errors.no_space": "Onvoldoende schijfruimte. Maak ruimte vrij en probeer het opnieuw.",
+  "errors.connection_refused": "Kan geen verbinding maken met de server. Controleer of de service actief is en het adres bereikbaar is.",
+  "errors.host_not_found": "Serveradres niet gevonden. Controleer de URL en je internetverbinding.",
+  "errors.network_unavailable": "Netwerkverbinding mislukt. Controleer je internetverbinding en probeer het opnieuw.",
+  "errors.request_timeout": "Time-out van het verzoek. Controleer de verbinding of probeer het later opnieuw.",
+  "errors.request_timeout_seconds": "Time-out van het verzoek na {seconds} s. De service is mogelijk nog bezig — probeer het opnieuw.",
+  "errors.http_unauthorized": "Toegang geweigerd. Controleer je API-sleutel of inloggegevens.",
+  "errors.http_rate_limited": "Te veel verzoeken. Wacht even en probeer het opnieuw.",
+  "errors.http_server_unavailable": "De server is tijdelijk niet beschikbaar. Probeer het later opnieuw."
 }

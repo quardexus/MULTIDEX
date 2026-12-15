@@ -1343,5 +1343,16 @@
   "profile.invites_unavailable": "Інвайти зараз недоступні.",
   "profile.invite_status_active": "Активний",
   "profile.invite_status_redeemed": "Використано",
-  "profile.invite_status_revoked": "Відкликано"
+  "profile.invite_status_revoked": "Відкликано",
+  "agent.builtin_failure_download_network": "Не вдалося завантажити модель. Перевірте підключення до інтернету та повторіть спробу.",
+  "agent.builtin_failure_engine_disconnected": "Вбудований рушій несподівано зупинився. Натисніть «Повторити», щоб перезапустити його.",
+  "errors.no_space": "Недостатньо місця на диску. Звільніть місце та повторіть спробу.",
+  "errors.connection_refused": "Не вдалося підключитися до сервера. Перевірте, чи запущено сервіс і чи доступна його адреса.",
+  "errors.host_not_found": "Адресу сервера не знайдено. Перевірте URL та підключення до інтернету.",
+  "errors.network_unavailable": "Помилка мережевого з’єднання. Перевірте підключення до інтернету та повторіть спробу.",
+  "errors.request_timeout": "Час очікування запиту минув. Перевірте з’єднання або спробуйте пізніше.",
+  "errors.request_timeout_seconds": "Час очікування запиту минув ({seconds} с). Сервіс може бути зайнятий — спробуйте ще раз.",
+  "errors.http_unauthorized": "Доступ заборонено. Перевірте API-ключ або облікові дані.",
+  "errors.http_rate_limited": "Забагато запитів. Зачекайте трохи та повторіть спробу.",
+  "errors.http_server_unavailable": "Сервер тимчасово недоступний. Спробуйте пізніше."
 }

@@ -26,6 +26,7 @@ import { getModuleMetadata, moduleDisplayName, syncModuleMetadata } from './modu
 import { currentModuleStatus, readModuleStatus } from './module-status.js';
 import { pruneResultElement, pruneResultToast, renderPruneFailure, renderPruneMessage, renderPrunePreview } from './versions-prune.js';
 import { fillTemplate, pruneRequestItems, reconcilePrune } from './versions-prune-model.js';
+import { formatFriendlyError } from './friendly-errors.js';
 
 const pendingUninstalls = new Set();
 const confirmingUninstalls = new Set();
@@ -445,7 +446,7 @@ async function installOnePackage(file, providerOnly = false) {
   } catch (e) {
     dismissInstalling(true);
     if (installingName) clearPending(installingName);
-    showToast(`Failed ${file.name} - ${e.message}`, 'error');
+    showToast(`Failed ${file.name} - ${formatFriendlyError(e, t)}`, 'error');
     return false;
   }
 }
@@ -1148,7 +1149,7 @@ async function activateVersion(name, version, button, channel = '') {
     else if (result.restart_pending) showToast(`${selected}. ${t('versions.starting', 'Application is starting…')}`, 'info');
     else showToast(selected, 'success');
   } catch (error) {
-    showToast(fillTemplate(t('versions.switch_failed', 'Version switch failed: {error}'), { error: error.message }), 'error');
+    showToast(fillTemplate(t('versions.switch_failed', 'Version switch failed: {error}'), { error: formatFriendlyError(error, t) }), 'error');
     // A transport failure can arrive after commit. Repair the actual runtime
     // without guessing which package is now installed or retrying the POST.
     activation.version = '';
@@ -1166,7 +1167,7 @@ async function deleteVersion(name, version, button, channel = '') {
   try {
     result = await api('DELETE', archivedVersionURL(`/api/v1/modules/${encodeURIComponent(name)}/versions/${encodeURIComponent(version)}`, channel));
   } catch (error) {
-    showToast(fillTemplate(t('versions.delete_failed', 'Could not delete version: {error}'), { error: error.message }), 'error');
+    showToast(fillTemplate(t('versions.delete_failed', 'Could not delete version: {error}'), { error: formatFriendlyError(error, t) }), 'error');
     setButtonBusy(button, false);
     return;
   }
@@ -1178,7 +1179,7 @@ async function deleteVersion(name, version, button, channel = '') {
 async function refreshVersionViews(name) {
   // A refresh failure cannot turn a committed mutation into a failed action.
   try { await refreshAppsState(); }
-  catch (error) { showToast(fillTemplate(t('versions.refresh_failed', 'Could not refresh apps: {error}'), { error: error.message }), 'error'); }
+  catch (error) { showToast(fillTemplate(t('versions.refresh_failed', 'Could not refresh apps: {error}'), { error: formatFriendlyError(error, t) }), 'error'); }
   if (document.getElementById('versionsModal')?.dataset.name === name) await openVersionsModal(name);
 }
 
@@ -1213,7 +1214,7 @@ async function startApp(name, card = null) {
   } catch (e) {
     if (!reportDependencyError(e)) {
       await stopModuleAfterFailedStart(name);
-      showToast(`Start failed: ${e.message}`, 'error');
+      showToast(`Start failed: ${formatFriendlyError(e, t)}`, 'error');
     }
     clearPending(name);
     setCardBusy(card, false);
@@ -1252,7 +1253,7 @@ async function stopApp(name, card = null) {
     clearPending(name);
     setCardBusy(card, false);
     await refreshAppsState();
-    showToast(`${t('apps.stop_failed', 'Stop failed')}: ${e.message}`, 'error');
+    showToast(`${t('apps.stop_failed', 'Stop failed')}: ${formatFriendlyError(e, t)}`, 'error');
   }
 }
 
@@ -1352,7 +1353,7 @@ function reportAppOpenError(error) {
   // Closing a tab while its launch capability is still being minted is an
   // ordinary cancellation, not a launch failure worth surfacing as a toast.
   if (error?.name === 'AbortError' || reportDependencyError(error)) return;
-  showToast(String(error?.message || error), 'error');
+  showToast(formatFriendlyError(error, t), 'error');
 }
 
 function createAppFrameLoadingState() {
@@ -1627,7 +1628,7 @@ function createFrozenAppCover(entry) {
   reload.addEventListener('click', () => {
     reload.disabled = true;
     void reloadAppFrame(entry).catch(error => {
-      if (error?.name !== 'AbortError' && !reportDependencyError(error)) showToast(`Reload failed: ${error.message}`, 'error');
+      if (error?.name !== 'AbortError' && !reportDependencyError(error)) showToast(`Reload failed: ${formatFriendlyError(error, t)}`, 'error');
     }).then(() => { reload.disabled = false; });
   });
   panel.append(message, reload);
@@ -1961,7 +1962,7 @@ export async function openInstalledApp(name, options = {}) {
     await waitForAppFrame(entry);
     return entry;
   } catch (e) {
-    if (e?.name !== 'AbortError' && !reportDependencyError(e)) showToast(`Open app failed: ${e.message}`, 'error');
+    if (e?.name !== 'AbortError' && !reportDependencyError(e)) showToast(`Open app failed: ${formatFriendlyError(e, t)}`, 'error');
     if (options.throwOnError) throw e;
     return null;
   }
@@ -2158,7 +2159,7 @@ export function reloadAppView(name) {
   entry.reloadTimer = window.setTimeout(() => {
     entry.reloadTimer = 0;
     void reloadAppFrame(entry).catch(error => {
-      if (error?.name !== 'AbortError' && !reportDependencyError(error)) showToast(`Reload failed: ${error.message}`, 'error');
+      if (error?.name !== 'AbortError' && !reportDependencyError(error)) showToast(`Reload failed: ${formatFriendlyError(error, t)}`, 'error');
     });
   }, 200);
 }
@@ -2367,7 +2368,7 @@ async function uninstallApp(name, card = null) {
     updateEmptyState();
     await refreshAppsState();
   } catch (e) {
-    showToast(t('apps.uninstall_failed', 'Uninstall failed: {error}').replace('{error}', e.message), 'error');
+    showToast(t('apps.uninstall_failed', 'Uninstall failed: {error}').replace('{error}', formatFriendlyError(e, t)), 'error');
     clearPending(name);
     pendingUninstalls.delete(name);
     setDeletingState(card, false);

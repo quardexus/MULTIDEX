@@ -9,6 +9,7 @@ import { getModuleIcon, openAppAPIModal, openVersionsModal } from './apps.js';
 import { getModuleMetadata, moduleDisplayName } from './module-metadata.js';
 import { currentModuleStatus, readModuleStatus } from './module-status.js';
 import { openAppPermissionsModal, refreshPermissionButtons } from './app-permissions.js';
+import { formatFriendlyError } from './friendly-errors.js';
 
 let currentLogsModule = null;
 let moduleLoadGeneration = 0;
@@ -198,7 +199,7 @@ async function startModule(name) {
     if (!dependencyFailure) await stopModuleAfterFailedStart(name);
     clearPending(name);
     await refreshModuleState();
-    if (!dependencyFailure) showToast(`Start failed: ${e.message}`, 'error');
+    if (!dependencyFailure) showToast(`Start failed: ${formatFriendlyError(e, t)}`, 'error');
   }
 }
 
@@ -215,7 +216,7 @@ async function stopModule(name) {
   } catch (e) {
     clearPending(name);
     await refreshModuleState();
-    showToast(`Stop failed: ${e.message}`, 'error');
+    showToast(`Stop failed: ${formatFriendlyError(e, t)}`, 'error');
   }
 }
 
@@ -241,7 +242,7 @@ async function fetchAndShowLogs(name) {
     content.textContent = lines.length ? lines.join('\n') : '(no logs yet)';
     content.scrollTop = content.scrollHeight;
   } catch (e) {
-    content.textContent = `Error: ${e.message}`;
+    content.textContent = `Error: ${formatFriendlyError(e, t)}`;
   }
 }
 

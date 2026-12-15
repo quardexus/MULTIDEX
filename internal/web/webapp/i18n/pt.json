@@ -1343,5 +1343,16 @@
   "profile.invites_unavailable": "Os convites estão indisponíveis no momento.",
   "profile.invite_status_active": "Ativo",
   "profile.invite_status_redeemed": "Usado",
-  "profile.invite_status_revoked": "Revogado"
+  "profile.invite_status_revoked": "Revogado",
+  "agent.builtin_failure_download_network": "Não foi possível baixar o modelo. Verifique sua conexão com a internet e tente novamente.",
+  "agent.builtin_failure_engine_disconnected": "O mecanismo integrado parou inesperadamente. Pressione Tentar novamente para reiniciá-lo.",
+  "errors.no_space": "Espaço em disco insuficiente. Libere espaço e tente novamente.",
+  "errors.connection_refused": "Não foi possível conectar ao servidor. Verifique se o serviço está em execução e se o endereço está acessível.",
+  "errors.host_not_found": "Endereço do servidor não encontrado. Verifique a URL e sua conexão com a internet.",
+  "errors.network_unavailable": "Falha na conexão de rede. Verifique sua conexão com a internet e tente novamente.",
+  "errors.request_timeout": "Tempo limite da solicitação esgotado. Verifique a conexão ou tente novamente mais tarde.",
+  "errors.request_timeout_seconds": "Tempo limite da solicitação esgotado após {seconds} s. O serviço pode ainda estar ocupado — tente novamente.",
+  "errors.http_unauthorized": "Acesso negado. Verifique sua chave de API ou credenciais.",
+  "errors.http_rate_limited": "Muitas solicitações. Aguarde um momento e tente novamente.",
+  "errors.http_server_unavailable": "O servidor está temporariamente indisponível. Tente novamente mais tarde."
 }

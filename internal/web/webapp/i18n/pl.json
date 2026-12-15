@@ -1343,5 +1343,16 @@
   "profile.invites_unavailable": "Zaproszenia są obecnie niedostępne.",
   "profile.invite_status_active": "Aktywne",
   "profile.invite_status_redeemed": "Użyte",
-  "profile.invite_status_revoked": "Unieważnione"
+  "profile.invite_status_revoked": "Unieważnione",
+  "agent.builtin_failure_download_network": "Nie udało się pobrać modelu. Sprawdź połączenie z internetem i spróbuj ponownie.",
+  "agent.builtin_failure_engine_disconnected": "Wbudowany silnik niespodziewanie się zatrzymał. Kliknij Ponów, aby go uruchomić ponownie.",
+  "errors.no_space": "Brak wystarczającej ilości miejsca na dysku. Zwolnij miejsce i spróbuj ponownie.",
+  "errors.connection_refused": "Nie można połączyć się z serwerem. Sprawdź, czy usługa działa i czy jej adres jest osiągalny.",
+  "errors.host_not_found": "Nie znaleziono adresu serwera. Sprawdź adres URL i połączenie z internetem.",
+  "errors.network_unavailable": "Błąd połączenia sieciowego. Sprawdź połączenie z internetem i spróbuj ponownie.",
+  "errors.request_timeout": "Przekroczono limit czasu żądania. Sprawdź połączenie lub spróbuj ponownie później.",
+  "errors.request_timeout_seconds": "Przekroczono limit czasu żądania ({seconds} s). Usługa może być zajęta — spróbuj ponownie.",
+  "errors.http_unauthorized": "Odmowa dostępu. Sprawdź klucz API lub dane uwierzytelniające.",
+  "errors.http_rate_limited": "Zbyt wiele żądań. Odczekaj chwilę i spróbuj ponownie.",
+  "errors.http_server_unavailable": "Serwer jest tymczasowo niedostępny. Spróbuj ponownie później."
 }

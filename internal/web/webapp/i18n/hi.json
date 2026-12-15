@@ -1343,5 +1343,16 @@
   "profile.invites_unavailable": "आमंत्रण अभी उपलब्ध नहीं हैं।",
   "profile.invite_status_active": "सक्रिय",
   "profile.invite_status_redeemed": "उपयोग किया गया",
-  "profile.invite_status_revoked": "निरस्त"
+  "profile.invite_status_revoked": "निरस्त",
+  "agent.builtin_failure_download_network": "मॉडल डाउनलोड नहीं हो सका। अपना इंटरनेट कनेक्शन जांचें और फिर से प्रयास करें।",
+  "agent.builtin_failure_engine_disconnected": "बिल्ट-इन इंजन अप्रत्याशित रूप से बंद हो गया। इसे फिर से शुरू करने के लिए पुनः प्रयास दबाएं।",
+  "errors.no_space": "डिस्क में पर्याप्त जगह नहीं है। जगह खाली करें और फिर से प्रयास करें।",
+  "errors.connection_refused": "सर्वर से कनेक्ट नहीं हो सका। जांचें कि सेवा चल रही है और उसका पता उपलब्ध है।",
+  "errors.host_not_found": "सर्वर का पता नहीं मिला। URL और अपना इंटरनेट कनेक्शन जांचें।",
+  "errors.network_unavailable": "नेटवर्क कनेक्शन विफल हो गया। अपना इंटरनेट कनेक्शन जांचें और फिर से प्रयास करें।",
+  "errors.request_timeout": "अनुरोध का समय समाप्त हो गया। कनेक्शन जांचें या बाद में फिर से प्रयास करें।",
+  "errors.request_timeout_seconds": "{seconds} सेकंड के बाद अनुरोध का समय समाप्त हो गया। सेवा अभी व्यस्त हो सकती है — फिर से प्रयास करें।",
+  "errors.http_unauthorized": "पहुंच अस्वीकृत। अपनी API कुंजी या क्रेडेंशियल जांचें।",
+  "errors.http_rate_limited": "बहुत अधिक अनुरोध। थोड़ी देर प्रतीक्षा करें और फिर से प्रयास करें।",
+  "errors.http_server_unavailable": "सर्वर अस्थायी रूप से अनुपलब्ध है। बाद में फिर से प्रयास करें।"
 }

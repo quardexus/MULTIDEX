@@ -4,6 +4,7 @@ import { createEffortSelect, resolveConversationEffort } from './conversation-ef
 import { createConversationModelCatalog } from './conversation-model-catalog.js';
 import { createSelectPicker } from './select-picker.js';
 import { confirmDialog } from './confirm-dialog.js';
+import { formatBuiltinFailure, formatFriendlyError } from './friendly-errors.js';
 
 const sizeGB = bytes => `${(bytes / 1e9).toFixed(1)} GB`;
 const storageRead = key => { try { return localStorage.getItem(key); } catch { return null; } };
@@ -117,14 +118,6 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
   const display = el('agentProviderDisplay'), label = el('agentProviderDisplayLabel');
   const list = el('agentProviderList'), picker = el('agentProviderPicker'), button = el('agentBuiltinDownload');
   const deleteButton = el('agentBuiltinDelete');
-  const nativeError = document.createElement('div'); nativeError.id = 'agentBuiltinError'; nativeError.className = 'agent-provider-bar hidden';
-  const nativeErrorText = document.createElement('div'); nativeErrorText.className = 'agent-msg agent-msg--error';
-  nativeErrorText.setAttribute('role', 'alert'); nativeErrorText.setAttribute('aria-atomic', 'true'); nativeError.appendChild(nativeErrorText);
-  // Keep this outside the message list: starting a new chat or rerendering its
-  // history must not clear an engine failure. The shared provider-bar class
-  // follows the existing history-mode visibility rules.
-  const nativeBar = button?.parentNode;
-  nativeBar?.parentNode?.insertBefore(nativeError, nativeBar.nextSibling);
   let state = null, selection = {provider: currentProviderID(storageGet('agent-provider')), model: '', effort: ''}, effortCatalog = null, exactModel = false;
   let pendingModelChoice = '', inheritedModelCandidate = '';
   // A remembered effort whose model's facts are not known yet (a model picked
@@ -138,7 +131,7 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
   let groups = [], disposed = false, disabled = false, visible = true, loadFailed = false;
   let revision = 0, routeRevision = 0, refreshRevision = 0, nativeRevision = 0, refreshRequest = null, nativeRequest = null, timer = 0;
   let command = null, waiting = null, autoLoad = null, queuedLoad = null, confirmingUnload = false;
-  let nativeReadError = '';
+  let nativeReadError = '', lastNativeStatusError = '', lastNativeReadError = '';
   const nativeCommandErrors = new Map();
   const catalogs = createConversationModelCatalog({api}), providerDefinitions = new Map(), removers = [], reported = new Set();
   const modelPicker = createSelectPicker(models, {label: t('agent.model', 'Model')});
@@ -412,7 +405,7 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
       // A native picker keeps the names it listed: only the facts failed.
       paintModels(cached || (listing ? catalogs.peekNames(selection.provider) : null) ||
         (inheritedModel ? {models: [preferred, entry.meta.model].filter(Boolean)} : null));
-      report(error);
+      report(formatFriendlyError(error, t));
     }
     if (disposed || epoch !== revision) return getSelection();
     // A refresh of the same route (focus, including the picker's own focus
@@ -465,7 +458,7 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
       state = ((!state || orderEpoch !== providerOrderRevision) && latestProviderOrder
         ? reorderedSnapshot(next, latestProviderOrder) : null) || next;
       render(); await choose(selection, false);
-    } catch (error) { if (epoch === refreshRevision) { loadFailed = true; sync(); report(error); } }
+    } catch (error) { if (epoch === refreshRevision) { loadFailed = true; sync(); report(formatFriendlyError(error, t)); } }
   }
   function selectedVariant() { return state?.builtin?.variants?.find(v => v.id === current()?.variant); }
   function paintNative() {
@@ -478,24 +471,21 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
       deleteButton.title = t('agent.delete_model'); deleteButton.setAttribute('aria-label',deleteButton.title);
     }
     button.classList.toggle('hidden', !entry?.builtin);
-    nativeError.classList.toggle('hidden', !entry?.builtin);
     if (!entry?.builtin) return;
     const view = conversationBuiltinView(state?.builtin, entry.variant);
-    const error = nativeCommandErrors.get(entry.variant || '') || view.error || nativeReadError;
-    const message = error ? `${t('agent.builtin_failure_error')}: ${error}` : '';
-    if (nativeErrorText.textContent !== message) nativeErrorText.textContent = message;
-    nativeError.classList.toggle('hidden', !message);
+    const rawError = nativeCommandErrors.get(entry.variant || '') || view.error || nativeReadError;
+    const friendlyError = rawError ? (formatBuiltinFailure(variant, rawError, t) || formatFriendlyError(rawError, t)) : '';
     const pending = command || waiting;
     button.disabled = disabled || confirmingUnload || view.disabled || !!pending;
     button.dataset.state = pending ? 'loading' : view.state;
     button.style.setProperty('--dl', `${view.progress}%`);
-    button.title = error || view.title;
+    button.title = friendlyError || view.title;
     button.textContent = pending && view.state !== 'loading'
       ? t(pending.kind === 'delete' ? 'agent.deleting_model' : pending.kind === 'engine' ? 'agent.initializing' : pending.kind === 'unload' ? 'agent.unloading' : 'agent.builtin_loading') : view.text;
   }
   function reconcileNative(status) {
     const variant = status.variants?.find(v => v.id === waiting?.variant);
-    if (waiting && (status.error || variant?.error || (waiting.kind === 'engine' && status.alive)
+    if (waiting && (status.error || (waiting.kind !== 'engine' && variant?.error) || (waiting.kind === 'engine' && status.alive)
       || (waiting.kind === 'unload' && !variant?.unloading && variant?.state !== 'loaded')
       || ((waiting.kind === 'download' || waiting.kind === 'load') && ['downloading', 'loading', 'loaded', 'error'].includes(variant?.state || status.state)))) waiting = null;
     for (const item of status.variants || []) {
@@ -504,7 +494,23 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
       if (reported.has(key)) continue;
       reported.add(key);
       if (reported.size > 64) reported.delete(reported.values().next().value);
-      report(item.error || item.recovery.error || t('agent.builtin_retry'));
+      const raw = item.error || item.recovery.error || t('agent.builtin_retry');
+      if (item.id === current()?.variant) lastNativeStatusError = `${item.id}:${raw}`;
+      report(formatBuiltinFailure(item, raw, t) || formatFriendlyError(raw, t));
+    }
+    const entry = current();
+    if (entry?.builtin && !(waiting?.kind === 'engine' && !status.alive && !status.error)) {
+      const view = conversationBuiltinView(status, entry.variant);
+      if (view.error) {
+        const key = `${entry.variant || ''}:${view.error}`;
+        if (key !== lastNativeStatusError) {
+          lastNativeStatusError = key;
+          const activeVariant = status.variants?.find(v => v.id === entry.variant);
+          report(formatBuiltinFailure(activeVariant, view.error, t) || formatFriendlyError(view.error, t));
+        }
+      } else {
+        lastNativeStatusError = '';
+      }
     }
   }
   async function refreshNative() {
@@ -516,7 +522,7 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
       try {
         const status = await api('GET', '/api/v1/agent/builtin');
         if (disposed || command || epoch !== nativeRevision) return;
-        nativeReadError = '';
+        nativeReadError = ''; lastNativeReadError = '';
         state.builtin = status; reconcileNative(status);
         for (const item of status.variants || []) if (status.alive && item.state === 'loaded' && !item.error) nativeCommandErrors.delete(item.id);
         paintNative(); onBuiltinStatus({provider: current()?.id || '', variant: current()?.variant || '', status});
@@ -531,9 +537,16 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
           if (variant.state === 'downloaded' && !resident && !command && !waiting) void nativeCommand('load');
         }
       } catch (error) {
-        // A failed poll leaves the last observed native state intact. Show the
-        // read error persistently instead of emitting a toast every 1.5 s.
-        if (!disposed && !command && epoch === nativeRevision) { nativeReadError = error.message || String(error); paintNative(); }
+        // A failed poll leaves the last observed native state intact. Surface
+        // each distinct read error once as a toast instead of spamming every 1.5 s.
+        if (!disposed && !command && epoch === nativeRevision) {
+          nativeReadError = error.message || String(error);
+          paintNative();
+          if (nativeReadError !== lastNativeReadError) {
+            lastNativeReadError = nativeReadError;
+            report(formatFriendlyError(error, t));
+          }
+        }
       }
       finally {
         nativeRequest = null;
@@ -572,12 +585,12 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
     }
     const epoch = revision;
     const intent = {kind, variant: entry.variant};
-    ++nativeRevision; command = intent; nativeCommandErrors.delete(entry.variant || ''); paintNative();
+    ++nativeRevision; command = intent; nativeCommandErrors.delete(entry.variant || ''); lastNativeStatusError = ''; lastNativeReadError = ''; paintNative();
     try {
       await api('POST', `/api/v1/agent/builtin/${kind}`, (kind === 'download' || kind === 'load') && entry.variant ? {variant: entry.variant} : {}, 0);
       waiting = intent;
       if (kind === 'engine' && !disposed && epoch === revision && selection.provider === entry.id) autoLoad = entry.variant || null;
-    } catch (error) { autoLoad = null; nativeCommandErrors.set(entry.variant || '', error.message || String(error)); report(error); }
+    } catch (error) { autoLoad = null; nativeCommandErrors.set(entry.variant || '', error.message || String(error)); report(formatBuiltinFailure(selectedVariant(), error, t) || formatFriendlyError(error, t)); }
     finally { command = null; paintNative(); void refreshNative(); }
   }
   async function deleteModel() {
@@ -590,7 +603,7 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
       // Invalidate the proven cached fact only after the engine acknowledges.
       const saved = state?.builtin?.variants?.find(v=>v.id===variant.id);
       if (saved) Object.assign(saved,{downloaded:false,state:'idle',active:false,progress:0});
-    } catch (error) { report(error); }
+    } catch (error) { report(formatFriendlyError(error, t)); }
     finally { command = null; paintNative(); void refreshNative(); }
   }
   async function prepareBuiltin(route) {
@@ -695,6 +708,6 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
       sync();
     },
     setVisible(value) { visible = !!value; if (!visible) { close(); modelPicker.close(); effortControl.close(); } clearTimeout(timer); timer = 0; if (visible && current()?.builtin) void refreshNative(); },
-    dispose() { disposed = true; ++revision; catalogs.invalidate(); clearTimeout(timer); removers.forEach(remove => remove()); effortControl.dispose(); modelPicker.dispose(); nativeError.remove(); close(); },
+    dispose() { disposed = true; ++revision; catalogs.invalidate(); clearTimeout(timer); removers.forEach(remove => remove()); effortControl.dispose(); modelPicker.dispose(); close(); },
   };
 }

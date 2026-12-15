@@ -1343,5 +1343,16 @@
   "profile.invites_unavailable": "Las invitaciones no están disponibles en este momento.",
   "profile.invite_status_active": "Activa",
   "profile.invite_status_redeemed": "Canjeada",
-  "profile.invite_status_revoked": "Revocada"
+  "profile.invite_status_revoked": "Revocada",
+  "agent.builtin_failure_download_network": "No se pudo descargar el modelo. Comprueba tu conexión a internet e inténtalo de nuevo.",
+  "agent.builtin_failure_engine_disconnected": "El motor integrado se detuvo inesperadamente. Pulsa Reintentar para reiniciarlo.",
+  "errors.no_space": "No hay suficiente espacio en disco. Libera espacio e inténtalo de nuevo.",
+  "errors.connection_refused": "No se pudo conectar al servidor. Comprueba que el servicio esté en ejecución y su dirección sea accesible.",
+  "errors.host_not_found": "No se encontró la dirección del servidor. Comprueba la URL y tu conexión a internet.",
+  "errors.network_unavailable": "Error de conexión de red. Comprueba tu conexión a internet e inténtalo de nuevo.",
+  "errors.request_timeout": "La solicitud agotó el tiempo de espera. Comprueba la conexión o inténtalo más tarde.",
+  "errors.request_timeout_seconds": "La solicitud agotó el tiempo de espera tras {seconds} s. Puede que el servicio siga ocupado — inténtalo de nuevo.",
+  "errors.http_unauthorized": "Acceso denegado. Comprueba tu clave de API o tus credenciales.",
+  "errors.http_rate_limited": "Demasiadas solicitudes. Espera un momento e inténtalo de nuevo.",
+  "errors.http_server_unavailable": "El servidor no está disponible temporalmente. Inténtalo más tarde."
 }

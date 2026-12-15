@@ -36,6 +36,7 @@ import { createConversationNativeHistory } from './conversation-native-history.j
 import { activityTimeline, renderActivity } from './conversation-activity.js';
 import { selectContextLogSession } from './context-log.js';
 import { mobileLayoutQuery } from './mobile-layout.js';
+import { formatBuiltinFailure, formatFriendlyError } from './friendly-errors.js';
 
 let currentPanel = null;
 export function openAgentPanel() { return currentPanel?.open(); }
@@ -53,6 +54,7 @@ export function initConversationPanel() {
   let mode = 'chat', selected = '', presentationSeen = '', maximized = false;
   let historyClock = 0, historyFocus = false, historyCache = null, routeChoices = null;
   let routeBootstrap = 'pending', routeUserEpoch = 0, routeDisposed = false, pendingPassiveRoute = null, fallbackOrigin = 'inherited';
+  let bootstrapApplied = null, bootstrapError = null, restoringBootstrap = false, lastBuiltinToast = '';
   const rows = new Map(), complete = new Set(), drafts = new Map(), rejectedDrafts = new Map();
   const seenInstalls = new Set(), pendingRequests = new Set();
   let observedTurnNumber = null, queuedNative = null, nativeQueueEpoch = 0, rendering = false, uploading = null;
@@ -83,11 +85,11 @@ export function initConversationPanel() {
   const retry = document.createElement('button');
   retry.type = 'button'; retry.className = 'btn btn--sm hidden'; retry.id = 'agentRetrySubmission';
   el('agentStatus').appendChild(retry);
-  const currentProvider = createCurrentProviderPublisher({api, onError: message => showToast(message, 'error')});
+  const currentProvider = createCurrentProviderPublisher({api, onError: message => showToast(formatFriendlyError(message, t), 'error')});
   function providerChanged(route, meta = {}) {
     if (routeDisposed) return;
     if (meta.user) {
-      ++routeUserEpoch;
+      ++routeUserEpoch; bootstrapApplied = null; bootstrapError = null;
       if (routeBootstrap === 'failed') { routeBootstrap = 'pending'; void restoreCurrentRoute(); }
     }
     if (providers.hasPendingChoice?.()) return;
@@ -102,15 +104,31 @@ export function initConversationPanel() {
     if (meta.user) render(controller.state);
   }
   const providers = initConversationProviders({ onIntent() {
-    ++routeUserEpoch; routeChoices?.intent(); el('agentSend').disabled = true;
-  }, onChange: providerChanged, onBuiltinStatus: pumpQueuedNative, onError: error => showToast(error.message || String(error), 'error'), onEffortAdjusted: message => showToast(message, 'warning', {closable:true}) });
+    ++routeUserEpoch; bootstrapApplied = null; bootstrapError = null; routeChoices?.intent(); el('agentSend').disabled = true;
+  }, onChange: providerChanged, onBuiltinStatus: pumpQueuedNative, onError: error => {
+    const message = formatFriendlyError(error, t);
+    if (routeBootstrap === 'pending' && !restoringBootstrap && !routeUserEpoch && !routeChoices?.hasChoice()) {
+      bootstrapError = message;
+      return;
+    }
+    lastBuiltinToast = message;
+    queueMicrotask(() => { if (lastBuiltinToast === message) lastBuiltinToast = ''; });
+    showToast(message, 'error');
+  }, onEffortAdjusted: message => showToast(message, 'warning', {closable:true}) });
   // A remembered effort still waiting for its model's facts belongs to the
   // conversation where it was picked; only the chat the new-chat composer
   // becomes carries it on (created by a send, New chat, a schedule or an app
   // edit), not another chat opened meanwhile.
-  routeChoices=createConversationRoutes({api,apply:(route,meta)=>providers.setSelection(route,meta),
+  routeChoices=createConversationRoutes({api,apply:(route,meta)=>{
+    const skipped = bootstrapApplied;
+    bootstrapApplied = null;
+    if (skipped && sameRoute(route, skipped.route) && (meta?.modelOrigin || 'explicit') === skipped.modelOrigin) {
+      return Promise.resolve(providers.getSelection());
+    }
+    return providers.setSelection(route, meta);
+  },
     invalidate:({from,to}={})=>providers.invalidateDiscovery?.({keepPendingEffort:from===''&&!!to&&to===controller.state.creatingID}),
-    fallback:()=>providers.getSelection(),fallbackReady:()=>routeBootstrap==='ready'||routeUserEpoch>0,fallbackOrigin:()=>fallbackOrigin,onError:message=>showToast(message,'error')});
+    fallback:()=>providers.getSelection(),fallbackReady:()=>routeBootstrap==='ready'||routeUserEpoch>0,fallbackOrigin:()=>fallbackOrigin,onError:message=>showToast(formatFriendlyError(message, t),'error')});
   const providersChanged = event => { void providers.refresh(event.detail); };
   document.addEventListener('mdx:providers-changed', providersChanged);
   const controller = createConversationController({
@@ -241,7 +259,7 @@ export function initConversationPanel() {
       if (receipt?.session_id === selected && input.value === queue.text) setDraft('');
       render(controller.state);
     } catch (error) {
-      if (queuedOwned(queue)) { queuedNative = null; nativeQueueEpoch++; restoreQueuedNative(queue); render(controller.state); showToast(error.message || String(error), 'error'); }
+      if (queuedOwned(queue)) { queuedNative = null; nativeQueueEpoch++; restoreQueuedNative(queue); render(controller.state); showToast(formatFriendlyError(error, t), 'error'); }
     }
   }
   function pumpQueuedNative(event) {
@@ -253,7 +271,12 @@ export function initConversationPanel() {
       variant.recovery?.outcome !== 'running' && !(event.status.variants || []).some(item => item.probing || item.unloading || item.recovery?.outcome === 'running');
     if (ready) { void flushQueuedNative(queue); return; }
     const engineFailed = !event.status.alive && event.status.error && !(event.status.variants || []).some(item => item.recovery?.outcome === 'running');
-    if (variant?.state === 'error' || engineFailed) { const error = (!event.status.alive ? event.status.error : '') || variant?.error || event.status.error || t('agent.builtin_retry'); queuedNative = null; nativeQueueEpoch++; restoreQueuedNative(queue); render(controller.state); showToast(error, 'error'); }
+    if (variant?.state === 'error' || engineFailed) {
+      const raw = (!event.status.alive ? event.status.error : '') || variant?.error || event.status.error || t('agent.builtin_retry');
+      const error = formatBuiltinFailure(variant, raw, t) || formatFriendlyError(raw, t);
+      queuedNative = null; nativeQueueEpoch++; restoreQueuedNative(queue); render(controller.state);
+      if (error !== lastBuiltinToast) showToast(error, 'error');
+    }
   }
   async function queueNativeSend(text, route, fileIDs = []) {
     const queue = {text, attachments:fileIDs, route: {...route}, variant: nativeVariant(route), session: selected, epoch: ++nativeQueueEpoch, prepared: false, flushing: false, bubble: null};
@@ -267,7 +290,7 @@ export function initConversationPanel() {
       // active-worker observation. Flush only from the next exact status poll.
       void providers.refreshBuiltin?.();
     } catch (error) {
-      if (queuedOwned(queue)) { queuedNative = null; nativeQueueEpoch++; restoreQueuedNative(queue); render(controller.state); showToast(error.message || String(error), 'error'); }
+      if (queuedOwned(queue)) { queuedNative = null; nativeQueueEpoch++; restoreQueuedNative(queue); render(controller.state); showToast(formatFriendlyError(error, t), 'error'); }
     }
   }
 
@@ -365,7 +388,13 @@ export function initConversationPanel() {
     nativeHistory.visibilityChanged();
     rows.forEach(row => { row.reasoning.visibilityChanged(); row.steps.forEach(view => { view.worker.visibilityChanged(); view.context.visibilityChanged(); view.commentary.visibilityChanged(); }); });
     if (value) {
-      void providers.refresh().then(() => { if (mode === 'history') renderHistory(controller.state, true); });
+      const boot = routeBootstrap === 'pending';
+      void providers.refresh().then(() => {
+        if (mode === 'history') renderHistory(controller.state, true);
+        if (boot && !routeDisposed && !routeUserEpoch && !routeChoices.hasChoice() && !bootstrapApplied) {
+          bootstrapApplied = {route: providers.getSelection(), modelOrigin: fallbackOrigin};
+        }
+      });
       resizeComposer();
       if (focus && mode === 'chat') input.focus();
     }
@@ -963,7 +992,7 @@ export function initConversationPanel() {
         : ({sessionID, created}) => { if (created) hold.session = sessionID; return true; }, fileIDs);
       if (receipt) attachments.accepted(receipt.session_id, fileIDs);
       if (receipt?.session_id === selected && input.value === text) { const restore = preserveCardLayout(); setDraft(''); restore(); }
-    } catch (error) { if (!upload || uploading === upload) showToast(error.message || String(error), 'error'); }
+    } catch (error) { if (!upload || uploading === upload) showToast(formatFriendlyError(error, t), 'error'); }
     finally {
       if (upload && uploading === upload) { uploading = null; render(controller.state); }
       if (hold && routeHold === hold) { routeHold = null; render(controller.state); }
@@ -992,20 +1021,32 @@ export function initConversationPanel() {
       if (routeDisposed) return;
       // History/pending turns and a real choice made while GET was in flight
       // belong to this window. A global default must not replace any of them.
+      let appliedSaved = false;
       if (!routeUserEpoch && !routeChoices.hasChoice() && saved.revision > 0) {
         if (!saved.provider) throw new Error('Invalid current provider preference');
         fallbackOrigin = 'explicit';
-        await providers.setSelection(saved, {modelOrigin: 'explicit'});
+        appliedSaved = true;
+        bootstrapError = null; bootstrapApplied = null; restoringBootstrap = true;
+        const restored = {provider: saved.provider, model: saved.model || '', effort: saved.effort || ''};
+        try { await providers.setSelection(restored, {modelOrigin: 'explicit'}); }
+        finally { restoringBootstrap = false; }
+        if (!routeDisposed && !routeUserEpoch && !routeChoices.hasChoice()) {
+          bootstrapApplied = {route: providers.getSelection(), modelOrigin: 'explicit'};
+        }
       }
       if (routeDisposed) return;
+      const deferredError = appliedSaved ? null : bootstrapError;
+      bootstrapError = null;
+      const shouldFlushError = !!deferredError && !routeUserEpoch && !routeChoices.hasChoice();
       routeBootstrap = 'ready';
       render(controller.state);
+      if (shouldFlushError) showToast(deferredError, 'error');
       const pending = pendingPassiveRoute; pendingPassiveRoute = null;
       if (pending && pending.owner === selected && sameRoute(pending.route, providers.getSelection())) providerChanged(pending.route);
     } catch (error) {
       if (routeDisposed) return;
-      routeBootstrap = 'failed'; pendingPassiveRoute = null;
-      showToast(error?.message || String(error), 'error'); render(controller.state);
+      routeBootstrap = 'failed'; pendingPassiveRoute = null; bootstrapError = null; bootstrapApplied = null; restoringBootstrap = false;
+      showToast(formatFriendlyError(error, t), 'error'); render(controller.state);
     }
   }
   void restoreCurrentRoute();

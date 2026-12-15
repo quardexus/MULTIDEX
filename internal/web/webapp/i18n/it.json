@@ -1343,5 +1343,16 @@
   "profile.invites_unavailable": "Gli inviti non sono attualmente disponibili.",
   "profile.invite_status_active": "Attivo",
   "profile.invite_status_redeemed": "Utilizzato",
-  "profile.invite_status_revoked": "Revocato"
+  "profile.invite_status_revoked": "Revocato",
+  "agent.builtin_failure_download_network": "Impossibile scaricare il modello. Controlla la connessione a Internet e riprova.",
+  "agent.builtin_failure_engine_disconnected": "Il motore integrato si è arrestato in modo imprevisto. Premi Riprova per riavviarlo.",
+  "errors.no_space": "Spazio su disco insufficiente. Libera spazio e riprova.",
+  "errors.connection_refused": "Impossibile connettersi al server. Verifica che il servizio sia avviato e che il suo indirizzo sia raggiungibile.",
+  "errors.host_not_found": "Indirizzo del server non trovato. Controlla l’URL e la connessione a Internet.",
+  "errors.network_unavailable": "Connessione di rete non riuscita. Controlla la connessione a Internet e riprova.",
+  "errors.request_timeout": "Richiesta scaduta. Controlla la connessione o riprova più tardi.",
+  "errors.request_timeout_seconds": "Richiesta scaduta dopo {seconds} s. Il servizio potrebbe essere ancora occupato — riprova.",
+  "errors.http_unauthorized": "Accesso negato. Controlla la chiave API o le credenziali.",
+  "errors.http_rate_limited": "Troppe richieste. Attendi un momento e riprova.",
+  "errors.http_server_unavailable": "Il server è temporaneamente non disponibile. Riprova più tardi."
 }

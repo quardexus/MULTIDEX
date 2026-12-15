@@ -1343,5 +1343,16 @@
   "profile.invites_unavailable": "Davetiyeler şu anda kullanılamıyor.",
   "profile.invite_status_active": "Aktif",
   "profile.invite_status_redeemed": "Kullanıldı",
-  "profile.invite_status_revoked": "İptal edildi"
+  "profile.invite_status_revoked": "İptal edildi",
+  "agent.builtin_failure_download_network": "Model indirilemedi. İnternet bağlantınızı kontrol edip tekrar deneyin.",
+  "agent.builtin_failure_engine_disconnected": "Yerleşik motor beklenmedik şekilde durdu. Yeniden başlatmak için Tekrar dene düğmesine basın.",
+  "errors.no_space": "Yeterli disk alanı yok. Yer açıp tekrar deneyin.",
+  "errors.connection_refused": "Sunucuya bağlanılamadı. Hizmetin çalıştığını ve adresinin erişilebilir olduğunu kontrol edin.",
+  "errors.host_not_found": "Sunucu adresi bulunamadı. URL’yi ve internet bağlantınızı kontrol edin.",
+  "errors.network_unavailable": "Ağ bağlantısı başarısız oldu. İnternet bağlantınızı kontrol edip tekrar deneyin.",
+  "errors.request_timeout": "İstek zaman aşımına uğradı. Bağlantıyı kontrol edin veya daha sonra tekrar deneyin.",
+  "errors.request_timeout_seconds": "İstek {seconds} sn sonra zaman aşımına uğradı. Hizmet hâlâ meşgul olabilir — tekrar deneyin.",
+  "errors.http_unauthorized": "Erişim reddedildi. API anahtarınızı veya kimlik bilgilerinizi kontrol edin.",
+  "errors.http_rate_limited": "Çok fazla istek gönderildi. Bir süre bekleyip tekrar deneyin.",
+  "errors.http_server_unavailable": "Sunucu geçici olarak kullanılamıyor. Daha sonra tekrar deneyin."
 }

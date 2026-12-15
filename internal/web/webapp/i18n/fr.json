@@ -1343,5 +1343,16 @@
   "profile.invites_unavailable": "Les invitations sont actuellement indisponibles.",
   "profile.invite_status_active": "Active",
   "profile.invite_status_redeemed": "Utilisée",
-  "profile.invite_status_revoked": "Révoquée"
+  "profile.invite_status_revoked": "Révoquée",
+  "agent.builtin_failure_download_network": "Impossible de télécharger le modèle. Vérifiez votre connexion Internet puis réessayez.",
+  "agent.builtin_failure_engine_disconnected": "Le moteur intégré s’est arrêté de façon inattendue. Cliquez sur Réessayer pour le relancer.",
+  "errors.no_space": "Espace disque insuffisant. Libérez de l’espace puis réessayez.",
+  "errors.connection_refused": "Impossible de se connecter au serveur. Vérifiez que le service est démarré et que son adresse est accessible.",
+  "errors.host_not_found": "Adresse du serveur introuvable. Vérifiez l’URL et votre connexion Internet.",
+  "errors.network_unavailable": "Échec de la connexion réseau. Vérifiez votre connexion Internet puis réessayez.",
+  "errors.request_timeout": "La requête a expiré. Vérifiez la connexion ou réessayez plus tard.",
+  "errors.request_timeout_seconds": "La requête a expiré après {seconds} s. Le service est peut-être encore occupé — réessayez.",
+  "errors.http_unauthorized": "Accès refusé. Vérifiez votre clé API ou vos identifiants.",
+  "errors.http_rate_limited": "Trop de requêtes. Patientez un instant puis réessayez.",
+  "errors.http_server_unavailable": "Le serveur est temporairement indisponible. Réessayez plus tard."
 }

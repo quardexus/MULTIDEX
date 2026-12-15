@@ -8,6 +8,7 @@ import { getModuleIcon, groupModuleEntries, loadApps, moduleTypeTitle, scheduleM
 import { renderAppBadges, appCompatibility } from './badges.js';
 import { moduleDisplayName, moduleMetadataSnapshot } from './module-metadata.js';
 import { bindPublisherName, bindPublisherVerification } from './publisher-label.js';
+import { formatFriendlyError } from './friendly-errors.js';
 
 // Factory store address, used when no default has been loaded/saved yet so the
 // Reset button always restores a usable URL instead of blanking the field.
@@ -126,7 +127,7 @@ export async function loadSharing() {
   } catch (e) {
     if (generation !== _sharingLoadGeneration) return;
     console.error('loadSharing error:', e);
-    showToast(`Sharing load failed: ${e.message}`, 'error');
+    showToast(`Sharing load failed: ${formatFriendlyError(e, t)}`, 'error');
   }
 }
 
@@ -482,7 +483,7 @@ async function toggleAppShared(toggle) {
     showToast(`${formatName(name)} ${shared ? 'is now shared' : 'is no longer shared'}`, 'success');
   } catch (err) {
     toggle.checked = !shared;
-    showToast(`Could not update sharing for ${formatName(name)}: ${err.message}`, 'error');
+    showToast(`Could not update sharing for ${formatName(name)}: ${formatFriendlyError(err, t)}`, 'error');
   }
 }
 
@@ -507,7 +508,7 @@ async function resetStoreUrl() {
     _defaultStoreUrl = FACTORY_STORE_URL;
     showToast('Default store URL restored', 'success');
   } catch (err) {
-    showToast(`Reset failed: ${err.message}`, 'error');
+    showToast(`Reset failed: ${formatFriendlyError(err, t)}`, 'error');
   }
 }
 
@@ -519,7 +520,7 @@ async function saveSharingEnabled(e) {
     await loadSharing();
   } catch (err) {
     e.target.checked = !e.target.checked;
-    showToast(`Could not save sharing: ${err.message}`, 'error');
+    showToast(`Could not save sharing: ${formatFriendlyError(err, t)}`, 'error');
   }
 }
 
@@ -535,7 +536,7 @@ async function saveStoreUrl() {
     _defaultStoreUrl = url; // keep Reset in sync with the freshly-saved default
     showToast('Default store URL saved', 'success');
   } catch (err) {
-    showToast(`Save failed: ${err.message}`, 'error');
+    showToast(`Save failed: ${formatFriendlyError(err, t)}`, 'error');
   }
 }
 
@@ -584,8 +585,9 @@ async function loadRemoteCatalog() {
     showToast('Remote catalog loaded', 'success');
   } catch (err) {
     if (generation !== _remoteCatalogGeneration) return;
-    setStatus('error', `Connection failed: ${err.message}`);
-    showToast(`Remote catalog failed: ${err.message}`, 'error');
+    const friendly = formatFriendlyError(err, t);
+    setStatus('error', `Connection failed: ${friendly}`);
+    showToast(`Remote catalog failed: ${friendly}`, 'error');
   } finally {
     if (button && generation === _remoteCatalogGeneration) button.disabled = false;
   }
@@ -887,9 +889,9 @@ async function pullRemoteSourceForOS(product, release, button) {
     );
     await window.__APP__?.editAppVersion?.(pulledData.app, pulledData.version, pulledData.channel || '', prompt);
   } catch (err) {
-    const message = err?.name === 'AbortError'
+    const message = formatFriendlyError(err?.name === 'AbortError'
       ? 'request timed out after 120 seconds'
-      : (err?.message || String(err));
+      : err, t);
     showToast(`Source download failed: ${message}`, 'error');
     button.disabled = false;
     button.classList.remove('installing-progress');
@@ -1015,9 +1017,9 @@ async function installRemote(product, release, button) {
 
     refreshRemoteInstalledState();
   } catch (err) {
-    const message = err?.name === 'AbortError'
+    const message = formatFriendlyError(err?.name === 'AbortError'
       ? 'request timed out after 120 seconds'
-      : (err?.message || String(err));
+      : err, t);
     showToast(`Install failed: ${message}`, 'error');
     button.disabled = false;
     button.classList.remove('installing-progress');
