@@ -213,7 +213,7 @@ func retiredVariantsFromManifest(fsys fs.FS) []hostedVariant {
 
 // variantsFromManifest maps the engine manifest onto the supported 27B panel
 // variants: the small binary Q1_0 build ("q1") and Bonsai 2.5 in its two
-// ternary packings, PQ2_0 ("v25_pq2") and PTQ1_0 ("v25_ptq1"). The retired
+// ternary packings ordered by size, PTQ1_0 ("v25_ptq1") and PQ2_0 ("v25_pq2"). The retired
 // Q2_0 ("27b_q2") and Bonsai 2 PQ2 ("27b_v2_pq2") builds may still be listed
 // by the engine dist but are deliberately not offered (see
 // retiredHostedVariants). WaveCut owns
@@ -237,7 +237,7 @@ func variantsFromManifest(fsys fs.FS) []hostedVariant {
 			variants = append(variants, hostedVariant{ID: "v25_ptq1", ModelID: "27b_v25_ptq1", Label: "Bonsai 2.5 27B PTQ1", Bytes: m.DownloadBytes})
 		}
 	}
-	order := map[string]int{"q1": 0, "v25_pq2": 1, "v25_ptq1": 2}
+	order := map[string]int{"q1": 0, "v25_ptq1": 1, "v25_pq2": 2}
 	sort.SliceStable(variants, func(i, j int) bool { return order[variants[i].ID] < order[variants[j].ID] })
 	if len(variants) == 0 {
 		return fallback
