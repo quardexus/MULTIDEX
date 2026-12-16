@@ -119,6 +119,9 @@ let loadedAvatarUrl = '';
 let avatarLoadFailedUrl = '';
 let avatarCyclePhase = 'photo';
 let avatarCycleTimer = null;
+let compactBrandPhase = 'mdx';
+let compactBrandTimer = null;
+let compactSidebarWasCompact = false;
 let verifyEmail = '';
 let unknownVerificationEmail = '';
 let draftLogin = '';
@@ -304,6 +307,108 @@ function stopAvatarCycleTimer() {
   }
 }
 
+function stopCompactBrandTimer() {
+  if (compactBrandTimer) {
+    clearInterval(compactBrandTimer);
+    compactBrandTimer = null;
+  }
+}
+
+function compactBrandPhases() {
+  const avatarUrl = state.authenticated && state.user?.avatar ? String(state.user.avatar) : '';
+  const hasLoadedPhoto = Boolean(avatarUrl && loadedAvatarUrl === avatarUrl && avatarLoadFailedUrl !== avatarUrl);
+  return hasLoadedPhoto ? ['mdx', 'photo', 'profile'] : ['mdx', 'profile'];
+}
+
+function startCompactBrandTimer() {
+  if (compactBrandTimer) return;
+  compactBrandTimer = setInterval(() => {
+    const sidebar = document.getElementById('sidebar');
+    if (!sidebar || !sidebar.classList.contains('side-compact')) {
+      stopCompactBrandTimer();
+      return;
+    }
+    const phases = compactBrandPhases();
+    const idx = phases.indexOf(compactBrandPhase);
+    compactBrandPhase = phases[(idx + 1) % phases.length];
+    syncCompactBrandDOM();
+  }, AVATAR_CYCLE_INTERVAL_MS);
+}
+
+function syncCompactBrandDOM({ reset = false } = {}) {
+  const compactBtn = document.getElementById('brandCompactBtn');
+  if (!compactBtn) return;
+  const sidebar = document.getElementById('sidebar');
+  const isCompact = Boolean(sidebar?.classList.contains('side-compact'));
+  const signedIn = Boolean(state.authenticated && state.user);
+  const avatarUrl = signedIn && state.user?.avatar ? String(state.user.avatar) : '';
+  const hasActivePhoto = Boolean(avatarUrl && avatarLoadFailedUrl !== avatarUrl);
+  const compactPhoto = compactBtn.querySelector('.brand-compact-photo');
+  const compactMonogram = compactBtn.querySelector('.brand-compact-monogram');
+  const compactIcon = compactBtn.querySelector('.brand-compact-icon');
+  const profileBtn = document.getElementById('brandProfileBtn');
+
+  compactBtn.classList.toggle('is-authenticated', signedIn);
+  if (profileBtn) {
+    const label = profileBtn.getAttribute('aria-label');
+    if (label) compactBtn.setAttribute('aria-label', label);
+  }
+  if (compactMonogram) {
+    if (signedIn) {
+      const letter = profileMonogram(state.user);
+      compactMonogram.textContent = letter;
+      compactMonogram.dataset.letter = letter;
+      compactMonogram.hidden = false;
+    } else {
+      compactMonogram.textContent = '';
+      delete compactMonogram.dataset.letter;
+      compactMonogram.hidden = true;
+    }
+  }
+  if (compactIcon) compactIcon.style.display = signedIn ? 'none' : '';
+
+  compactBtn.tabIndex = isCompact ? 0 : -1;
+  if (!isCompact) {
+    stopCompactBrandTimer();
+    return;
+  }
+
+  if (reset) {
+    compactBrandPhase = 'mdx';
+    stopCompactBrandTimer();
+  }
+
+  if (compactPhoto) {
+    if (hasActivePhoto) {
+      if (!compactPhoto.dataset.cycleWired) {
+        compactPhoto.dataset.cycleWired = '1';
+        compactPhoto.addEventListener('load', () => {
+          handleAvatarImgReady(compactPhoto.getAttribute('src') || '', compactPhoto);
+        });
+        compactPhoto.addEventListener('error', () => {
+          handleAvatarImgError(compactPhoto.getAttribute('src') || '');
+        });
+      }
+      if (compactPhoto.getAttribute('src') !== avatarUrl) {
+        compactPhoto.setAttribute('src', avatarUrl);
+      }
+      compactPhoto.hidden = false;
+      if (compactPhoto.complete && compactPhoto.naturalWidth > 0 && loadedAvatarUrl !== avatarUrl) {
+        handleAvatarImgReady(avatarUrl, compactPhoto);
+      }
+    } else {
+      compactPhoto.hidden = true;
+      compactPhoto.removeAttribute('src');
+    }
+  }
+
+  const phases = compactBrandPhases();
+  if (!phases.includes(compactBrandPhase)) compactBrandPhase = 'mdx';
+  compactBtn.dataset.compactCycle = 'true';
+  compactBtn.dataset.compactPhase = compactBrandPhase;
+  startCompactBrandTimer();
+}
+
 function syncAvatarAlternateDOM() {
   const avatarUrl = state.authenticated && state.user?.avatar ? String(state.user.avatar) : '';
   const hasActivePhoto = Boolean(avatarUrl && avatarLoadFailedUrl !== avatarUrl);
@@ -320,6 +425,7 @@ function syncAvatarAlternateDOM() {
       frame.querySelector(':scope > .mdx-profile-card-avatar')?.remove();
     }
   }
+  syncCompactBrandDOM();
 }
 
 function startAvatarCycleTimer() {
@@ -745,6 +851,7 @@ function renderSidebarButton() {
     }
     if (icon) icon.style.display = '';
   }
+  syncCompactBrandDOM();
 }
 
 export function loadProfile(forceRefresh = false, { refreshProviders = false } = {}) {
@@ -3888,6 +3995,21 @@ export function initProfile() {
   const btn = document.getElementById('brandProfileBtn');
   if (btn) {
     btn.addEventListener('click', () => openProfileDialog(btn));
+  }
+  const compactBtn = document.getElementById('brandCompactBtn');
+  if (compactBtn) {
+    compactBtn.addEventListener('click', () => openProfileDialog(compactBtn));
+  }
+  const sidebar = document.getElementById('sidebar');
+  if (sidebar && typeof MutationObserver === 'function') {
+    compactSidebarWasCompact = sidebar.classList.contains('side-compact');
+    const sidebarObserver = new MutationObserver(() => {
+      const isCompact = sidebar.classList.contains('side-compact');
+      if (isCompact === compactSidebarWasCompact) return;
+      compactSidebarWasCompact = isCompact;
+      syncCompactBrandDOM({ reset: isCompact });
+    });
+    sidebarObserver.observe(sidebar, { attributes: true, attributeFilter: ['class'] });
   }
 
   listen('profile_changed', ({ payload }) => applyProfileEvent(payload));

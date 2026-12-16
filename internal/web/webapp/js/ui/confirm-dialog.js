@@ -3,8 +3,13 @@ import { bindText, unbindText } from '../i18n.js';
 let activeConfirmation = null;
 let confirmationSerial = 0;
 
-const DELETE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7m4-7v7"/></svg>';
-const WARNING_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4 2.8 19.5h18.4L12 4Zm0 6v4.5m0 3h.01"/></svg>';
+const ICONS = {
+  delete: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7m4-7v7"/></svg>',
+  warning: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4 2.8 19.5h18.4L12 4Zm0 6v4.5m0 3h.01"/></svg>',
+  unload: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5.5 19.5 14h-15L12 5.5ZM5 18h14"/></svg>',
+  stop: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>',
+  update: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5.5v10m0-10-4 4m4-4 4 4M5.5 18.5h13"/></svg>',
+};
 
 // A text is a string, or a render function (tr) => string that is bound to the
 // translation engine, so an open dialog follows a language switch.
@@ -59,8 +64,12 @@ export function confirmDialog({title, message, confirmLabel, cancelLabel, destru
     const dialog = document.createElement('dialog'); dialog.className = 'mdx-confirm-dialog';
     dialog.classList.toggle('mdx-confirm-dialog--danger', destructive);
     const body = document.createElement('div'); body.className = 'mdx-confirm-body';
+    const head = document.createElement('div'); head.className = 'mdx-confirm-head';
+    const resolvedIcon = Object.prototype.hasOwnProperty.call(ICONS, symbol) ? symbol : 'delete';
     const icon = document.createElement('span'); icon.className = 'mdx-confirm-icon'; icon.setAttribute('aria-hidden', 'true');
-    icon.innerHTML = symbol === 'warning' ? WARNING_ICON : DELETE_ICON;
+    icon.dataset.icon = resolvedIcon;
+    icon.innerHTML = ICONS[resolvedIcon];
+    const copy = document.createElement('div'); copy.className = 'mdx-confirm-copy';
     const heading = document.createElement('h2'); heading.className = 'mdx-confirm-title'; setText(heading, title);
     heading.id = `mdx-confirm-title-${++confirmationSerial}`;
     const description = document.createElement('p'); description.className = 'mdx-confirm-message'; setText(description, message);
@@ -69,7 +78,7 @@ export function confirmDialog({title, message, confirmLabel, cancelLabel, destru
     const actions = document.createElement('div'); actions.className = 'mdx-confirm-actions';
     const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'mdx-confirm-cancel'; setText(cancel, cancelLabel);
     const accept = document.createElement('button'); accept.type = 'button'; accept.className = 'mdx-confirm-accept'; setText(accept, confirmLabel);
-    body.append(icon, heading, description); actions.append(cancel, accept); dialog.append(body, actions);
+    copy.append(heading, description); head.append(icon, copy); body.append(head); actions.append(cancel, accept); dialog.append(body, actions);
     let choice = null;
     if (checkbox) {
       const label = document.createElement('label'); label.className = 'mdx-confirm-choice';
@@ -119,7 +128,7 @@ export function confirmDialog({title, message, confirmLabel, cancelLabel, destru
     catch { finish(false); return; }
     // Placement is cosmetic: a failure there must not take the decision away.
     if (wholePixels) {
-      try { stopPlacing = keepOnWholePixels(dialog, body, description, [...body.children, actions]); } catch { /* keep the browser's centring */ }
+      try { stopPlacing = keepOnWholePixels(dialog, body, description, [head, heading, description, ...(choice ? [choice.parentElement] : []), actions]); } catch { /* keep the browser's centring */ }
     }
   });
 }

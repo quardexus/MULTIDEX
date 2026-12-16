@@ -39,9 +39,9 @@
     display: block; position: fixed; inset: 0; z-index: 4500; border: 0; padding: 0;
     background: rgba(var(--mdx-scrim), .65); cursor: pointer;
   }
-  .sidebar .sidebar-brand, .sidebar.side-compact .sidebar-brand { padding: 0 4px 24px; text-align: start; flex-shrink: 0; }
+  .sidebar .sidebar-brand, .sidebar.side-compact .sidebar-brand, .sidebar:not(.side-compact) .sidebar-brand { padding: 0 4px 24px; min-width: 0; text-align: start; flex-shrink: 0; }
   .sidebar .brand-profile, .sidebar.side-compact .brand-profile { display: inline-flex; }
-  .sidebar .brand-title--short, .sidebar.side-compact .brand-title--short, .sidebar .sidebar-toggle { display: none !important; }
+  .sidebar .brand-compact-mark, .sidebar.side-compact .brand-compact-mark, .sidebar .brand-title--short, .sidebar.side-compact .brand-title--short, .sidebar .sidebar-toggle { display: none !important; }
   .sidebar .brand-title--full, .sidebar.side-compact .brand-title--full { display: block; opacity: 1; pointer-events: auto; font-size: 15px; }
   .sidebar .nav-label, .sidebar.side-compact .nav-label,
   .sidebar .brand-subtitle, .sidebar.side-compact .brand-subtitle {
@@ -111,7 +111,7 @@
     border: 0; z-index: 4300; visibility: hidden; pointer-events: none; transition: none;
   }
   .agent-panel.open { visibility: visible; pointer-events: auto; }
-  .agent-panel-inner { width: 100%; min-width: 0; max-width: none; height: 100%; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; }
+  .agent-panel-inner { width: 100%; min-width: 0; height: 100%; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; }
   .agent-header { flex: 0 0 auto; padding: 4px 10px; gap: 4px; }
   .agent-header-btn { width: 40px; height: 40px; flex-shrink: 0; }
   /* The chat already fills a phone screen. */

@@ -228,24 +228,112 @@ a { color: inherit; text-decoration: none; }
 .sidebar.collapsed .sidebar-toggle .icon-expand   { display: block; }
 
 .sidebar-brand { position: relative; }
-.sidebar-brand .brand-title--short {
-  opacity: 0;
+.sidebar-brand .brand-compact-mark {
   position: absolute;
-  top: 4px; left: 0; right: 0;
+  top: 4px;
+  inset-inline-start: 0;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: rgba(var(--mdx-text), .72);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
   transition: opacity .25s ease;
+}
+.sidebar-brand .brand-compact-mark:focus-visible {
+  outline: 2px solid var(--neon-1);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+.sidebar-brand .brand-compact-mark > .brand-title--short,
+.sidebar-brand .brand-compact-avatar,
+.sidebar-brand .brand-compact-profile {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .55s ease;
+}
+.sidebar-brand .brand-title--short {
+  font-size: 11px;
+  line-height: 1;
+  letter-spacing: .08em;
+  padding-inline-start: .08em;
+  text-align: center;
+}
+.sidebar-brand .brand-compact-avatar,
+.sidebar-brand .brand-compact-profile {
+  border: 1px solid rgba(var(--mdx-hairline), .16);
+  border-radius: 6px;
+  background: rgba(var(--mdx-glass), .055);
+  overflow: hidden;
+  transition: opacity .55s ease, color .18s ease, background .18s ease, border-color .18s ease, box-shadow .18s ease;
+}
+.sidebar-brand .brand-compact-mark.is-authenticated .brand-compact-avatar,
+.sidebar-brand .brand-compact-mark.is-authenticated .brand-compact-profile {
+  color: var(--neon-1);
+  background: rgba(var(--mdx-accent), .09);
+  border-color: rgba(var(--mdx-accent), .36);
+  box-shadow: 0 0 10px rgba(var(--mdx-accent), .14);
+}
+.sidebar-brand .brand-compact-mark:hover .brand-compact-avatar,
+.sidebar-brand .brand-compact-mark:hover .brand-compact-profile {
+  color: var(--neon-1);
+  background: rgba(var(--mdx-accent), .15);
+  border-color: rgba(var(--mdx-accent), .58);
+  box-shadow: 0 0 12px rgba(var(--mdx-accent), .24);
+}
+.sidebar-brand .brand-compact-photo {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.sidebar-brand .brand-compact-photo[hidden] { display: none; }
+.sidebar-brand .brand-compact-icon {
+  position: relative;
+  top: -1px;
+  width: 20px;
+  height: 20px;
+  display: block;
+}
+.sidebar-brand .brand-compact-monogram {
+  position: relative;
+  top: -1px;
+  font: 700 16px/1 'Orbitron', 'Inter', sans-serif;
+  letter-spacing: 0;
+  color: var(--neon-1);
+  text-shadow: 0 0 10px rgba(var(--mdx-accent), .55);
+}
+[data-mdx-theme="light"] .brand-compact-monogram {
+  color: #2466b5;
+  text-shadow: none;
+}
+.sidebar-brand .brand-compact-monogram[hidden] { display: none; }
+.sidebar-brand .brand-compact-mark[data-compact-phase="mdx"] > .brand-title--short,
+.sidebar-brand .brand-compact-mark[data-compact-phase="photo"] > .brand-compact-avatar,
+.sidebar-brand .brand-compact-mark[data-compact-phase="profile"] > .brand-compact-profile {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-brand .brand-compact-mark > .brand-title--short,
+  .sidebar-brand .brand-compact-avatar,
+  .sidebar-brand .brand-compact-profile {
+    transition: none;
+  }
 }
 .sidebar-brand .brand-title--full {
   transition: opacity .25s ease;
 }
 
 .sidebar.side-compact .brand-title--full   { opacity: 0; pointer-events: none; }
-.sidebar.side-compact .brand-title--short  {
-  opacity: 1;
-  display: block !important;
-  font-size: 11px;
-  letter-spacing: .08em;
-  text-align: center;
-}
+.sidebar.side-compact .brand-compact-mark  { opacity: 1; pointer-events: auto; }
+.sidebar.side-compact .brand-wordmark      { min-height: 32px; }
 
 .sidebar.side-compact .brand-subtitle,
 .sidebar.side-compact .nav-label {
@@ -273,6 +361,12 @@ a { color: inherit; text-decoration: none; }
   align-items: center;
   gap: 10px;
   padding: 4px 10px 22px;
+}
+/* Keep the expanded brand row at full desktop width while the sidebar expands
+   or collapses so #brandProfileBtn stays in its final slot and is revealed from
+   its left edge by the moving sidebar border rather than jumping in at t=0. */
+.sidebar:not(.side-compact) .sidebar-brand {
+  min-width: calc(var(--sidebar-w) - 21px);
 }
 
 .brand-wordmark { flex: 1; min-width: 0; }
@@ -3168,14 +3262,14 @@ select option { font-weight: 400; }
 }
 
 /* .agent-panel carries a 1px border-left that fractional display scaling
-   (125%/150%/175%) snaps to 1 device pixel (< 1 CSS px). width: 100% matches
-   the exact snapped content box so header buttons never shift when toggling
-   .agent-panel--max, while min-width keeps the drawer layout steady during
-   its open/close transition. */
+   (125%/150%/175%) snaps to 1 device pixel (< 1 CSS px). min(100%, var(--agent-w))
+   matches the exact snapped content box so header buttons never shift when
+   toggling .agent-panel--max, caps the inner column if .agent-panel transitions
+   down from 100% after leaving mobile layout, and still yields to inline width
+   overrides without clamping them via max-width. */
 .agent-panel-inner {
-  width: 100%;
+  width: min(100%, var(--agent-w));
   min-width: calc(var(--agent-w) - 1px);
-  max-width: var(--agent-w);
   height: 100vh;
   display: flex;
   flex-direction: column;
@@ -3224,7 +3318,6 @@ select option { font-weight: 400; }
   z-index: 4300;
   width: auto;
   min-width: 0;
-  max-width: none;
   height: auto;
   background: rgb(var(--mdx-bg));
 }

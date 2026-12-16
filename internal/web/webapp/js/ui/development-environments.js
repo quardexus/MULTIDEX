@@ -217,6 +217,7 @@ async function handleAction(name, id = '', opener) {
   if (name === 'remove' && permitted(environment, 'remove')) {
     const accepted = await confirmDialog({title: text(environment.source === 'system' ? 'detach' : 'remove', environment.source === 'system' ? 'Detach' : 'Remove'),
       confirmLabel: text(environment.source === 'system' ? 'detach' : 'remove', environment.source === 'system' ? 'Detach' : 'Remove'), cancelLabel: text('cancel', 'Cancel'),
+      icon: environment.source === 'system' ? 'unload' : 'delete',
       message: `${environment.version}\n${environment.executable}\n${text('used_by', 'Used by projects')}: ${(environment.used_by || []).join(', ') || text('unused', 'None')}\n${environment.source === 'system' ? text('detach_note', 'System files will remain on disk.') : environment.source === 'composite' ? text('remove_tools_note', 'Only the added tools will be removed. The runtime will remain on disk.') : text('remove_note', 'Only this managed environment will be removed.')}`, opener});
     if (accepted && permitted(catalog.environments.find(item => item.id === id), 'remove')) return run(name, id, `/environments/${encodeURIComponent(id)}`, {}, 'DELETE');
   }

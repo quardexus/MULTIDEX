@@ -660,7 +660,7 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
           title: t(isDownload ? 'agent.stop_download_title' : 'agent.stop_engine_title'),
           message: t(isDownload ? 'agent.stop_download_confirm' : 'agent.stop_engine_confirm'),
           confirmLabel: t('agent.stop_action'), cancelLabel: t('modal.cancel'),
-          destructive: true, icon: 'warning', opener: button, wholePixels: true,
+          destructive: true, icon: 'stop', opener: button, wholePixels: true,
         });
       } finally { confirmingAction = false; paintNative(); }
       const latest = current(), latestView = conversationBuiltinView(state?.builtin, latest?.variant);
@@ -674,7 +674,7 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
       let confirmed = false;
       try {
         confirmed = await confirmDialog({title: t('agent.unload'), message: t('agent.unload_confirm'),
-          confirmLabel: t('agent.unload'), cancelLabel: t('modal.cancel'), destructive: false, opener: button, wholePixels: true,
+          confirmLabel: t('agent.unload'), cancelLabel: t('modal.cancel'), destructive: false, icon: 'unload', opener: button, wholePixels: true,
           checkbox: {
             label: tr => tr('agent.unload_stop_engine', 'Also stop the built-in engine'),
             onChange: checked => { stopEngine = checked; },

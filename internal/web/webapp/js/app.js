@@ -435,14 +435,17 @@ function initSidebarToggle() {
     sidebar.classList.add('side-compact');
   }
 
+  let compactTimer = null;
   btn.addEventListener('click', () => {
     const isCollapsing = !sidebar.classList.contains('collapsed');
+    if (compactTimer) { clearTimeout(compactTimer); compactTimer = null; }
 
     if (isCollapsing) {
 
       sidebar.classList.add('collapsed');
 
-      setTimeout(() => {
+      compactTimer = setTimeout(() => {
+        compactTimer = null;
         if (sidebar.classList.contains('collapsed')) {
           sidebar.classList.add('side-compact');
           localStorage.setItem('sidebar-collapsed', '1');

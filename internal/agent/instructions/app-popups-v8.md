@@ -14,7 +14,7 @@ The shell's own confirmation, `confirmDialog({title,message,confirmLabel,cancelL
 
 Popups follow the bootstrap above. The SDK sets `html[data-mdx-theme]` and `html.lang`; CSS variables and translated strings are not inherited from the shell across an iframe. Bundle local palettes for quardex, dark and light. The RGB values and desktop geometry below match the existing confirmation component; do not substitute a fixed cyan palette in dark/light mode.
 
-Use a 440px maximum dialog, 16px outer viewport clearance, 14px corner radius, 1px subtle border, 24px/80px shadow and a dimmed blurred backdrop. Body spacing is 26px/26px/24px; title is 18px/1.4 at weight 600, message is 13px/1.65 at weight 400. Prefer a bundled Inter face with a sans-serif fallback. Optional icons use currentColor, a 22px drawing within a 42px rounded surface; choose a glyph appropriate to the action. Action area has a faint divider and 10px gaps; Cancel precedes the action in DOM order. Buttons use neutral surfaces and restrained accent/danger tint, never a solid neon fill. Destructive color is reserved for destructive actions. Keep focus outlines visible and disabled actions visually unavailable.
+Use a 440px maximum dialog, 16px outer viewport clearance, 14px corner radius, 1px subtle border, subtle 2px semantic top highlight, 24px/64px shadow and a dimmed blurred backdrop. Body spacing is 22px/24px/20px with a split header when an icon is shown (40px rounded badge beside title and copy); title is 16px/24px at weight 600, message is 13px/20px at weight 400. Prefer a bundled Inter face with a sans-serif fallback. Optional icons use currentColor, a 20px drawing within a 40px rounded surface; choose a glyph appropriate to the action (never a trash bin for non-destructive unload/update actions). Optional checkboxes sit inside a full-width bordered option row. Action area has a faint divider and 10px gaps; Cancel precedes the action in DOM order. Buttons use neutral surfaces and restrained accent/danger tint, never a solid neon fill. Destructive color is reserved for destructive actions. Keep focus outlines visible and disabled actions visually unavailable.
 
 ```css
 :root, html[data-mdx-theme='quardex'] {
@@ -40,28 +40,33 @@ html[data-mdx-theme='light'] {
   --neon-1: rgb(var(--mdx-accent)); --danger: rgb(var(--mdx-danger));
 }
 .mdx-confirm-dialog {
+  --mdx-confirm-tone: var(--mdx-accent);
   box-sizing: border-box; width: min(440px, calc(100vw - 32px));
   max-height: calc(100dvh - 32px); margin: auto; padding: 0; overflow: auto;
   color: var(--text); background: rgb(var(--mdx-surface));
-  border: 1px solid rgba(var(--mdx-hairline), .18); border-radius: 14px;
-  box-shadow: 0 24px 80px rgba(var(--mdx-shadow), .5);
+  background-image: linear-gradient(90deg, rgba(var(--mdx-confirm-tone), 0) 0%, rgba(var(--mdx-confirm-tone), .72) 50%, rgba(var(--mdx-confirm-tone), 0) 100%);
+  background-size: 100% 2px; background-repeat: no-repeat; background-position: top;
+  border: 1px solid rgba(var(--mdx-hairline), .16); border-radius: 14px;
+  box-shadow: inset 0 1px 0 rgba(var(--mdx-hairline), .07), 0 24px 64px rgba(var(--mdx-shadow), .55);
   font: 400 14px 'Inter', sans-serif; text-align: start;
 }
+.mdx-confirm-dialog--danger { --mdx-confirm-tone: var(--mdx-danger); }
 .mdx-confirm-dialog::backdrop { background: rgba(var(--mdx-scrim), .68); backdrop-filter: blur(4px); }
-.mdx-confirm-body { padding: 26px 26px 24px; }
-.mdx-confirm-title { margin: 0 0 12px; font: 600 18px/1.4 'Inter', sans-serif; letter-spacing: 0; text-transform: none; overflow-wrap: anywhere; }
-.mdx-confirm-message { margin: 0; font: 400 13px/1.65 'Inter', sans-serif; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
-.mdx-confirm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; padding: 16px 26px; border-top: 1px solid rgba(var(--mdx-hairline), .1); background: rgba(var(--mdx-recess), .12); }
-.mdx-confirm-actions button { min-height: 38px; padding: 9px 16px; border: 1px solid rgba(var(--mdx-hairline), .2); border-radius: 7px; background: transparent; color: var(--text); font: 500 13px/1.4 'Inter', sans-serif; letter-spacing: 0; text-transform: none; cursor: pointer; }
-.mdx-confirm-actions button:hover { background: rgba(var(--mdx-hairline), .07); }
+.mdx-confirm-body { padding: 22px 24px 20px; }
+.mdx-confirm-title { margin: 0 0 6px; font: 600 16px/24px 'Inter', sans-serif; letter-spacing: -.01em; text-transform: none; overflow-wrap: anywhere; }
+.mdx-confirm-message { margin: 0; font: 400 13px/20px 'Inter', sans-serif; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.mdx-confirm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; padding: 14px 24px; border-top: 1px solid rgba(var(--mdx-hairline), .09); background: rgba(var(--mdx-recess), .22); }
+.mdx-confirm-actions button { display: inline-flex; align-items: center; justify-content: center; min-height: 38px; padding: 8px 16px; border: 1px solid rgba(var(--mdx-hairline), .16); border-radius: 8px; background: rgba(var(--mdx-hairline), .03); color: var(--text); font: 500 13px/18px 'Inter', sans-serif; letter-spacing: 0; text-transform: none; cursor: pointer; }
+.mdx-confirm-actions button:hover { background: rgba(var(--mdx-hairline), .08); border-color: rgba(var(--mdx-hairline), .28); }
 .mdx-confirm-actions button:focus-visible { outline: 2px solid var(--neon-1); outline-offset: 3px; }
-.mdx-confirm-actions .mdx-confirm-accept { color: var(--neon-1); background: rgba(var(--mdx-accent), .08); border-color: rgba(var(--mdx-accent), .4); }
-.mdx-confirm-dialog--danger .mdx-confirm-accept { color: var(--danger); background: rgba(var(--mdx-danger), .09); border-color: rgba(var(--mdx-danger), .4); }
-.mdx-confirm-dialog--danger .mdx-confirm-accept:hover { background: rgba(var(--mdx-danger), .16); border-color: rgba(var(--mdx-danger), .65); }
-.mdx-confirm-actions button:disabled { opacity: .45; cursor: default; }
+.mdx-confirm-actions .mdx-confirm-accept { color: var(--neon-1); background: rgba(var(--mdx-accent), .1); border-color: rgba(var(--mdx-accent), .42); }
+.mdx-confirm-actions .mdx-confirm-accept:hover { background: rgba(var(--mdx-accent), .18); border-color: rgba(var(--mdx-accent), .68); box-shadow: 0 0 14px rgba(var(--mdx-accent), .16); }
+.mdx-confirm-dialog--danger .mdx-confirm-accept { color: var(--danger); background: rgba(var(--mdx-danger), .1); border-color: rgba(var(--mdx-danger), .44); }
+.mdx-confirm-dialog--danger .mdx-confirm-accept:hover { background: rgba(var(--mdx-danger), .18); border-color: rgba(var(--mdx-danger), .7); box-shadow: 0 0 14px rgba(var(--mdx-danger), .18); }
+.mdx-confirm-actions button:disabled { opacity: .45; cursor: default; box-shadow: none; }
 @media (max-width: 420px) {
-  .mdx-confirm-body { padding: 22px 20px; }
-  .mdx-confirm-actions { padding: 14px 20px; }
+  .mdx-confirm-body { padding: 18px 18px 16px; }
+  .mdx-confirm-actions { padding: 12px 18px; }
   .mdx-confirm-actions button { flex: 1; min-height: 44px; }
 }
 ```
