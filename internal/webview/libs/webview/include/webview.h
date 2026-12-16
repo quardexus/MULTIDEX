@@ -1258,6 +1258,7 @@ public:
       if (gtk_init_check(nullptr, nullptr) == FALSE) {
         return;
       }
+      m_gtk_initialized = true;
       m_window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
       on_window_created();
       g_signal_connect(G_OBJECT(m_window), "delete-event",
@@ -1277,6 +1278,15 @@ public:
     webkit_dmabuf::apply_webkit_dmabuf_workaround();
     // Initialize webview widget
     m_webview = webkit_web_view_new();
+    if (!m_webview) {
+      if (m_window && m_owns_window) {
+        g_signal_handlers_disconnect_by_data(GTK_WINDOW(m_window), this);
+        gtk_widget_destroy(m_window);
+        on_window_destroyed(true);
+        m_window = nullptr;
+      }
+      return;
+    }
     WebKitUserContentManager *manager =
         webkit_web_view_get_user_content_manager(WEBKIT_WEB_VIEW(m_webview));
     g_signal_connect(manager, "script-message-received::external",
@@ -1330,7 +1340,7 @@ public:
       }
       m_window = nullptr;
     }
-    if (m_owns_window) {
+    if (m_owns_window && m_gtk_initialized) {
       // Needed for the window to close immediately.
       deplete_run_loop_event_queue();
     }
@@ -1467,6 +1477,7 @@ private:
   }
 
   bool m_owns_window{};
+  bool m_gtk_initialized{};
   GtkWidget *m_window{};
   GtkWidget *m_webview{};
 };
@@ -3701,7 +3712,7 @@ public:
       }
       m_window = nullptr;
     }
-    if (m_owns_window) {
+    if (m_owns_window && m_message_window) {
       // Not strictly needed for windows to close immediately but aligns
       // behavior across backends.
       deplete_run_loop_event_queue();
@@ -3975,6 +3986,9 @@ private:
 
   // Blocks while depleting the run loop of events.
   void deplete_run_loop_event_queue() {
+    if (!m_message_window) {
+      return;
+    }
     bool done{};
     dispatch([&] { done = true; });
     while (!done) {
@@ -3982,6 +3996,8 @@ private:
       if (GetMessageW(&msg, nullptr, 0, 0) > 0) {
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
+      } else {
+        break;
       }
     }
   }

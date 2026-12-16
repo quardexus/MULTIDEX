@@ -147,3 +147,14 @@ it never posts thread-wide WM_QUIT. Windows tear-off checks physical cursor
 release outside the whole HWND rectangle, including non-client chrome, instead
 of mixing CSS pixels with OS DPI coordinates. Other OS hosts do not advertise
 native tear-off until their native interaction path is validated.
+
+Runtime WebView availability (`webview.Available` / `CgoWebViewAvailable`)
+probes WebView2 on Windows, `DISPLAY`/`WAYLAND_DISPLAY` + `gtk_init_check` on
+Linux, and `WKWebView` + `CGSessionCopyCurrentDictionary` (via `dlsym`) on
+macOS before window creation so the desktop host can fall back cleanly to the
+system default browser when native WebView is unavailable. `webview.h` guards
+`deplete_run_loop_event_queue` in `~win32_edge_engine` (requires a live
+`m_message_window` and stops on `GetMessageW <= 0`) and `~gtk_webkit_engine`
+(requires `m_gtk_initialized`, plus a null guard around `webkit_web_view_new`),
+and `CgoWebViewCreateWithUserDataFolder` requires both a non-null window and
+widget on Unix so failed creation returns `nil` without hanging or crashing.

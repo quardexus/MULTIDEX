@@ -201,6 +201,46 @@ HRESULT install_process_failed_handler(webview_t owner) {
 } // namespace
 #endif
 
+extern "C" int CgoWebViewAvailable() {
+#ifdef WEBVIEW_EDGE
+  webview::detail::mswebview2::loader loader;
+  LPWSTR version_info = nullptr;
+  auto res = loader.get_available_browser_version_string(nullptr, &version_info);
+  const bool ok = SUCCEEDED(res) && version_info && version_info[0] != L'\0';
+  if (version_info) {
+    CoTaskMemFree(version_info);
+  }
+  return ok ? 1 : 0;
+#elif defined(WEBVIEW_GTK)
+  const char *display = std::getenv("DISPLAY");
+  const char *wayland = std::getenv("WAYLAND_DISPLAY");
+  if ((!display || !display[0]) && (!wayland || !wayland[0])) {
+    return 0;
+  }
+  return gtk_init_check(nullptr, nullptr) != FALSE ? 1 : 0;
+#elif defined(WEBVIEW_COCOA)
+  if (!objc_lookUpClass("WKWebView")) {
+    return 0;
+  }
+  using session_copy_fn = void *(*)(void);
+  using cf_release_fn = void (*)(void *);
+  auto copy_session = reinterpret_cast<session_copy_fn>(
+      dlsym(RTLD_DEFAULT, "CGSessionCopyCurrentDictionary"));
+  auto cf_release =
+      reinterpret_cast<cf_release_fn>(dlsym(RTLD_DEFAULT, "CFRelease"));
+  if (copy_session && cf_release) {
+    void *session = copy_session();
+    if (!session) {
+      return 0;
+    }
+    cf_release(session);
+  }
+  return 1;
+#else
+  return 0;
+#endif
+}
+
 extern "C" webview_t CgoWebViewCreateWithUserDataFolder(
     int debug, void *window, const char *user_data_folder, int hidden) {
 #ifdef WEBVIEW_EDGE
@@ -225,7 +265,7 @@ extern "C" webview_t CgoWebViewCreateWithUserDataFolder(
 #else
   (void)user_data_folder;
   auto *instance = new webview::webview(debug, window, hidden != 0);
-  if (!instance->window()) {
+  if (!instance->window() || !instance->widget()) {
     delete instance;
     return nullptr;
   }

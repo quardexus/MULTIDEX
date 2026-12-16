@@ -4348,12 +4348,27 @@ func (h *BuiltinHost) logBackendReport(cause error, epoch uint64, reservation *e
 // desktop app and the diagnostic harness opt in; the headless server must
 // never respawn itself with --builtin-engine-host (it would just start
 // another server).
-var engineWindowSpawner atomic.Bool
+var (
+	engineWindowSpawner           atomic.Bool
+	engineWindowUnavailableReason atomic.Value // stores string
+)
 
 // EnableEngineWindowSpawner opts this process into spawning the engine
 // window subprocess. Call it from binaries that handle the
 // --builtin-engine-host flag.
-func EnableEngineWindowSpawner() { engineWindowSpawner.Store(true) }
+func EnableEngineWindowSpawner() {
+	engineWindowUnavailableReason.Store("")
+	engineWindowSpawner.Store(true)
+}
+
+// DisableEngineWindowSpawner prevents spawning the engine window subprocess
+// (for example, when the desktop host fell back to the system browser because
+// no native WebView runtime is available) and records the reason reported to
+// callers.
+func DisableEngineWindowSpawner(reason string) {
+	engineWindowUnavailableReason.Store(strings.TrimSpace(reason))
+	engineWindowSpawner.Store(false)
+}
 
 // StartEngineWindow spawns the dedicated engine window subprocess (own
 // process: webview event loops want their own main thread).
@@ -4371,6 +4386,9 @@ func (h *BuiltinHost) startEngineWindowOwned(reservation *engineReservation) err
 	}
 	defer release()
 	if !engineWindowSpawner.Load() {
+		if reason, _ := engineWindowUnavailableReason.Load().(string); reason != "" {
+			return errors.New(reason)
+		}
 		return errors.New("the built-in engine window requires the desktop app (multidex-app)")
 	}
 	expected := h.engineEpoch.Load()

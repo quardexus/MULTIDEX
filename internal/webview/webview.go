@@ -26,6 +26,7 @@ package webview
 void CgoWebViewDispatch(webview_t w, uintptr_t arg);
 void CgoWebViewBind(webview_t w, const char *name, uintptr_t index);
 void CgoWebViewUnbind(webview_t w, const char *name);
+int CgoWebViewAvailable(void);
 webview_t CgoWebViewCreateWithUserDataFolder(int debug, void *window, const char *user_data_folder, int hidden);
 */
 import "C"
@@ -324,6 +325,13 @@ func boolToInt(b bool) C.int {
 		return 1
 	}
 	return 0
+}
+
+// Available reports whether the platform's native WebView runtime can open a
+// desktop window in the current session (WebView2 on Windows, GTK+display on
+// Linux, WKWebView+WindowServer on macOS).
+func Available() bool {
+	return C.CgoWebViewAvailable() != 0
 }
 
 // New calls NewWindow to create a new window and a new webview instance. If debug

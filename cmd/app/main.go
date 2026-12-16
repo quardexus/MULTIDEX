@@ -729,19 +729,43 @@ func run() int {
 		return finishHostShutdown(srv.Shutdown, srv.ShutdownTimeout(), installationDirectory, releaseHostInstance, srv.StopAcceptingHTTP)
 	}
 
-	log.Println("Desktop window: initializing native WebView")
-	w := webview.NewWithOptions(webview.Options{
-		Debug:          false,
-		UserDataFolder: desktopWebView2UserDataFolder,
-	})
-	if w == nil {
-		log.Println("Failed to create webview window")
-		hostCancel()
-		code, _ := desktopExit.complete(nil)
-		if code == 0 {
-			code = 1
+	log.Println("Desktop window: checking native WebView availability")
+	var w webview.WebView
+	fallbackReason := ""
+	if !webview.Available() {
+		fallbackReason = "native WebView runtime or graphical session is not available"
+	} else {
+		log.Println("Desktop window: initializing native WebView")
+		w = webview.NewWithOptions(webview.Options{
+			Debug:          false,
+			UserDataFolder: desktopWebView2UserDataFolder,
+		})
+		if w == nil {
+			fallbackReason = "native WebView window creation failed"
 		}
-		return code
+	}
+	if w == nil {
+		return runDesktopBrowserFallback(browserFallbackConfig{
+			URL:                    url,
+			NavigateURL:            navigateURL,
+			WindowTitle:            windowTitle,
+			Version:                cfg.Version,
+			UpdateHealthPath:       updateHealthPath,
+			LocksDir:               portableRuntime.Locks,
+			Reason:                 fallbackReason,
+			HostCtx:                hostCtx,
+			HostCancel:             hostCancel,
+			ServerErrCh:            errCh,
+			DesktopExit:            desktopExit,
+			MarkDirectLaunch:       legacyMigrationAuthority.MarkDirectLaunchAdopted,
+			SignalUpdateReady:      signalHeadlessUpdateReady,
+			ArchiveMaintenanceDone: archiveMaintenanceReady,
+			MaintenanceReady:       maintenance.ready,
+			DisableBuiltinEngine:   inference.DisableEngineWindowSpawner,
+			OpenBrowser:            openURLInDefaultBrowser,
+			StartActivation:        startDesktopActivation,
+			StartTray:              startBrowserFallbackTray,
+		})
 	}
 	log.Println("Desktop window: native WebView initialized")
 	if !isSingleAppMode() {
