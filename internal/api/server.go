@@ -1374,6 +1374,7 @@ func (s *Server) setupRoutes(webFS fs.FS) {
 		"POST /api/v1/agent/builtin/download":     s.handleAgentBuiltinDownload,
 		"POST /api/v1/agent/builtin/load":         s.handleAgentBuiltinLoad,
 		"POST /api/v1/agent/builtin/unload":       s.handleAgentBuiltinUnload,
+		"POST /api/v1/agent/builtin/stop":         s.handleAgentBuiltinEngineStop,
 		"DELETE /api/v1/agent/builtin/cache":      s.handleAgentBuiltinCacheDelete,
 		"PUT /api/v1/agent/providers":             s.handleAgentUpsertProvider,
 		"PUT /api/v1/agent/provider-order":        s.handleAgentProviderOrder,

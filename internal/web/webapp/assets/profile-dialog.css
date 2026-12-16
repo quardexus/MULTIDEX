@@ -13,8 +13,7 @@
   text-align: start;
 }
 .mdx-profile-dialog::backdrop {
-  background: rgba(var(--mdx-scrim), .68);
-  backdrop-filter: blur(4px);
+  background: rgba(var(--mdx-scrim), .74);
 }
 .mdx-profile-header {
   display: flex;
@@ -100,15 +99,21 @@
 }
 .mdx-profile-account-col {
   border-inline-end: 1px solid rgba(var(--mdx-hairline), .1);
+  contain: layout style;
 }
 .mdx-profile-activity-col {
   gap: 19px;
 }
-/* Open invites: the column keeps the popup's height and scrolls (the height comes from profile.js). */
+/* Open invites: the column keeps the popup's height and scrolls (the height comes from profile.js).
+   Promote the scrolling column to its own composited layer so animated avatar effects in the
+   sibling column never trigger main-thread repaints while scrolling. */
 .mdx-profile-activity-col--scroll {
   height: var(--mdx-profile-activity-height);
   overflow-y: auto;
   overscroll-behavior: contain;
+  contain: layout paint;
+  will-change: scroll-position;
+  transform: translateZ(0);
 }
 .mdx-profile-activity-col--scroll::-webkit-scrollbar { width: var(--mdx-scrollbar-size, 3px); }
 .mdx-profile-activity-col--scroll::-webkit-scrollbar-track { background: rgba(var(--mdx-recess), .2); border-radius: 3px; }
@@ -679,6 +684,7 @@
   border-radius: inherit;
   pointer-events: none;
   user-select: none;
+  transform: translateZ(0);
   --title-t-recess: var(--title-recess, #000000);
 }
 .mdx-profile-avatar-layer[data-mdx-theme="light"] { --title-t-recess: var(--title-recess-light, #d2d6db); }
@@ -1458,6 +1464,16 @@
   margin-inline: -2px -9px;
   padding-inline-end: 4px;
   border-radius: 8px;
+  will-change: scroll-position;
+}
+/* While invites are open and the outer column (or phone dialog) scrolls, let an
+   empty or short notifications list fit its content instead of leaving ~200 px
+   of empty space at the bottom, and let wheel scrolling chain smoothly. */
+.mdx-profile-activity-col--scroll .mdx-profile-inbox-scroll,
+.mdx-profile-dialog--fixed .mdx-profile-inbox-scroll {
+  height: auto;
+  max-height: 220px;
+  overscroll-behavior: auto;
 }
 .mdx-profile-inbox-scroll::-webkit-scrollbar { width: var(--mdx-scrollbar-size, 3px); height: var(--mdx-scrollbar-size, 3px); }
 .mdx-profile-inbox-scroll::-webkit-scrollbar-track { background: rgba(var(--mdx-recess), .2); border-radius: 3px; }

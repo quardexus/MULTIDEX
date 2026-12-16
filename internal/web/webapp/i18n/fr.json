@@ -1354,5 +1354,14 @@
   "errors.request_timeout_seconds": "La requête a expiré après {seconds} s. Le service est peut-être encore occupé — réessayez.",
   "errors.http_unauthorized": "Accès refusé. Vérifiez votre clé API ou vos identifiants.",
   "errors.http_rate_limited": "Trop de requêtes. Patientez un instant puis réessayez.",
-  "errors.http_server_unavailable": "Le serveur est temporairement indisponible. Réessayez plus tard."
+  "errors.http_server_unavailable": "Le serveur est temporairement indisponible. Réessayez plus tard.",
+  "agent.stop_download_title": "Arrêter le téléchargement et le moteur",
+  "agent.stop_download_confirm": "Arrêter le téléchargement du modèle et couper le moteur intégré ? Vous pourrez relancer le téléchargement plus tard.",
+  "agent.stop_engine_title": "Arrêter le moteur intégré",
+  "agent.stop_engine_confirm": "Arrêter le chargement et couper le moteur intégré ? Vous pourrez le redémarrer à tout moment.",
+  "agent.stop_action": "Arrêter",
+  "agent.stopping_engine": "Arrêt…",
+  "agent.stop_download_hint": "Cliquez pour arrêter le téléchargement et couper le moteur intégré",
+  "agent.stop_engine_hint": "Cliquez pour arrêter le moteur intégré",
+  "agent.unload_stop_engine": "Arrêter aussi le moteur intégré"
 }

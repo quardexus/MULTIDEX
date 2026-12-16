@@ -1354,5 +1354,14 @@
   "errors.request_timeout_seconds": "Richiesta scaduta dopo {seconds} s. Il servizio potrebbe essere ancora occupato — riprova.",
   "errors.http_unauthorized": "Accesso negato. Controlla la chiave API o le credenziali.",
   "errors.http_rate_limited": "Troppe richieste. Attendi un momento e riprova.",
-  "errors.http_server_unavailable": "Il server è temporaneamente non disponibile. Riprova più tardi."
+  "errors.http_server_unavailable": "Il server è temporaneamente non disponibile. Riprova più tardi.",
+  "agent.stop_download_title": "Ferma download e motore",
+  "agent.stop_download_confirm": "Fermare il download del modello e spegnere il motore integrato? Potrai riavviare il download più tardi.",
+  "agent.stop_engine_title": "Ferma il motore integrato",
+  "agent.stop_engine_confirm": "Fermare il caricamento e spegnere il motore integrato? Potrai riavviarlo in qualsiasi momento.",
+  "agent.stop_action": "Ferma",
+  "agent.stopping_engine": "Arresto…",
+  "agent.stop_download_hint": "Fai clic per fermare il download e spegnere il motore integrato",
+  "agent.stop_engine_hint": "Fai clic per fermare il motore integrato",
+  "agent.unload_stop_engine": "Ferma anche il motore integrato"
 }

@@ -3688,7 +3688,7 @@ select option { font-weight: 400; }
   line-height: 1;
   font-family: Rajdhani, sans-serif;
   font-size: 12px;
-  padding: 5px 8px;
+  padding: 5px 2px;
   height: 28px;
   white-space: nowrap;
   overflow: hidden;
@@ -3696,14 +3696,84 @@ select option { font-weight: 400; }
   border: 1px solid var(--border);
   border-radius: 4px;
   cursor: pointer;
-  white-space: nowrap;
-  overflow: hidden;
   /* left-to-right download fill driven by --dl (0%..100%); clipped to the
      padding box so the fill never bleeds under the semi-transparent border
      and the border stays uniform while downloading */
   background:
     linear-gradient(90deg, rgba(var(--mdx-accent), .22) var(--dl, 0%), transparent var(--dl, 0%)) padding-box,
     var(--panel) border-box;
+}
+.agent-provider-bar .agent-builtin-download-viewport {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.agent-provider-bar .agent-builtin-download-track {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  white-space: nowrap;
+  line-height: 1;
+}
+.agent-provider-bar .agent-builtin-download-text {
+  display: inline-block;
+  flex: 0 0 auto;
+  white-space: nowrap;
+  line-height: 1;
+}
+.agent-provider-bar .agent-builtin-download.is-marquee .agent-builtin-download-viewport {
+  justify-content: flex-start;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 6px, #000 calc(100% - 6px), transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0, #000 6px, #000 calc(100% - 6px), transparent 100%);
+}
+.agent-provider-bar .agent-builtin-download.is-marquee .agent-builtin-download-track {
+  padding-inline-start: 6px;
+  gap: 28px;
+  will-change: transform;
+  animation: mdx-builtin-marquee-ltr var(--marquee-duration, 6s) linear infinite;
+}
+[dir="rtl"] .agent-provider-bar .agent-builtin-download.is-marquee .agent-builtin-download-track {
+  animation-name: mdx-builtin-marquee-rtl;
+}
+.agent-provider-bar .agent-builtin-download.is-marquee .agent-builtin-download-track::after {
+  content: attr(data-marquee-text);
+  flex: 0 0 auto;
+  white-space: nowrap;
+  line-height: 1;
+}
+@keyframes mdx-builtin-marquee-ltr {
+  0%, 12% { transform: translate3d(0, 0, 0); }
+  100% { transform: translate3d(calc(-1 * var(--marquee-distance, 0px)), 0, 0); }
+}
+@keyframes mdx-builtin-marquee-rtl {
+  0%, 12% { transform: translate3d(0, 0, 0); }
+  100% { transform: translate3d(var(--marquee-distance, 0px), 0, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .agent-provider-bar .agent-builtin-download.is-marquee .agent-builtin-download-viewport {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .agent-provider-bar .agent-builtin-download.is-marquee .agent-builtin-download-track {
+    animation: none;
+    transform: none;
+    max-width: 100%;
+    padding-inline: 6px;
+    gap: 0;
+  }
+  .agent-provider-bar .agent-builtin-download.is-marquee .agent-builtin-download-track::after {
+    content: none;
+  }
+  .agent-provider-bar .agent-builtin-download.is-marquee .agent-builtin-download-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
 }
 .agent-provider-bar .agent-builtin-download:hover:not(:disabled) {
   border-color: rgba(var(--mdx-accent), .4);
@@ -3717,7 +3787,7 @@ select option { font-weight: 400; }
 .agent-provider-bar .agent-builtin-download[data-state="error"] { border-color: var(--danger); }
 .agent-provider-bar .agent-builtin-download[data-state="offline"] { color: var(--muted); }
 .agent-provider-bar .agent-builtin-delete { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 28px; width: 28px; height: 28px; padding: 0; }
-.agent-builtin-delete svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.agent-builtin-delete svg { display: block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 
 @media (max-width: 520px) {
   :root { --agent-w: 100vw; }

@@ -856,8 +856,12 @@ function ensureDialog() {
   }, { capture: true, passive: true });
   // A web font that arrives late can change the height (WebKit settles document.fonts before such a face loads).
   // The open invites follow the new size in the next frame: resizing inside the observer would loop it.
-  let invitesFrame = 0;
-  if (typeof ResizeObserver === 'function') new ResizeObserver(() => {
+  let invitesFrame = 0, lastObservedWidth = 0, lastObservedHeight = 0;
+  if (typeof ResizeObserver === 'function') new ResizeObserver(entries => {
+    const rect = entries?.[0]?.contentRect || dialogEl.getBoundingClientRect();
+    const w = Math.round((rect?.width || 0) * 2), h = Math.round((rect?.height || 0) * 2);
+    if (w === lastObservedWidth && h === lastObservedHeight) return;
+    lastObservedWidth = w; lastObservedHeight = h;
     snapDialogPosition();
     if (!invitesFrame) invitesFrame = requestAnimationFrame(() => { invitesFrame = 0; syncInvitesHeight(); snapDialogPosition(); });
   }).observe(dialogEl);

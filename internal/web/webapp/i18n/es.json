@@ -1354,5 +1354,14 @@
   "errors.request_timeout_seconds": "La solicitud agotó el tiempo de espera tras {seconds} s. Puede que el servicio siga ocupado — inténtalo de nuevo.",
   "errors.http_unauthorized": "Acceso denegado. Comprueba tu clave de API o tus credenciales.",
   "errors.http_rate_limited": "Demasiadas solicitudes. Espera un momento e inténtalo de nuevo.",
-  "errors.http_server_unavailable": "El servidor no está disponible temporalmente. Inténtalo más tarde."
+  "errors.http_server_unavailable": "El servidor no está disponible temporalmente. Inténtalo más tarde.",
+  "agent.stop_download_title": "Detener descarga y motor",
+  "agent.stop_download_confirm": "¿Detener la descarga del modelo y apagar el motor integrado? Puedes volver a iniciar la descarga más tarde.",
+  "agent.stop_engine_title": "Detener el motor integrado",
+  "agent.stop_engine_confirm": "¿Detener la carga y apagar el motor integrado? Puedes volver a iniciarlo en cualquier momento.",
+  "agent.stop_action": "Detener",
+  "agent.stopping_engine": "Deteniendo…",
+  "agent.stop_download_hint": "Haz clic para detener la descarga y apagar el motor integrado",
+  "agent.stop_engine_hint": "Haz clic para detener el motor integrado",
+  "agent.unload_stop_engine": "Detener también el motor integrado"
 }

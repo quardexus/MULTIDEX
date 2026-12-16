@@ -54,10 +54,11 @@ export function conversationProviderGroups(state, translate = t) {
 
 // A single projection for the old native button's label, progress and action.
 // While another variant owns a native operation (download, load, recovery,
-// probe or unload) the button shows that variant's own progress, disabled,
-// exactly as if it were selected. A busy selected variant (its own recovery,
-// cache check, unload, download or load) shows its own state instead; only a
-// worker reinitialization outranks it, because it restarts the whole engine.
+// probe or unload) the button shows that variant's own progress exactly as if
+// it were selected. In-flight downloads, loads, probes and recoveries remain
+// clickable so the user can open a confirmation dialog to stop them and shut
+// down the built-in engine; `busy` stays true so cache deletion, auto-load and
+// fast polling still respect active work.
 export function conversationBuiltinView(status, variantID) {
   return builtinVariantView(status, variantID, true);
 }
@@ -75,24 +76,29 @@ function builtinVariantView(status, variantID, follow) {
   const error = (!status?.alive ? status?.error : '') || variant?.error ||
     (variant?.recovery?.outcome === 'failed' ? variant.recovery.error : '') ||
     ((!variant || variant.active) ? status?.error : '') || '';
-  const view = {state: 'idle', text: '', progress: 0, disabled: false, action: '', title: error, error};
-  const busy = (text, progress = 0) => ({...view, state: 'loading', text, progress, disabled: true});
+  const view = {state: 'idle', text: '', progress: 0, disabled: false, busy: false, action: '', stopKind: '', title: error, error};
+  const busy = (text, progress = 0, {stopKind = ''} = {}) => ({
+    ...view, state: 'loading', text, progress, busy: true,
+    disabled: !stopKind, action: stopKind ? 'stop' : '', stopKind,
+    title: error || (stopKind ? t(stopKind === 'download' ? 'agent.stop_download_hint' : 'agent.stop_engine_hint') : ''),
+  });
   const pct = v => Math.max(0, Math.min(100, Math.round((Number(v?.progress) || 0) * 100)));
   // The owner's own projection never redirects again.
-  const owner = other => follow ? builtinVariantView(status, other.id, false) : busy(t('agent.builtin_wait'));
+  const owner = other => follow ? builtinVariantView(status, other.id, false) : busy(t('agent.builtin_wait'), 0, {stopKind: 'download'});
   if (recovery && recovery !== variant) return owner(recovery);
   if (recovery) {
+    const downloading = recovery.recovery.phase !== 'restart_reinit' && recovery.state === 'downloading';
     const key = recovery.recovery.phase === 'restart_reinit' ? 'agent.initializing'
       : recovery.repairing && recovery.state === 'downloading' ? 'agent.repairing_shard'
       : recovery.state === 'downloading' ? 'agent.downloading' : 'agent.builtin_loading';
-    return busy(`${t(key)} ${pct(recovery)}%`, pct(recovery));
+    return busy(`${t(key)} ${pct(recovery)}%`, pct(recovery), {stopKind: downloading ? 'download' : 'engine'});
   }
   // A build without the engine (development builds only) has no built-in
   // model at all: say so instead of offering a start that cannot succeed.
   if (!status?.alive) return status?.transport === 'absent'
     ? {...view, state: 'offline', text: t('agent.builtin_absent'), action: 'absent'}
     : {...view, state: error ? 'error' : 'idle', text: t(error ? 'agent.builtin_recovery_manual_retry' : 'agent.start_engine'), action: 'engine'};
-  if (variant?.probing) return busy(t('agent.initializing'));
+  if (variant?.probing) return busy(t('agent.initializing'), 0, {stopKind: 'engine'});
   if (variant?.unloading) return busy(t('agent.unloading'));
   const current = variant || status;
   if (!BUSY_STATES.includes(current.state)) {
@@ -104,8 +110,8 @@ function builtinVariantView(status, variantID, follow) {
     case 'loaded': return {...view, state: 'loaded', text: `✓ ${current.label || current.model || 'bonsai-27b'}`,
       disabled: !variant, action: variant ? 'unload' : '', title: variant ? t('agent.unload_hint') : ''};
     case 'downloading': return busy(!pct(current) && !(current.loaded_bytes > 0)
-      ? t('agent.checking_cache') : `${t('agent.downloading')} ${pct(current)}%`, pct(current));
-    case 'queued': case 'loading': case 'recovering': return busy(`${t(variant ? 'agent.builtin_loading' : 'agent.downloading')} ${pct(current)}%`, pct(current));
+      ? t('agent.checking_cache') : `${t('agent.downloading')} ${pct(current)}%`, pct(current), {stopKind: 'download'});
+    case 'queued': case 'loading': case 'recovering': return busy(`${t(variant ? 'agent.builtin_loading' : 'agent.downloading')} ${pct(current)}%`, pct(current), {stopKind: variant ? 'engine' : 'download'});
     case 'downloaded': return {...view, text: t('agent.load_model'), action: 'download'};
     case 'error': return {...view, state: 'error', text: t(current.downloaded ? 'agent.builtin_retry_load' : 'agent.builtin_retry'), action: 'download'};
     default: return {...view, text: variant ? `${t('agent.download')}${variant.bytes > 0 ? ' (' + sizeGB(variant.bytes) + ')' : ''}` : t('agent.download_27b'), action: 'download'};
@@ -117,6 +123,9 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
   const select = el('agentProviderSelect'), models = el('agentModelSelect');
   const display = el('agentProviderDisplay'), label = el('agentProviderDisplayLabel');
   const list = el('agentProviderList'), picker = el('agentProviderPicker'), button = el('agentBuiltinDownload');
+  const buttonLabel = el('agentBuiltinDownloadLabel');
+  const buttonTrack = buttonLabel?.parentNode?.classList?.contains('agent-builtin-download-track') ? buttonLabel.parentNode : null;
+  const buttonViewport = buttonTrack?.parentNode?.classList?.contains('agent-builtin-download-viewport') ? buttonTrack.parentNode : null;
   const deleteButton = el('agentBuiltinDelete');
   let state = null, selection = {provider: currentProviderID(storageGet('agent-provider')), model: '', effort: ''}, effortCatalog = null, exactModel = false;
   let pendingModelChoice = '', inheritedModelCandidate = '';
@@ -130,8 +139,9 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
   let pendingEffort = null;
   let groups = [], disposed = false, disabled = false, visible = true, loadFailed = false;
   let revision = 0, routeRevision = 0, refreshRevision = 0, nativeRevision = 0, refreshRequest = null, nativeRequest = null, timer = 0;
-  let command = null, waiting = null, autoLoad = null, queuedLoad = null, confirmingUnload = false;
+  let command = null, waiting = null, autoLoad = null, queuedLoad = null, confirmingAction = false;
   let nativeReadError = '', lastNativeStatusError = '', lastNativeReadError = '';
+  let lastButtonText = '', marqueeActive = false, marqueeDistance = 0, marqueeFrame = 0;
   const nativeCommandErrors = new Map();
   const catalogs = createConversationModelCatalog({api}), providerDefinitions = new Map(), removers = [], reported = new Set();
   const modelPicker = createSelectPicker(models, {label: t('agent.model', 'Model')});
@@ -461,31 +471,95 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
     } catch (error) { if (epoch === refreshRevision) { loadFailed = true; sync(); report(formatFriendlyError(error, t)); } }
   }
   function selectedVariant() { return state?.builtin?.variants?.find(v => v.id === current()?.variant); }
+  function syncButtonMarquee() {
+    marqueeFrame = 0;
+    if (disposed || !button || !buttonViewport || !buttonTrack || !buttonLabel || button.classList.contains('hidden')) {
+      if (button) button.classList.remove('is-marquee');
+      marqueeActive = false; marqueeDistance = 0;
+      return;
+    }
+    const viewportWidth = Number(buttonViewport.clientWidth) || 0;
+    const labelRectWidth = buttonLabel.getBoundingClientRect ? buttonLabel.getBoundingClientRect().width : 0;
+    const textWidth = Math.ceil(labelRectWidth || Number(buttonLabel.scrollWidth) || 0);
+    if (viewportWidth <= 0 || textWidth <= 0) return;
+    // Match the 8 px resting inset (2 px button padding + 6 px fade-free zone on each side).
+    const safeWidth = Math.max(0, viewportWidth - 12);
+    if (textWidth > safeWidth + 0.5) {
+      const distance = Math.ceil(textWidth + 28);
+      if (!marqueeActive || Math.abs(distance - marqueeDistance) > 4) {
+        marqueeDistance = distance;
+        button.style.setProperty('--marquee-distance', `${distance}px`);
+        button.style.setProperty('--marquee-duration', `${Math.max(4.5, +(distance / 36).toFixed(2))}s`);
+      }
+      button.classList.add('is-marquee');
+      marqueeActive = true;
+    } else {
+      button.classList.remove('is-marquee');
+      marqueeActive = false;
+      marqueeDistance = 0;
+    }
+  }
+  function scheduleMarqueeSync() {
+    if (disposed || !buttonViewport || !buttonLabel) return;
+    if (typeof requestAnimationFrame === 'function') {
+      if (!marqueeFrame) marqueeFrame = requestAnimationFrame(syncButtonMarquee);
+    } else {
+      syncButtonMarquee();
+    }
+  }
+  function setButtonText(nextText) {
+    if (buttonLabel) {
+      if (nextText !== lastButtonText) {
+        lastButtonText = nextText;
+        buttonLabel.textContent = nextText;
+        buttonTrack?.setAttribute('data-marquee-text', nextText);
+      }
+      scheduleMarqueeSync();
+      return;
+    }
+    button.textContent = nextText;
+  }
+  function activeStopKind(view) {
+    if (view.action === 'stop' && view.stopKind) return view.stopKind;
+    if (!command && waiting && ['engine', 'download', 'load'].includes(waiting.kind)) {
+      return waiting.kind === 'download' && !selectedVariant()?.downloaded ? 'download' : 'engine';
+    }
+    return '';
+  }
   function paintNative() {
     if (!button || disposed) return;
     const entry = current();
     const variant = selectedVariant(), cached = !!variant && (variant.downloaded || ['downloaded','loaded'].includes(variant.state));
+    const view = conversationBuiltinView(state?.builtin, entry?.variant);
     if (deleteButton) {
       deleteButton.classList.toggle('hidden', !entry?.builtin || !cached || state?.builtin?.transport === 'absent');
-      deleteButton.disabled = disabled || confirmingUnload || !!command || !!waiting || !!queuedLoad || conversationBuiltinView(state?.builtin,entry?.variant).disabled;
+      deleteButton.disabled = disabled || confirmingAction || !!command || !!waiting || !!queuedLoad || view.busy || view.disabled;
       deleteButton.title = t('agent.delete_model'); deleteButton.setAttribute('aria-label',deleteButton.title);
     }
     button.classList.toggle('hidden', !entry?.builtin);
-    if (!entry?.builtin) return;
-    const view = conversationBuiltinView(state?.builtin, entry.variant);
+    if (!entry?.builtin) {
+      button.classList.remove('is-marquee');
+      marqueeActive = false; marqueeDistance = 0;
+      return;
+    }
     const rawError = nativeCommandErrors.get(entry.variant || '') || view.error || nativeReadError;
     const friendlyError = rawError ? (formatBuiltinFailure(variant, rawError, t) || formatFriendlyError(rawError, t)) : '';
     const pending = command || waiting;
-    button.disabled = disabled || confirmingUnload || view.disabled || !!pending;
+    const stoppableWait = !command && !!waiting && ['engine', 'download', 'load'].includes(waiting.kind);
+    const stopKind = activeStopKind(view);
+    button.disabled = disabled || confirmingAction || !!command || (!!waiting && !stoppableWait) || (!stopKind && view.disabled);
     button.dataset.state = pending ? 'loading' : view.state;
     button.style.setProperty('--dl', `${view.progress}%`);
-    button.title = friendlyError || view.title;
-    button.textContent = pending && view.state !== 'loading'
-      ? t(pending.kind === 'delete' ? 'agent.deleting_model' : pending.kind === 'engine' ? 'agent.initializing' : pending.kind === 'unload' ? 'agent.unloading' : 'agent.builtin_loading') : view.text;
+    button.title = friendlyError || view.title || (stopKind ? t(stopKind === 'download' ? 'agent.stop_download_hint' : 'agent.stop_engine_hint') : '');
+    const showPendingLabel = !!pending && (pending.kind === 'stop' || pending.kind === 'delete' || pending.kind === 'unload' || view.state !== 'loading');
+    const labelText = showPendingLabel
+      ? t(pending.kind === 'delete' ? 'agent.deleting_model' : pending.kind === 'stop' ? 'agent.stopping_engine' : pending.kind === 'engine' ? 'agent.initializing' : pending.kind === 'unload' ? 'agent.unloading' : 'agent.builtin_loading') : view.text;
+    setButtonText(labelText);
   }
   function reconcileNative(status) {
     const variant = status.variants?.find(v => v.id === waiting?.variant);
-    if (waiting && (status.error || (waiting.kind !== 'engine' && variant?.error) || (waiting.kind === 'engine' && status.alive)
+    if (waiting && (status.error || (waiting.kind !== 'engine' && waiting.kind !== 'stop' && variant?.error) || (waiting.kind === 'engine' && status.alive)
+      || waiting.kind === 'stop'
       || (waiting.kind === 'unload' && !variant?.unloading && variant?.state !== 'loaded')
       || ((waiting.kind === 'download' || waiting.kind === 'load') && ['downloading', 'loading', 'loaded', 'error'].includes(variant?.state || status.state)))) waiting = null;
     for (const item of status.variants || []) {
@@ -499,7 +573,7 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
       report(formatBuiltinFailure(item, raw, t) || formatFriendlyError(raw, t));
     }
     const entry = current();
-    if (entry?.builtin && !(waiting?.kind === 'engine' && !status.alive && !status.error)) {
+    if (entry?.builtin && !((waiting?.kind === 'engine' || waiting?.kind === 'stop') && !status.alive && !status.error)) {
       const view = conversationBuiltinView(status, entry.variant);
       if (view.error) {
         const key = `${entry.variant || ''}:${view.error}`;
@@ -531,7 +605,7 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
         // one variant after another) and any other hold that disables the
         // button; it is consumed only once the load could actually be sent.
         // It never evicts a model something else made resident meanwhile.
-        if (autoLoad && autoLoad === current()?.variant && status.alive && variant && !conversationBuiltinView(status, variant.id).disabled) {
+        if (autoLoad && autoLoad === current()?.variant && status.alive && variant && !conversationBuiltinView(status, variant.id).busy && !conversationBuiltinView(status, variant.id).disabled) {
           autoLoad = null;
           const resident = (status.variants || []).some(v => v !== variant && (v.active || v.state === 'loaded'));
           if (variant.state === 'downloaded' && !resident && !command && !waiting) void nativeCommand('load');
@@ -550,7 +624,10 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
       }
       finally {
         nativeRequest = null;
-        if (!disposed && visible && current()?.builtin) timer = setTimeout(refreshNative, command || waiting || conversationBuiltinView(state?.builtin, current()?.variant).disabled ? 1500 : 5000);
+        if (!disposed && visible && current()?.builtin) {
+          const v = conversationBuiltinView(state?.builtin, current()?.variant);
+          timer = setTimeout(refreshNative, command || waiting || v.busy || v.disabled ? 1500 : 5000);
+        }
       }
     })();
     return nativeRequest;
@@ -564,32 +641,60 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
     const refreshed = refreshNative();
     return inFlight ? refreshed.then(() => refreshNative()) : refreshed;
   }
-  async function nativeCommand(kind) {
-    if (disposed || disabled || confirmingUnload || command || waiting || !current()?.builtin) return;
+  async function nativeCommand(kind, {stopKind = ''} = {}) {
+    if (disposed || disabled || confirmingAction || command || !current()?.builtin) return;
+    if (waiting && kind !== 'stop') return;
     const entry = current(), view = conversationBuiltinView(state?.builtin, entry.variant);
-    if (view.disabled) return;
+    if (kind !== 'stop' && view.disabled) return;
     if (kind === 'absent') { report(t('agent.builtin_absent_note')); return; }
-    if (kind === 'unload') {
+    let requestKind = kind;
+    if (kind === 'stop') {
+      const effectiveStopKind = stopKind || activeStopKind(view);
+      if (!effectiveStopKind) return;
       const route = routeRevision;
-      confirmingUnload = true; paintNative();
+      confirmingAction = true; paintNative();
+      let confirmed = false;
+      try {
+        const isDownload = effectiveStopKind === 'download';
+        confirmed = await confirmDialog({
+          title: t(isDownload ? 'agent.stop_download_title' : 'agent.stop_engine_title'),
+          message: t(isDownload ? 'agent.stop_download_confirm' : 'agent.stop_engine_confirm'),
+          confirmLabel: t('agent.stop_action'), cancelLabel: t('modal.cancel'),
+          destructive: true, icon: 'warning', opener: button, wholePixels: true,
+        });
+      } finally { confirmingAction = false; paintNative(); }
+      const latest = current(), latestView = conversationBuiltinView(state?.builtin, latest?.variant);
+      if (!confirmed || disposed || disabled || command || queuedLoad || route !== routeRevision
+        || latest?.id !== entry.id || !activeStopKind(latestView)) return;
+      autoLoad = null; waiting = null;
+    } else if (kind === 'unload') {
+      const route = routeRevision;
+      let stopEngine = false;
+      confirmingAction = true; paintNative();
       let confirmed = false;
       try {
         confirmed = await confirmDialog({title: t('agent.unload'), message: t('agent.unload_confirm'),
-          confirmLabel: t('agent.unload'), cancelLabel: t('modal.cancel'), destructive: false, opener: button});
-      } finally { confirmingUnload = false; paintNative(); }
+          confirmLabel: t('agent.unload'), cancelLabel: t('modal.cancel'), destructive: false, opener: button, wholePixels: true,
+          checkbox: {
+            label: tr => tr('agent.unload_stop_engine', 'Also stop the built-in engine'),
+            onChange: checked => { stopEngine = checked; },
+          }});
+      } finally { confirmingAction = false; paintNative(); }
       // Polls and route changes continue while the modal is open. Approval
       // belongs only to this still-loaded model and the original route.
       const latest = current(), latestView = conversationBuiltinView(state?.builtin, latest?.variant);
       if (!confirmed || disposed || disabled || command || waiting || queuedLoad || route !== routeRevision
         || latest?.id !== entry.id || latest?.variant !== entry.variant || latestView.disabled || latestView.action !== 'unload') return;
+      if (stopEngine) { requestKind = 'stop'; autoLoad = null; }
     }
     const epoch = revision;
-    const intent = {kind, variant: entry.variant};
+    const intent = {kind: requestKind, variant: entry.variant};
     ++nativeRevision; command = intent; nativeCommandErrors.delete(entry.variant || ''); lastNativeStatusError = ''; lastNativeReadError = ''; paintNative();
     try {
-      await api('POST', `/api/v1/agent/builtin/${kind}`, (kind === 'download' || kind === 'load') && entry.variant ? {variant: entry.variant} : {}, 0);
+      await api('POST', `/api/v1/agent/builtin/${requestKind}`, (requestKind === 'download' || requestKind === 'load') && entry.variant ? {variant: entry.variant} : {}, 0);
       waiting = intent;
-      if (kind === 'engine' && !disposed && epoch === revision && selection.provider === entry.id) autoLoad = entry.variant || null;
+      if (requestKind === 'engine' && !disposed && epoch === revision && selection.provider === entry.id) autoLoad = entry.variant || null;
+      if (requestKind === 'stop') autoLoad = null;
     } catch (error) { autoLoad = null; nativeCommandErrors.set(entry.variant || '', error.message || String(error)); report(formatBuiltinFailure(selectedVariant(), error, t) || formatFriendlyError(error, t)); }
     finally { command = null; paintNative(); void refreshNative(); }
   }
@@ -668,8 +773,22 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
   add(document, 'click', event => { if (picker && !picker.contains(event.target)) close(); });
   add(document, 'keydown', event => { if (event.key === 'Escape') close(); });
   add(document, 'mdx:lang-changed', () => { effortControl.refreshLabels(); if (state) { render(); void choose(selection, false); } else sync(); });
-  add(button, 'click', () => { if (!button.disabled) void nativeCommand(conversationBuiltinView(state?.builtin, current()?.variant).action); });
+  add(button, 'click', () => {
+    if (button.disabled) return;
+    const view = conversationBuiltinView(state?.builtin, current()?.variant);
+    const stopKind = activeStopKind(view);
+    if (stopKind) { void nativeCommand('stop', {stopKind}); return; }
+    void nativeCommand(view.action);
+  });
   add(deleteButton,'click',()=>{ void deleteModel(); });
+  if (buttonViewport && typeof ResizeObserver === 'function') {
+    const marqueeObserver = new ResizeObserver(() => scheduleMarqueeSync());
+    marqueeObserver.observe(buttonViewport);
+    removers.push(() => marqueeObserver.disconnect());
+  }
+  if (buttonViewport && document.fonts?.ready?.then) {
+    document.fonts.ready.then(() => { if (!disposed) scheduleMarqueeSync(); }, () => {});
+  }
   sync();
   return {
     refresh, getSelection, prepareBuiltin, refreshBuiltin,
@@ -707,7 +826,7 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
       if (!disabled && pendingEffort?.ready && settleEffort()) notify(true);
       sync();
     },
-    setVisible(value) { visible = !!value; if (!visible) { close(); modelPicker.close(); effortControl.close(); } clearTimeout(timer); timer = 0; if (visible && current()?.builtin) void refreshNative(); },
-    dispose() { disposed = true; ++revision; catalogs.invalidate(); clearTimeout(timer); removers.forEach(remove => remove()); effortControl.dispose(); modelPicker.dispose(); close(); },
+    setVisible(value) { visible = !!value; if (!visible) { close(); modelPicker.close(); effortControl.close(); } clearTimeout(timer); timer = 0; if (visible) { scheduleMarqueeSync(); if (current()?.builtin) void refreshNative(); } },
+    dispose() { disposed = true; ++revision; catalogs.invalidate(); clearTimeout(timer); if (marqueeFrame && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(marqueeFrame); marqueeFrame = 0; } removers.forEach(remove => remove()); effortControl.dispose(); modelPicker.dispose(); close(); },
   };
 }

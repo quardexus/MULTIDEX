@@ -1354,5 +1354,14 @@
   "errors.request_timeout_seconds": "İstek {seconds} sn sonra zaman aşımına uğradı. Hizmet hâlâ meşgul olabilir — tekrar deneyin.",
   "errors.http_unauthorized": "Erişim reddedildi. API anahtarınızı veya kimlik bilgilerinizi kontrol edin.",
   "errors.http_rate_limited": "Çok fazla istek gönderildi. Bir süre bekleyip tekrar deneyin.",
-  "errors.http_server_unavailable": "Sunucu geçici olarak kullanılamıyor. Daha sonra tekrar deneyin."
+  "errors.http_server_unavailable": "Sunucu geçici olarak kullanılamıyor. Daha sonra tekrar deneyin.",
+  "agent.stop_download_title": "İndirmeyi ve motoru durdur",
+  "agent.stop_download_confirm": "Model indirmesini durdurup yerleşik motoru kapatmak istiyor musunuz? İndirmeyi daha sonra yeniden başlatabilirsiniz.",
+  "agent.stop_engine_title": "Yerleşik motoru durdur",
+  "agent.stop_engine_confirm": "Yüklemeyi durdurup yerleşik motoru kapatmak istiyor musunuz? İstediğiniz zaman yeniden başlatabilirsiniz.",
+  "agent.stop_action": "Durdur",
+  "agent.stopping_engine": "Durduruluyor…",
+  "agent.stop_download_hint": "İndirmeyi durdurmak ve yerleşik motoru kapatmak için tıklayın",
+  "agent.stop_engine_hint": "Yerleşik motoru durdurmak için tıklayın",
+  "agent.unload_stop_engine": "Yerleşik motoru da durdur"
 }

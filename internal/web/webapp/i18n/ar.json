@@ -1354,5 +1354,14 @@
   "errors.request_timeout_seconds": "انتهت مهلة الطلب بعد {seconds} ثانية. قد تكون الخدمة مشغولة — حاول مرة أخرى.",
   "errors.http_unauthorized": "تم رفض الوصول. تحقق من مفتاح API أو بيانات الاعتماد.",
   "errors.http_rate_limited": "طلبات كثيرة جداً. انتظر قليلاً ثم أعد المحاولة.",
-  "errors.http_server_unavailable": "الخادم غير متاح مؤقتاً. حاول مرة أخرى لاحقاً."
+  "errors.http_server_unavailable": "الخادم غير متاح مؤقتاً. حاول مرة أخرى لاحقاً.",
+  "agent.stop_download_title": "إيقاف التنزيل والمحرك",
+  "agent.stop_download_confirm": "هل تريد إيقاف تنزيل النموذج وإغلاق المحرك المدمج؟ يمكنك بدء التنزيل مرة أخرى لاحقاً.",
+  "agent.stop_engine_title": "إيقاف المحرك المدمج",
+  "agent.stop_engine_confirm": "هل تريد إيقاف التحميل وإغلاق المحرك المدمج؟ يمكنك تشغيله مجدداً في أي وقت.",
+  "agent.stop_action": "إيقاف",
+  "agent.stopping_engine": "جارٍ الإيقاف…",
+  "agent.stop_download_hint": "انقر لإيقاف التنزيل وإغلاق المحرك المدمج",
+  "agent.stop_engine_hint": "انقر لإيقاف المحرك المدمج",
+  "agent.unload_stop_engine": "إيقاف المحرك المدمج أيضاً"
 }

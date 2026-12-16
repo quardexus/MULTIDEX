@@ -1354,5 +1354,14 @@
   "errors.request_timeout_seconds": "{seconds}秒でリクエストがタイムアウトしました。サービスが処理中の可能性があります — もう一度お試しください。",
   "errors.http_unauthorized": "アクセスが拒否されました。API キーまたは認証情報を確認してください。",
   "errors.http_rate_limited": "リクエストが多すぎます。しばらく待ってから再試行してください。",
-  "errors.http_server_unavailable": "サーバーは一時的に利用できません。後でもう一度お試しください。"
+  "errors.http_server_unavailable": "サーバーは一時的に利用できません。後でもう一度お試しください。",
+  "agent.stop_download_title": "ダウンロードとエンジンを停止",
+  "agent.stop_download_confirm": "モデルのダウンロードを停止して組み込みエンジンを終了しますか？後で再度ダウンロードできます。",
+  "agent.stop_engine_title": "組み込みエンジンを停止",
+  "agent.stop_engine_confirm": "読み込みを停止して組み込みエンジンを終了しますか？いつでも再起動できます。",
+  "agent.stop_action": "停止",
+  "agent.stopping_engine": "停止中…",
+  "agent.stop_download_hint": "クリックしてダウンロードと組み込みエンジンを停止",
+  "agent.stop_engine_hint": "クリックして組み込みエンジンを停止",
+  "agent.unload_stop_engine": "組み込みエンジンも停止する"
 }

@@ -1354,5 +1354,14 @@
   "errors.request_timeout_seconds": "{seconds} सेकंड के बाद अनुरोध का समय समाप्त हो गया। सेवा अभी व्यस्त हो सकती है — फिर से प्रयास करें।",
   "errors.http_unauthorized": "पहुंच अस्वीकृत। अपनी API कुंजी या क्रेडेंशियल जांचें।",
   "errors.http_rate_limited": "बहुत अधिक अनुरोध। थोड़ी देर प्रतीक्षा करें और फिर से प्रयास करें।",
-  "errors.http_server_unavailable": "सर्वर अस्थायी रूप से अनुपलब्ध है। बाद में फिर से प्रयास करें।"
+  "errors.http_server_unavailable": "सर्वर अस्थायी रूप से अनुपलब्ध है। बाद में फिर से प्रयास करें।",
+  "agent.stop_download_title": "डाउनलोड और इंजन रोकें",
+  "agent.stop_download_confirm": "मॉडल डाउनलोड रोकें और बिल्ट-इन इंजन बंद करें? आप बाद में फिर से डाउनलोड शुरू कर सकते हैं।",
+  "agent.stop_engine_title": "बिल्ट-इन इंजन रोकें",
+  "agent.stop_engine_confirm": "लोडिंग रोकें और बिल्ट-इन इंजन बंद करें? आप इसे कभी भी फिर से शुरू कर सकते हैं।",
+  "agent.stop_action": "रोकें",
+  "agent.stopping_engine": "रोका जा रहा है…",
+  "agent.stop_download_hint": "डाउनलोड रोकने और बिल्ट-इन इंजन बंद करने के लिए क्लिक करें",
+  "agent.stop_engine_hint": "बिल्ट-इन इंजन रोकने के लिए क्लिक करें",
+  "agent.unload_stop_engine": "बिल्ट-इन इंजन भी रोकें"
 }

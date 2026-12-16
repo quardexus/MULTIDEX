@@ -1354,5 +1354,14 @@
   "errors.request_timeout_seconds": "{seconds}초 후 요청 시간이 초과되었습니다. 서비스가 아직 사용 중일 수 있으니 다시 시도하세요.",
   "errors.http_unauthorized": "접근이 거부되었습니다. API 키 또는 자격 증명을 확인하세요.",
   "errors.http_rate_limited": "요청이 너무 많습니다. 잠시 후 다시 시도하세요.",
-  "errors.http_server_unavailable": "서버를 일시적으로 사용할 수 없습니다. 나중에 다시 시도하세요."
+  "errors.http_server_unavailable": "서버를 일시적으로 사용할 수 없습니다. 나중에 다시 시도하세요.",
+  "agent.stop_download_title": "다운로드 및 엔진 중지",
+  "agent.stop_download_confirm": "모델 다운로드를 중지하고 내장 엔진을 종료할까요? 나중에 다시 다운로드할 수 있습니다.",
+  "agent.stop_engine_title": "내장 엔진 중지",
+  "agent.stop_engine_confirm": "로드를 중지하고 내장 엔진을 종료할까요? 언제든 다시 시작할 수 있습니다.",
+  "agent.stop_action": "중지",
+  "agent.stopping_engine": "중지 중…",
+  "agent.stop_download_hint": "클릭하여 다운로드와 내장 엔진을 중지합니다",
+  "agent.stop_engine_hint": "클릭하여 내장 엔진을 중지합니다",
+  "agent.unload_stop_engine": "내장 엔진도 중지"
 }

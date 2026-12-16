@@ -1354,5 +1354,14 @@
   "errors.request_timeout_seconds": "Time-out van het verzoek na {seconds} s. De service is mogelijk nog bezig — probeer het opnieuw.",
   "errors.http_unauthorized": "Toegang geweigerd. Controleer je API-sleutel of inloggegevens.",
   "errors.http_rate_limited": "Te veel verzoeken. Wacht even en probeer het opnieuw.",
-  "errors.http_server_unavailable": "De server is tijdelijk niet beschikbaar. Probeer het later opnieuw."
+  "errors.http_server_unavailable": "De server is tijdelijk niet beschikbaar. Probeer het later opnieuw.",
+  "agent.stop_download_title": "Download en engine stoppen",
+  "agent.stop_download_confirm": "Het downloaden van het model stoppen en de ingebouwde engine uitschakelen? Je kunt later opnieuw downloaden.",
+  "agent.stop_engine_title": "Ingebouwde engine stoppen",
+  "agent.stop_engine_confirm": "Het laden stoppen en de ingebouwde engine uitschakelen? Je kunt deze op elk moment opnieuw starten.",
+  "agent.stop_action": "Stoppen",
+  "agent.stopping_engine": "Stoppen…",
+  "agent.stop_download_hint": "Klik om het downloaden te stoppen en de ingebouwde engine uit te schakelen",
+  "agent.stop_engine_hint": "Klik om de ingebouwde engine te stoppen",
+  "agent.unload_stop_engine": "Ook de ingebouwde engine stoppen"
 }

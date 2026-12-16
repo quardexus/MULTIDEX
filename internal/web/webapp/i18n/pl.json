@@ -1354,5 +1354,14 @@
   "errors.request_timeout_seconds": "Przekroczono limit czasu żądania ({seconds} s). Usługa może być zajęta — spróbuj ponownie.",
   "errors.http_unauthorized": "Odmowa dostępu. Sprawdź klucz API lub dane uwierzytelniające.",
   "errors.http_rate_limited": "Zbyt wiele żądań. Odczekaj chwilę i spróbuj ponownie.",
-  "errors.http_server_unavailable": "Serwer jest tymczasowo niedostępny. Spróbuj ponownie później."
+  "errors.http_server_unavailable": "Serwer jest tymczasowo niedostępny. Spróbuj ponownie później.",
+  "agent.stop_download_title": "Zatrzymaj pobieranie i silnik",
+  "agent.stop_download_confirm": "Zatrzymać pobieranie modelu i wyłączyć wbudowany silnik? Pobieranie można uruchomić ponownie później.",
+  "agent.stop_engine_title": "Zatrzymaj wbudowany silnik",
+  "agent.stop_engine_confirm": "Zatrzymać ładowanie i wyłączyć wbudowany silnik? Możesz uruchomić go ponownie w dowolnym momencie.",
+  "agent.stop_action": "Zatrzymaj",
+  "agent.stopping_engine": "Zatrzymywanie…",
+  "agent.stop_download_hint": "Kliknij, aby zatrzymać pobieranie i wyłączyć wbudowany silnik",
+  "agent.stop_engine_hint": "Kliknij, aby zatrzymać wbudowany silnik",
+  "agent.unload_stop_engine": "Zatrzymaj także wbudowany silnik"
 }

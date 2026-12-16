@@ -1354,5 +1354,14 @@
   "errors.request_timeout_seconds": "Yêu cầu đã hết thời gian chờ sau {seconds} giây. Dịch vụ có thể vẫn đang bận — hãy thử lại.",
   "errors.http_unauthorized": "Truy cập bị từ chối. Hãy kiểm tra khóa API hoặc thông tin xác thực.",
   "errors.http_rate_limited": "Quá nhiều yêu cầu. Hãy đợi một lát rồi thử lại.",
-  "errors.http_server_unavailable": "Máy chủ tạm thời không khả dụng. Hãy thử lại sau."
+  "errors.http_server_unavailable": "Máy chủ tạm thời không khả dụng. Hãy thử lại sau.",
+  "agent.stop_download_title": "Dừng tải xuống và công cụ",
+  "agent.stop_download_confirm": "Dừng tải mô hình và tắt công cụ tích hợp? Bạn có thể bắt đầu tải lại sau.",
+  "agent.stop_engine_title": "Dừng công cụ tích hợp",
+  "agent.stop_engine_confirm": "Dừng tải và tắt công cụ tích hợp? Bạn có thể khởi động lại bất cứ lúc nào.",
+  "agent.stop_action": "Dừng",
+  "agent.stopping_engine": "Đang dừng…",
+  "agent.stop_download_hint": "Nhấn để dừng tải xuống và tắt công cụ tích hợp",
+  "agent.stop_engine_hint": "Nhấn để dừng công cụ tích hợp",
+  "agent.unload_stop_engine": "Đồng thời dừng công cụ tích hợp"
 }

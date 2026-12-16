@@ -1354,5 +1354,14 @@
   "errors.request_timeout_seconds": "Zeitüberschreitung nach {seconds} s. Der Dienst ist möglicherweise noch ausgelastet — versuchen Sie es erneut.",
   "errors.http_unauthorized": "Zugriff verweigert. Prüfen Sie Ihren API-Schlüssel oder Ihre Zugangsdaten.",
   "errors.http_rate_limited": "Zu viele Anfragen. Warten Sie einen Moment und versuchen Sie es erneut.",
-  "errors.http_server_unavailable": "Der Server ist vorübergehend nicht erreichbar. Versuchen Sie es später erneut."
+  "errors.http_server_unavailable": "Der Server ist vorübergehend nicht erreichbar. Versuchen Sie es später erneut.",
+  "agent.stop_download_title": "Download und Engine stoppen",
+  "agent.stop_download_confirm": "Den Modell-Download abbrechen und die integrierte Engine beenden? Du kannst den Download später erneut starten.",
+  "agent.stop_engine_title": "Integrierte Engine stoppen",
+  "agent.stop_engine_confirm": "Das Laden abbrechen und die integrierte Engine beenden? Du kannst sie jederzeit wieder starten.",
+  "agent.stop_action": "Stoppen",
+  "agent.stopping_engine": "Wird gestoppt…",
+  "agent.stop_download_hint": "Klicken, um den Download abzubrechen und die integrierte Engine zu stoppen",
+  "agent.stop_engine_hint": "Klicken, um die integrierte Engine zu stoppen",
+  "agent.unload_stop_engine": "Integrierte Engine ebenfalls stoppen"
 }

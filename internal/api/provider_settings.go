@@ -324,6 +324,19 @@ func (s *Server) handleAgentBuiltinUnload(w http.ResponseWriter, _ *http.Request
 	jsonOK(w, map[string]interface{}{"status": "ok"})
 }
 
+// handleAgentBuiltinEngineStop shuts down the built-in engine subprocess and
+// cancels any in-flight model download, load, recovery or boot probe without
+// recording a crash error.
+func (s *Server) handleAgentBuiltinEngineStop(w http.ResponseWriter, _ *http.Request) {
+	if host := inference.GetBuiltinHost(); host != nil {
+		if err := host.StopEngineWindow(); err != nil {
+			jsonErr(w, "Cannot stop the built-in engine: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+	}
+	jsonOK(w, map[string]interface{}{"status": "stopped"})
+}
+
 // handleAgentBuiltinDownload starts the built-in model download for the
 // requested weight build ({"variant":"q1"|"v25_pq2"|"v25_ptq1"}, defaults to the first).
 // A named build the host no longer offers (the retired "q2") is refused, never

@@ -1354,5 +1354,14 @@
   "errors.request_timeout_seconds": "The request timed out after {seconds}s. The service may still be busy — try again.",
   "errors.http_unauthorized": "Access denied. Check your API key or credentials.",
   "errors.http_rate_limited": "Too many requests. Wait a moment and try again.",
-  "errors.http_server_unavailable": "The server is temporarily unavailable. Try again later."
+  "errors.http_server_unavailable": "The server is temporarily unavailable. Try again later.",
+  "agent.stop_download_title": "Stop download and engine",
+  "agent.stop_download_confirm": "Stop downloading the model and shut down the built-in engine? You can start downloading again later.",
+  "agent.stop_engine_title": "Stop built-in engine",
+  "agent.stop_engine_confirm": "Stop loading and shut down the built-in engine? You can start it again at any time.",
+  "agent.stop_action": "Stop",
+  "agent.stopping_engine": "Stopping…",
+  "agent.stop_download_hint": "Click to stop downloading and shut down the built-in engine",
+  "agent.stop_engine_hint": "Click to stop the built-in engine",
+  "agent.unload_stop_engine": "Also stop the built-in engine"
 }

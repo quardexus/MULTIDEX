@@ -1354,5 +1354,14 @@
   "errors.request_timeout_seconds": "Waktu permintaan habis setelah {seconds} dtk. Layanan mungkin masih sibuk — coba lagi.",
   "errors.http_unauthorized": "Akses ditolak. Periksa kunci API atau kredensial Anda.",
   "errors.http_rate_limited": "Terlalu banyak permintaan. Tunggu sebentar lalu coba lagi.",
-  "errors.http_server_unavailable": "Server sedang tidak tersedia sementara. Coba lagi nanti."
+  "errors.http_server_unavailable": "Server sedang tidak tersedia sementara. Coba lagi nanti.",
+  "agent.stop_download_title": "Hentikan unduhan dan mesin",
+  "agent.stop_download_confirm": "Hentikan pengunduhan model dan matikan mesin bawaan? Anda dapat mulai mengunduh lagi nanti.",
+  "agent.stop_engine_title": "Hentikan mesin bawaan",
+  "agent.stop_engine_confirm": "Hentikan pemuatan dan matikan mesin bawaan? Anda dapat menjalankannya kembali kapan saja.",
+  "agent.stop_action": "Hentikan",
+  "agent.stopping_engine": "Menghentikan…",
+  "agent.stop_download_hint": "Klik untuk menghentikan unduhan dan mematikan mesin bawaan",
+  "agent.stop_engine_hint": "Klik untuk menghentikan mesin bawaan",
+  "agent.unload_stop_engine": "Hentikan juga mesin bawaan"
 }

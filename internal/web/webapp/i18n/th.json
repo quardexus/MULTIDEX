@@ -1354,5 +1354,14 @@
   "errors.request_timeout_seconds": "หมดเวลาการรอคำขอหลังจาก {seconds} วินาที บริการอาจยังทำงานอยู่ — ลองใหม่อีกครั้ง",
   "errors.http_unauthorized": "การเข้าถึงถูกปฏิเสธ โปรดตรวจสอบคีย์ API หรือข้อมูลประจำตัวของคุณ",
   "errors.http_rate_limited": "คำขอมากเกินไป โปรดรอสักครู่แล้วลองอีกครั้ง",
-  "errors.http_server_unavailable": "เซิร์ฟเวอร์ไม่สามารถใช้งานได้ชั่วคราว โปรดลองใหม่ในภายหลัง"
+  "errors.http_server_unavailable": "เซิร์ฟเวอร์ไม่สามารถใช้งานได้ชั่วคราว โปรดลองใหม่ในภายหลัง",
+  "agent.stop_download_title": "หยุดการดาวน์โหลดและเอนจิน",
+  "agent.stop_download_confirm": "หยุดดาวน์โหลดโมเดลและปิดเอนจินในตัวหรือไม่? คุณสามารถเริ่มดาวน์โหลดใหม่ได้ภายหลัง",
+  "agent.stop_engine_title": "หยุดเอนจินในตัว",
+  "agent.stop_engine_confirm": "หยุดการโหลดและปิดเอนจินในตัวหรือไม่? คุณสามารถเริ่มใช้งานใหม่ได้ทุกเมื่อ",
+  "agent.stop_action": "หยุด",
+  "agent.stopping_engine": "กำลังหยุด…",
+  "agent.stop_download_hint": "คลิกเพื่อหยุดการดาวน์โหลดและปิดเอนจินในตัว",
+  "agent.stop_engine_hint": "คลิกเพื่อหยุดเอนจินในตัว",
+  "agent.unload_stop_engine": "หยุดเอนจินในตัวด้วย"
 }

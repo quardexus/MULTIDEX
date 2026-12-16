@@ -1354,5 +1354,14 @@
   "errors.request_timeout_seconds": "Tempo limite da solicitação esgotado após {seconds} s. O serviço pode ainda estar ocupado — tente novamente.",
   "errors.http_unauthorized": "Acesso negado. Verifique sua chave de API ou credenciais.",
   "errors.http_rate_limited": "Muitas solicitações. Aguarde um momento e tente novamente.",
-  "errors.http_server_unavailable": "O servidor está temporariamente indisponível. Tente novamente mais tarde."
+  "errors.http_server_unavailable": "O servidor está temporariamente indisponível. Tente novamente mais tarde.",
+  "agent.stop_download_title": "Parar download e motor",
+  "agent.stop_download_confirm": "Parar o download do modelo e desligar o motor integrado? Você pode iniciar o download novamente depois.",
+  "agent.stop_engine_title": "Parar motor integrado",
+  "agent.stop_engine_confirm": "Parar o carregamento e desligar o motor integrado? Você pode iniciá-lo novamente a qualquer momento.",
+  "agent.stop_action": "Parar",
+  "agent.stopping_engine": "Parando…",
+  "agent.stop_download_hint": "Clique para parar o download e desligar o motor integrado",
+  "agent.stop_engine_hint": "Clique para parar o motor integrado",
+  "agent.unload_stop_engine": "Também parar o motor integrado"
 }

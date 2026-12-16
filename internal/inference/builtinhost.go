@@ -22,6 +22,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha1"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -31,6 +32,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path"
@@ -162,24 +164,135 @@ func cloneBuiltinFailureDetails(details *BuiltinFailureDetails) *BuiltinFailureD
 	return &copy
 }
 
+// engineManifestFile is one shard entry in manifest/models.json.
+type engineManifestFile struct {
+	Path string `json:"path"`
+	URL  string `json:"url"`
+}
+
 // engineManifestModel is the part of one engine manifest entry the host reads.
 type engineManifestModel struct {
-	ID            string `json:"id"`
-	DownloadBytes int64  `json:"downloadBytes"`
+	ID            string               `json:"id"`
+	DownloadBytes int64                `json:"downloadBytes"`
+	Files         []engineManifestFile `json:"files"`
+}
+
+type engineManifestRepository struct {
+	ID       string `json:"id"`
+	Revision string `json:"revision"`
+}
+
+func engineManifest(fsys fs.FS) (engineManifestRepository, []engineManifestModel, bool) {
+	raw, err := fs.ReadFile(fsys, "manifest/models.json")
+	if err != nil {
+		return engineManifestRepository{}, nil, false
+	}
+	var manifest struct {
+		Repository engineManifestRepository `json:"repository"`
+		Models     []engineManifestModel    `json:"models"`
+	}
+	if json.Unmarshal(raw, &manifest) != nil {
+		return engineManifestRepository{}, nil, false
+	}
+	return manifest.Repository, manifest.Models, true
 }
 
 func engineManifestModels(fsys fs.FS) ([]engineManifestModel, bool) {
-	raw, err := fs.ReadFile(fsys, "manifest/models.json")
-	if err != nil {
-		return nil, false
+	_, models, ok := engineManifest(fsys)
+	return models, ok
+}
+
+// unofferedVariantsFromManifest collects every model present in manifest/models.json
+// that is not offered in the picker (known retired builds first with their canonical
+// IDs, followed by any other non-offered manifest entries). Startup cache upkeep
+// evicts these automatically so obsolete downloaded weights never linger on disk.
+func unofferedVariantsFromManifest(fsys fs.FS, offered []hostedVariant) []hostedVariant {
+	models, ok := engineManifestModels(fsys)
+	if !ok {
+		return nil
 	}
-	var manifest struct {
-		Models []engineManifestModel `json:"models"`
+	offeredModels := make(map[string]bool, len(offered))
+	for _, v := range offered {
+		offeredModels[v.ModelID] = true
 	}
-	if json.Unmarshal(raw, &manifest) != nil {
-		return nil, false
+	seenModels := make(map[string]bool)
+	unoffered := []hostedVariant{}
+	for _, candidate := range retiredVariantsFromManifest(fsys) {
+		if offeredModels[candidate.ModelID] || seenModels[candidate.ModelID] {
+			continue
+		}
+		seenModels[candidate.ModelID] = true
+		unoffered = append(unoffered, candidate)
 	}
-	return manifest.Models, true
+	for _, m := range models {
+		if m.ID == "" || offeredModels[m.ID] || seenModels[m.ID] {
+			continue
+		}
+		seenModels[m.ID] = true
+		unoffered = append(unoffered, hostedVariant{
+			ID:      m.ID,
+			ModelID: m.ID,
+			Label:   m.ID,
+			Bytes:   m.DownloadBytes,
+		})
+	}
+	return unoffered
+}
+
+func encodeManifestPath(rawPath string) string {
+	parts := strings.Split(rawPath, "/")
+	for i, part := range parts {
+		parts[i] = url.PathEscape(part)
+	}
+	return strings.Join(parts, "/")
+}
+
+// offeredOPFSCacheKeys computes the exact wllama OPFS cache filenames
+// ("<sha1(url)>_<basename>") for every shard of every offered variant.
+// Returns nil unless every offered variant declares at least one resolvable
+// shard URL, guaranteeing orphan OPFS pruning can never delete offered weights.
+func offeredOPFSCacheKeys(fsys fs.FS, offered []hostedVariant) []string {
+	if len(offered) == 0 {
+		return nil
+	}
+	repo, models, ok := engineManifest(fsys)
+	if !ok {
+		return nil
+	}
+	byID := make(map[string]engineManifestModel, len(models))
+	for _, m := range models {
+		byID[m.ID] = m
+	}
+	seen := make(map[string]bool)
+	keys := []string{}
+	for _, v := range offered {
+		m, found := byID[v.ModelID]
+		if !found || len(m.Files) == 0 {
+			return nil
+		}
+		for _, f := range m.Files {
+			shardURL := strings.TrimSpace(f.URL)
+			if shardURL == "" {
+				if repo.ID == "" || repo.Revision == "" || strings.TrimSpace(f.Path) == "" {
+					return nil
+				}
+				shardURL = fmt.Sprintf("https://huggingface.co/%s/resolve/%s/%s", repo.ID, repo.Revision, encodeManifestPath(f.Path))
+			}
+			parts := strings.Split(shardURL, "/")
+			base := parts[len(parts)-1]
+			if base == "" {
+				return nil
+			}
+			sum := sha1.Sum([]byte(shardURL))
+			key := fmt.Sprintf("%x_%s", sum, base)
+			if !seen[key] {
+				seen[key] = true
+				keys = append(keys, key)
+			}
+		}
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 // retiredHostedVariants are builds Multidex no longer offers. They are never
@@ -418,6 +531,7 @@ type BuiltinHost struct {
 	engineStartGate      func() error
 	engineStartGateReady bool
 	engineEpoch          atomic.Uint64
+	stopGen              atomic.Uint64
 	debugForceF32        atomic.Bool
 	engineFallbackMode   atomic.Int32
 	engineProc           *engineWindowProcess
@@ -486,7 +600,15 @@ type BuiltinHost struct {
 	// retired lists the no-longer-offered builds the engine dist still ships;
 	// only EvictVariantCache accepts them.
 	retired []hostedVariant
-	// reclaiming admits one background deletion of replaced weights at a time.
+	// unoffered lists every model in manifest/models.json that is not in variants
+	// (known retired builds plus any other unlisted manifest entries) for automatic
+	// startup eviction.
+	unoffered []hostedVariant
+	// offeredCacheKeys holds the exact wllama OPFS shard filenames for every
+	// offered variant, or nil when manifest URLs are incomplete (disabling
+	// orphan OPFS pruning fail-safely).
+	offeredCacheKeys []string
+	// reclaiming admits one background cleanup of obsolete weights at a time.
 	reclaiming atomic.Bool
 
 	// autoProbeCache enables the boot-time cache re-detection probe (see
@@ -585,6 +707,7 @@ func NewBuiltinHostFS(fsys fs.FS, src string) (*BuiltinHost, error) {
 	if _, err := rand.Read(boot); err != nil {
 		return nil, fmt.Errorf("builtin engine boot id: %w", err)
 	}
+	variants := variantsFromManifest(fsys)
 	h := &BuiltinHost{
 		engineFS:         fsys,
 		engineSrc:        src,
@@ -592,8 +715,10 @@ func NewBuiltinHostFS(fsys fs.FS, src string) (*BuiltinHost, error) {
 		bootID:           hex.EncodeToString(boot),
 		commands:         make(chan hostedCommand, 64),
 		pending:          map[string]*hostedPending{},
-		variants:         variantsFromManifest(fsys),
+		variants:         variants,
 		retired:          retiredVariantsFromManifest(fsys),
+		unoffered:        unofferedVariantsFromManifest(fsys, variants),
+		offeredCacheKeys: offeredOPFSCacheKeys(fsys, variants),
 		vstate:           map[string]*hostedVariantState{},
 		busy:             map[string]bool{},
 		probing:          map[string]bool{},
@@ -2309,10 +2434,17 @@ func (h *BuiltinHost) MarkCachedVariantPending(variantID string) {
 // marks an otherwise-idle intent as failed; it never overwrites an explicit
 // download or another active flow.
 func (h *BuiltinHost) StartCachedVariantWhenConnected(variantID string, timeout time.Duration) {
+	stopGen := h.stopGen.Load()
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
+		if h.stopGen.Load() != stopGen {
+			return
+		}
 		status, err := h.StartCachedVariant(variantID)
 		if err != nil {
+			if h.stopGen.Load() != stopGen {
+				return
+			}
 			if errors.Is(err, ErrEngineReservationBusy) || errors.Is(err, ErrEngineReservationUnavailable) {
 				time.Sleep(200 * time.Millisecond)
 				continue
@@ -2324,6 +2456,9 @@ func (h *BuiltinHost) StartCachedVariantWhenConnected(variantID string, timeout 
 			return
 		}
 		time.Sleep(200 * time.Millisecond)
+	}
+	if h.stopGen.Load() != stopGen {
+		return
 	}
 	h.loadMu.Lock()
 	defer h.loadMu.Unlock()
@@ -2774,7 +2909,7 @@ func (h *BuiltinHost) startBootProbeBatch(epoch uint64) {
 			}
 			h.loadMu.Unlock()
 		}
-		go h.reclaimReplacedWeights(epoch)
+		go h.reclaimUnofferedWeights(epoch)
 	}()
 }
 
@@ -3029,7 +3164,8 @@ func (h *BuiltinHost) unloadVariant(expected string) error {
 }
 
 // cacheVariant resolves the build a cache eviction targets: an offered
-// variant (empty means the first) or a retired build the engine still ships.
+// variant (empty means the first), a known retired build, or any other
+// unoffered model still present in manifest/models.json.
 func (h *BuiltinHost) cacheVariant(variantID string) (variant hostedVariant, retired, found bool) {
 	for _, candidate := range h.variants {
 		if candidate.ID == variantID || (variantID == "" && candidate.ID == h.variants[0].ID) {
@@ -3037,6 +3173,11 @@ func (h *BuiltinHost) cacheVariant(variantID string) (variant hostedVariant, ret
 		}
 	}
 	for _, candidate := range h.retired {
+		if candidate.ID == variantID {
+			return candidate, true, true
+		}
+	}
+	for _, candidate := range h.unoffered {
 		if candidate.ID == variantID {
 			return candidate, true, true
 		}
@@ -3050,52 +3191,153 @@ var (
 	reclaimRetryWindow   = 30 * time.Minute
 )
 
-func replacesRetiredBuild(variantID string) bool {
-	for _, replacement := range replacedHostedVariants {
-		if replacement == variantID {
+func (h *BuiltinHost) anyVariantBusy() bool {
+	h.loadMu.Lock()
+	defer h.loadMu.Unlock()
+	for _, busy := range h.busy {
+		if busy {
 			return true
 		}
 	}
 	return false
 }
 
-// reclaimReplacedWeights deletes a retired build's weights once its replacement is verified on disk.
-func (h *BuiltinHost) reclaimReplacedWeights(epoch uint64) {
+func (h *BuiltinHost) sleepReclaimRetry(epoch uint64, d time.Duration) bool {
+	if !h.epochCurrent(epoch) {
+		return false
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-h.lifecycleSignal():
+		return false
+	case <-timer.C:
+		return h.epochCurrent(epoch)
+	}
+}
+
+// pruneOrphanOPFSCache removes any wllama GGUF shard (and its __metadata__
+// companion) in OPFS cache/ whose filename does not match any offered variant.
+// It is a no-op when offeredCacheKeys is empty (incomplete manifest).
+func (h *BuiltinHost) pruneOrphanOPFSCache(ctx context.Context, epoch uint64) (int, int64, error) {
+	if len(h.offeredCacheKeys) == 0 {
+		return 0, 0, nil
+	}
+	release, admissionErr := h.admitEngineOperation(nil)
+	if admissionErr != nil {
+		return 0, 0, admissionErr
+	}
+	defer release()
+	if !h.epochCurrent(epoch) {
+		return 0, 0, errors.New("built-in engine restarted before orphan cache cleanup")
+	}
+	const pruneHoldKey = "__opfs_prune__"
+	h.loadMu.Lock()
+	engineHeld := h.probeEpoch != epoch || h.probeBlocked || h.adapterRecovery != nil || len(h.probing) > 0 || len(h.unloading) > 0
+	for _, busy := range h.busy {
+		if busy {
+			engineHeld = true
+			break
+		}
+	}
+	if engineHeld {
+		h.loadMu.Unlock()
+		return 0, 0, errors.New("built-in engine is busy")
+	}
+	h.unloading[pruneHoldKey] = true
+	h.loadMu.Unlock()
+	defer func() {
+		h.loadMu.Lock()
+		if h.epochCurrent(epoch) {
+			delete(h.unloading, pruneHoldKey)
+		}
+		h.loadMu.Unlock()
+	}()
+
+	raw, err := h.requestForEpoch(ctx, epoch, "pruneOpfsCache", map[string]interface{}{
+		"keepKeys": h.offeredCacheKeys,
+	}, nil)
+	if err != nil {
+		return 0, 0, err
+	}
+	var result struct {
+		Deleted      int   `json:"deleted"`
+		DeletedBytes int64 `json:"deletedBytes"`
+	}
+	if err := json.Unmarshal(raw, &result); err != nil || result.Deleted < 0 || result.DeletedBytes < 0 {
+		return 0, 0, fmt.Errorf("invalid pruneOpfsCache result: %s", raw)
+	}
+	return result.Deleted, result.DeletedBytes, nil
+}
+
+// reclaimUnofferedWeights automatically deletes cached weights of models that
+// are no longer in the picker list at engine startup: first evicting every
+// non-offered manifest entry via the engine worker, then pruning any remaining
+// orphan GGUF files from OPFS cache/.
+func (h *BuiltinHost) reclaimUnofferedWeights(epoch uint64) {
 	if !h.reclaiming.CompareAndSwap(false, true) {
 		return
 	}
 	defer h.reclaiming.Store(false)
-	for retiredID, replacementID := range replacedHostedVariants {
-		if _, retired, found := h.cacheVariant(retiredID); !found || !retired {
-			continue
-		}
+	for _, obsolete := range h.unoffered {
 		deadline := time.Now().Add(reclaimRetryWindow)
 		for {
 			if !h.epochCurrent(epoch) {
 				return
 			}
-			h.loadMu.Lock()
-			state := h.vstate[replacementID]
-			verified := state != nil && state.Downloaded
-			h.loadMu.Unlock()
-			if !verified {
-				break
+			if h.anyVariantBusy() {
+				if time.Now().After(deadline) {
+					log.Printf("builtin engine: obsolete model %s weights stay until the next engine start: engine busy", obsolete.ID)
+					break
+				}
+				if !h.sleepReclaimRetry(epoch, reclaimRetryInterval) {
+					return
+				}
+				continue
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-			deleted, err := h.EvictVariantCache(ctx, retiredID)
+			deleted, err := h.EvictVariantCache(ctx, obsolete.ID)
 			cancel()
 			if err == nil {
 				if deleted > 0 {
-					log.Printf("builtin engine: removed %d cached files of retired %s, %s is verified on disk", deleted, retiredID, replacementID)
+					log.Printf("builtin engine: removed %d cached files of obsolete model %s (%s)", deleted, obsolete.ID, obsolete.ModelID)
 				}
 				break
 			}
 			if time.Now().After(deadline) {
-				log.Printf("builtin engine: retired %s weights stay until the next engine start: %v", retiredID, err)
+				log.Printf("builtin engine: obsolete model %s weights stay until the next engine start: %v", obsolete.ID, err)
 				break
 			}
-			log.Printf("builtin engine: retired %s weights are kept for now: %v", retiredID, err)
-			time.Sleep(reclaimRetryInterval)
+			log.Printf("builtin engine: obsolete model %s weights are kept for now: %v", obsolete.ID, err)
+			if !h.sleepReclaimRetry(epoch, reclaimRetryInterval) {
+				return
+			}
+		}
+	}
+	if len(h.offeredCacheKeys) == 0 {
+		return
+	}
+	deadline := time.Now().Add(reclaimRetryWindow)
+	for {
+		if !h.epochCurrent(epoch) {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		deleted, deletedBytes, err := h.pruneOrphanOPFSCache(ctx, epoch)
+		cancel()
+		if err == nil {
+			if deleted > 0 {
+				log.Printf("builtin engine: pruned %d orphan cached files (%.1f MB) of unlisted models", deleted, float64(deletedBytes)/(1024*1024))
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			log.Printf("builtin engine: orphan OPFS model cleanup deferred until next engine start: %v", err)
+			return
+		}
+		log.Printf("builtin engine: orphan OPFS model cleanup deferred for now: %v", err)
+		if !h.sleepReclaimRetry(epoch, reclaimRetryInterval) {
+			return
 		}
 	}
 }
@@ -3722,10 +3964,6 @@ func (h *BuiltinHost) runVariantFlow(v hostedVariant, needDownload, cacheOnly bo
 		}
 		h.vstate[v.ID].markDownloaded()
 		h.loadMu.Unlock()
-		// Background engine upkeep runs with the boot probe, never in the deterministic harness.
-		if h.autoProbeCache && replacesRetiredBuild(v.ID) {
-			go h.reclaimReplacedWeights(epoch)
-		}
 	}
 
 	// Load step: exactly one variant owns the engine. A competing load keeps
@@ -4127,8 +4365,12 @@ func (h *BuiltinHost) startEngineWindowOwned(reservation *engineReservation) err
 		return errors.New("the built-in engine window requires the desktop app (multidex-app)")
 	}
 	expected := h.engineEpoch.Load()
+	stopGen := h.stopGen.Load()
 	h.engineLifecycleMu.Lock()
 	defer h.engineLifecycleMu.Unlock()
+	if h.stopGen.Load() != stopGen {
+		return context.Canceled
+	}
 	h.mu.Lock()
 	if h.engineProc != nil || h.connected {
 		h.mu.Unlock()
@@ -4636,11 +4878,16 @@ func (h *BuiltinHost) restartEngineWindowManaged(expected uint64, ownerStop <-ch
 	defer poll.Stop()
 	for {
 		h.mu.Lock()
-		ready := h.engineEpoch.Load() == epoch && h.connected && h.connectedEpoch == epoch && h.helloEpoch == epoch
+		epochNow := h.engineEpoch.Load()
+		ready := epochNow == epoch && h.connected && h.connectedEpoch == epoch && h.helloEpoch == epoch
 		h.mu.Unlock()
 		if ready {
 			h.finishEngineRestart(epoch)
 			return restarted, nil
+		}
+		if epochNow != epoch {
+			h.finishEngineRestart(epoch)
+			return restarted, context.Canceled
 		}
 		select {
 		case <-stop:
@@ -4703,20 +4950,96 @@ func (h *BuiltinHost) restartEngineWindowLegacyOwned(reservation *engineReservat
 	return true, nil
 }
 
+// StopEngineWindow stops the running built-in engine subprocess and cancels
+// any active download, load, probe, recovery or queued start without recording
+// a crash error. The loopback relay server stays ready for a later start.
+func (h *BuiltinHost) StopEngineWindow() error {
+	h.stopGen.Add(1)
+	h.mu.Lock()
+	h.engineEpoch.Add(1)
+	h.mu.Unlock()
+
+	h.engineLifecycleMu.Lock()
+	defer h.engineLifecycleMu.Unlock()
+
+	h.mu.Lock()
+	epoch := h.engineEpoch.Add(1)
+	proc := h.engineProc
+	h.engineProc = nil
+	h.restarting = true
+	h.connected = false
+	h.connectedEpoch = 0
+	h.helloEpoch = 0
+	h.sseGen++
+	h.startError = ""
+	h.mu.Unlock()
+
+	h.loadMu.Lock()
+	h.adapterRecovery = nil
+	h.restartResumeVariant = ""
+	h.probeRecoveryStarts = nil
+	h.probeRecoveryRunning = false
+	h.probeRecoveryEpoch = 0
+	h.probeBlocked = false
+	h.probeSuppressNext = false
+	h.loadMu.Unlock()
+
+	h.failPending(errors.New("Built-in engine stopped by user"))
+	h.drainCommands()
+	h.normalizeEngineState(epoch)
+	h.loadMu.Lock()
+	for _, variant := range h.variants {
+		if vs := h.vstate[variant.ID]; vs != nil {
+			vs.clearFailure()
+			vs.Recovery = nil
+		}
+	}
+	h.loadMu.Unlock()
+
+	var stopErr error
+	if proc != nil {
+		stopErr = h.stopEngineWindowProcess(proc, 5*time.Second)
+	}
+	h.mu.Lock()
+	if h.engineEpoch.Load() == epoch {
+		h.restarting = false
+		if stopErr == nil {
+			h.startError = ""
+		}
+	}
+	h.mu.Unlock()
+	if stopErr != nil {
+		log.Printf("builtin engine stop: %v", stopErr)
+	} else {
+		log.Printf("builtin engine stopped by user")
+	}
+	return stopErr
+}
+
 // StartVariantWhenConnected waits for the engine page to boot (the window
 // spawn takes seconds) and then starts the variant flow. On timeout the
 // variant is marked errored so the panel surfaces the failure instead of
 // silently falling back to idle.
 func (h *BuiltinHost) StartVariantWhenConnected(variantID string, timeout time.Duration) {
+	stopGen := h.stopGen.Load()
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
+		if h.stopGen.Load() != stopGen {
+			return
+		}
 		if h.PageConnected() {
+			if h.stopGen.Load() != stopGen {
+				return
+			}
 			if err := h.StartVariant(variantID); err != nil {
 				log.Printf("builtin engine variant start rejected: %v", err)
 			}
 			return
 		}
 		time.Sleep(300 * time.Millisecond)
+	}
+	if h.stopGen.Load() != stopGen {
+		return
 	}
 	log.Printf("builtin engine window did not connect within %s", timeout)
 	h.loadMu.Lock()
@@ -4790,6 +5113,51 @@ if (await hello()) {
   say(navigator.gpu ? 'engine relay online (WebGPU available)' : 'engine relay online — WebGPU is NOT available in this WebView');
 }
 
+const pruneOpfsCache = async (payload) => {
+  const requestId = payload?.requestId;
+  const respond = (ok, result, error) => post({
+    message: { type: 'response', requestId, method: 'pruneOpfsCache', ok, ...(ok ? { result } : { error }) },
+  });
+  try {
+    const keepKeys = payload?.params?.keepKeys;
+    if (!Array.isArray(keepKeys) || keepKeys.length === 0 || !navigator.storage?.getDirectory) {
+      respond(true, { deleted: 0, deletedBytes: 0 });
+      return;
+    }
+    const keep = new Set(keepKeys);
+    const root = await navigator.storage.getDirectory();
+    let dir;
+    try { dir = await root.getDirectoryHandle('cache'); } catch (e) {
+      if (e?.name === 'NotFoundError') { respond(true, { deleted: 0, deletedBytes: 0 }); return; }
+      throw e;
+    }
+    const ggufEntry = /^(?:__metadata__)?([0-9a-f]{40}_.+\.gguf)$/i;
+    const doomed = [];
+    for await (const [name, handle] of dir.entries()) {
+      if (handle.kind !== 'file') continue;
+      const match = ggufEntry.exec(name);
+      if (!match || keep.has(match[1])) continue;
+      doomed.push({ name, handle });
+    }
+    let deleted = 0, deletedBytes = 0;
+    for (const item of doomed) {
+      try {
+        const file = await item.handle.getFile();
+        deletedBytes += Number(file?.size) || 0;
+      } catch (_) {}
+      try {
+        await dir.removeEntry(item.name);
+        deleted++;
+      } catch (e) {
+        if (e?.name !== 'NotFoundError') throw e;
+      }
+    }
+    respond(true, { deleted, deletedBytes });
+  } catch (err) {
+    respond(false, null, { code: 'OPFS_PRUNE_FAILED', message: String(err?.message || err) });
+  }
+};
+
 const events = new EventSource('/engine/events' + q);
 // Re-assert the hello on every stream (re)open: it heals any ordering where
 // the stream connected but the hello's epoch mark was lost, without touching
@@ -4798,7 +5166,10 @@ events.onopen = () => { void hello(true); };
 events.onmessage = (e) => {
   try {
     const cmd = JSON.parse(e.data);
-    if (cmd.kind === 'engine' && cmd.payload) worker.postMessage(cmd.payload);
+    if (cmd.kind === 'engine' && cmd.payload) {
+      if (cmd.payload.method === 'pruneOpfsCache') void pruneOpfsCache(cmd.payload);
+      else worker.postMessage(cmd.payload);
+    }
     // Crash recovery: a fresh page brings a fresh worker + wasm runtime.
     else if (cmd.kind === 'reload') location.reload();
   } catch (_) { /* ignore malformed */ }
