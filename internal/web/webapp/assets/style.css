@@ -436,6 +436,15 @@ a { color: inherit; text-decoration: none; }
   color: var(--neon-1);
   text-shadow: 0 0 10px rgba(var(--mdx-accent), .55);
 }
+/* At 1x (96 DPI) the -1px optical lift centers Orbitron inside the 32px box,
+   but on scaled displays (125%/150%/175%/200%) it multiplies with DPR and
+   pushes the monogram 2-4 device pixels above center. */
+@media (-webkit-min-device-pixel-ratio: 1.1), (min-resolution: 1.1dppx) {
+  .brand-profile-monogram,
+  .sidebar-brand .brand-compact-monogram {
+    top: 0;
+  }
+}
 [data-mdx-theme="light"] .brand-profile-monogram {
   text-shadow: none;
 }
@@ -861,8 +870,32 @@ a { color: inherit; text-decoration: none; }
    WebKitGTK drops hinting for geometricPrecision, as Windows and macOS do. */
 html[data-mdx-os='linux'] .btn { text-rendering: geometricPrecision; }
 #btn-install-dex { position: relative; top: 3px; }
-/* Library search beside Install .qbox; a header too narrow for both wraps them under the title. */
-#section-apps .section-header { flex-wrap: wrap; }
+/* Library search beside Install .qbox; a header too narrow for both wraps them under the title.
+   Keep the header bar pinned at the top of .main-content while scrolling without altering
+   its scrollTop=0 geometry or widening section/main scrollWidth. */
+.main-content:has(> #section-apps.active) { padding-top: 0; }
+#section-apps { padding-top: 14px; }
+#section-apps .section-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  flex-wrap: wrap;
+  padding: 14px 0 13px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid transparent;
+}
+#section-apps .section-header.is-stuck {
+  background: rgba(var(--mdx-bg), .92);
+  backdrop-filter: blur(16px);
+  border-bottom-color: var(--border);
+  box-shadow:
+    -32px 0 0 rgba(var(--mdx-bg), .92),
+    32px 0 0 rgba(var(--mdx-bg), .92),
+    0 10px 24px -10px rgba(var(--mdx-shadow), .45);
+}
+html[data-mdx-theme='dark'] #section-apps .section-header.is-stuck {
+  border-bottom-color: rgba(var(--mdx-hairline), .1);
+}
 .apps-header-actions {
   display: flex;
   align-items: center;

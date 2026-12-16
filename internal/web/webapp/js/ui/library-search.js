@@ -60,6 +60,13 @@ export function initLibrarySearch() {
   document.addEventListener('mdx:lang-changed', label);
   // Every Library render replaces the cards: filter the new ones before they paint.
   new MutationObserver(apply).observe(grid, {childList: true, subtree: true});
+  const main = typeof document.querySelector === 'function' ? document.querySelector('.main-content') : null;
+  const header = typeof document.querySelector === 'function' ? document.querySelector('#section-apps .section-header') : null;
+  if (main && header) {
+    const syncSticky = () => header.classList.toggle('is-stuck', main.scrollTop > 4);
+    main.addEventListener('scroll', syncSticky, {passive: true});
+    syncSticky();
+  }
   label();
   apply();
 }
