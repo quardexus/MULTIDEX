@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: BSD-3-Clause
+#include <stdint.h>
 #include <windows.h>
 
 // Fractional client coordinates avoid trusting a JavaScript screen position or
 // DPI claim. Only a real visible HWND in this process can receive the release.
-extern "C" int mdx_native_drag_sample(void *window,double *x,double *y,double *sx,double *sy,int *down,int *escape,int *hit) {
-  POINT point{};
-  if(!GetCursorPos(&point))return 0;
+extern "C" int mdx_native_drag_sample_at(uintptr_t window,int px,int py,int down_in,int escape_in,double *x,double *y,double *sx,double *sy,int *down,int *escape,int *hit) {
+  POINT point{px,py};
   *sx=point.x;*sy=point.y;*x=0;*y=0;*hit=0;
-  *down=(GetAsyncKeyState(VK_LBUTTON)&0x8000)!=0;
-  *escape=(GetAsyncKeyState(VK_ESCAPE)&0x8000)!=0;
-  HWND root=static_cast<HWND>(window),under=WindowFromPoint(point);
+  *down=down_in!=0;
+  *escape=escape_in!=0;
+  HWND root=reinterpret_cast<HWND>(window),under=WindowFromPoint(point);
   DWORD process=0;
   if(!root||!IsWindow(root)||!IsWindowVisible(root)||IsIconic(root)||!under)return 1;
   HWND top=GetAncestor(under,GA_ROOT);GetWindowThreadProcessId(top,&process);
@@ -20,4 +20,12 @@ extern "C" int mdx_native_drag_sample(void *window,double *x,double *y,double *s
   *y=static_cast<double>(point.y-rect.top)/(rect.bottom-rect.top);
   *hit=point.x>=rect.left&&point.y>=rect.top&&point.x<rect.right&&point.y<rect.bottom;
   return 1;
+}
+
+extern "C" int mdx_native_drag_sample(void *window,double *x,double *y,double *sx,double *sy,int *down,int *escape,int *hit) {
+  POINT point{};
+  if(!GetCursorPos(&point))return 0;
+  int down_in=(GetAsyncKeyState(VK_LBUTTON)&0x8000)!=0;
+  int escape_in=(GetAsyncKeyState(VK_ESCAPE)&0x8000)!=0;
+  return mdx_native_drag_sample_at(reinterpret_cast<uintptr_t>(window),point.x,point.y,down_in,escape_in,x,y,sx,sy,down,escape,hit);
 }

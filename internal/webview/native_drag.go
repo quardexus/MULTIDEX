@@ -10,11 +10,15 @@ import (
 	"github.com/quardexus/multidex/internal/nativedrag"
 )
 
+// NativeDragSampler observes pointer/button state relative to one owned window.
+type NativeDragSampler func(view WebView, width, height float64) (nativedrag.Sample, bool)
+
 // NativeDragCoordinator shares authority, not browser storage, across owned
 // windows. Its lifecycle methods must run on the common WebView UI thread.
 type NativeDragCoordinator struct {
 	main    WebView
 	engine  *nativedrag.Engine
+	sampler NativeDragSampler
 	windows map[nativedrag.Window]WebView
 	ids     map[WebView]nativedrag.Window
 	next    nativedrag.Window
@@ -25,7 +29,17 @@ type NativeDragCoordinator struct {
 }
 
 func NewNativeDragCoordinator(main WebView) *NativeDragCoordinator {
-	c := &NativeDragCoordinator{main: main, engine: nativedrag.New(nil), windows: map[nativedrag.Window]WebView{}, ids: map[WebView]nativedrag.Window{}, stop: make(chan struct{}), done: make(chan struct{})}
+	return NewNativeDragCoordinatorWithSampler(main, nil)
+}
+
+// NewNativeDragCoordinatorWithSampler uses sampler when non-nil (for offscreen
+// tests that drive real HWNDs without SendInput) and falls back to the live OS
+// cursor/keyboard sampler otherwise.
+func NewNativeDragCoordinatorWithSampler(main WebView, sampler NativeDragSampler) *NativeDragCoordinator {
+	if sampler == nil {
+		sampler = nativeDragSample
+	}
+	c := &NativeDragCoordinator{main: main, engine: nativedrag.New(nil), sampler: sampler, windows: map[nativedrag.Window]WebView{}, ids: map[WebView]nativedrag.Window{}, stop: make(chan struct{}), done: make(chan struct{})}
 	if nativeDragSupported && main != nil {
 		go c.run()
 	} else {
@@ -58,7 +72,7 @@ func (c *NativeDragCoordinator) sample() nativedrag.Sample {
 	var result nativedrag.Sample
 	for id, view := range c.windows {
 		w, h := c.engine.Viewport(id)
-		s, ok := nativeDragSample(view, w, h)
+		s, ok := c.sampler(view, w, h)
 		if !ok {
 			return nativedrag.Sample{Escape: true}
 		}
