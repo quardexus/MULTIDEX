@@ -3175,6 +3175,7 @@ select option { font-weight: 400; }
 .agent-panel-inner {
   width: 100%;
   min-width: calc(var(--agent-w) - 1px);
+  max-width: var(--agent-w);
   height: 100vh;
   display: flex;
   flex-direction: column;
@@ -3223,6 +3224,7 @@ select option { font-weight: 400; }
   z-index: 4300;
   width: auto;
   min-width: 0;
+  max-width: none;
   height: auto;
   background: rgb(var(--mdx-bg));
 }
