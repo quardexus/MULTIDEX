@@ -79,9 +79,10 @@ export function confirmDialog({title, message, confirmLabel, cancelLabel, destru
     const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'mdx-confirm-cancel'; setText(cancel, cancelLabel);
     const accept = document.createElement('button'); accept.type = 'button'; accept.className = 'mdx-confirm-accept'; setText(accept, confirmLabel);
     copy.append(heading, description); head.append(icon, copy); body.append(head); actions.append(cancel, accept); dialog.append(body, actions);
-    let choice = null;
+    let choice = null, choiceRow = null;
     if (checkbox) {
       const label = document.createElement('label'); label.className = 'mdx-confirm-choice';
+      choiceRow = label;
       choice = document.createElement('input'); choice.type = 'checkbox'; choice.checked = false;
       const caption = document.createElement('span');
       if (typeof checkbox.label === 'function') bindText(caption, checkbox.label);
@@ -128,7 +129,7 @@ export function confirmDialog({title, message, confirmLabel, cancelLabel, destru
     catch { finish(false); return; }
     // Placement is cosmetic: a failure there must not take the decision away.
     if (wholePixels) {
-      try { stopPlacing = keepOnWholePixels(dialog, body, description, [head, heading, description, ...(choice ? [choice.parentElement] : []), actions]); } catch { /* keep the browser's centring */ }
+      try { stopPlacing = keepOnWholePixels(dialog, body, description, [head, heading, description, ...(choiceRow ? [choiceRow] : []), actions]); } catch { /* keep the browser's centring */ }
     }
   });
 }
