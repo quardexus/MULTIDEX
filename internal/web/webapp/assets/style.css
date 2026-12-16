@@ -3167,12 +3167,14 @@ select option { font-weight: 400; }
   border-left-color: var(--border);
 }
 
-/* .agent-panel carries a 1px border-left inside its border-box width (--agent-w),
-   leaving calc(--agent-w - 1px) of content width. Match the inner column so the
-   bordered panel never overflows by 1px and the header buttons stay at the exact
-   same viewport x when toggling .agent-panel--max (position: fixed; inset: 0). */
+/* .agent-panel carries a 1px border-left that fractional display scaling
+   (125%/150%/175%) snaps to 1 device pixel (< 1 CSS px). width: 100% matches
+   the exact snapped content box so header buttons never shift when toggling
+   .agent-panel--max, while min-width keeps the drawer layout steady during
+   its open/close transition. */
 .agent-panel-inner {
-  width: calc(var(--agent-w) - 1px);
+  width: 100%;
+  min-width: calc(var(--agent-w) - 1px);
   height: 100vh;
   display: flex;
   flex-direction: column;
@@ -3220,6 +3222,7 @@ select option { font-weight: 400; }
   inset: 0;
   z-index: 4300;
   width: auto;
+  min-width: 0;
   height: auto;
   background: rgb(var(--mdx-bg));
 }

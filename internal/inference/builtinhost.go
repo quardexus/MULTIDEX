@@ -3369,7 +3369,16 @@ func (h *BuiltinHost) EvictVariantCache(ctx context.Context, variantID string) (
 	h.loadMu.Lock()
 	state := h.vstate[variant.ID]
 	engineHeld := h.probeEpoch != epoch || h.probeBlocked || h.adapterRecovery != nil || len(h.probing) > 0 || len(h.unloading) > 0
-	if engineHeld || (!retired && (state == nil || h.active == variant.ID || h.busy[variant.ID])) {
+	// The worker runs evictModelCache in its destructive exclusive lane, which
+	// aborts any in-flight loadModel/generate ("ABORTED: signal is aborted without
+	// reason"). Never evict while any variant has an active download or load.
+	for _, busy := range h.busy {
+		if busy {
+			engineHeld = true
+			break
+		}
+	}
+	if engineHeld || (!retired && (state == nil || h.active == variant.ID)) {
 		h.loadMu.Unlock()
 		return 0, fmt.Errorf("built-in variant %s is busy", variant.ID)
 	}
