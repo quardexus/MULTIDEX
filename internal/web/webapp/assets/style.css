@@ -3809,7 +3809,9 @@ select option { font-weight: 400; }
   .mdx-select-picker.open .mdx-select-caret { transform: rotate(225deg); margin-bottom: 0; }
 }
 .agent-provider-bar .agent-builtin-download {
-  flex: 0.75;
+  /* Fixed container-relative width so showing/hiding the right-edge delete
+     button never shrinks the engine button; the provider picker absorbs it. */
+  flex: 0 0 clamp(136px, 34%, 220px);
   min-width: 0;
   /* flex-center the label: the ✓ glyph comes from a fallback font whose
      metrics otherwise push the whole line below the visual middle */
