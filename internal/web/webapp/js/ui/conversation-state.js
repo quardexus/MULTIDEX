@@ -19,8 +19,9 @@ export function createConversationController({ api, onChange, onPresentation, on
   const pendingStops = new Set();
   const deletedSessions = new Set();
   const submittingSessions = new Set();
+  let foregroundSubmitting = 0;
   const stopKey = (id, turn) => `${id}:${turn}`;
-  const syncSubmitting = () => { state.submitting = state.creating || submittingSessions.has(state.selected); };
+  const syncSubmitting = () => { state.submitting = state.creating || foregroundSubmitting > 0 || submittingSessions.has(state.selected); };
   const emit = () => { state.stopping = pendingStops.has(stopKey(state.selected, state.snapshot?.active?.id)); onChange(state); };
   const persist = () => savePending(pending);
   const requestPath = (id, request) => `/api/v1/agent/sessions/${encodeURIComponent(id)}/requests/${encodeURIComponent(request)}`;
@@ -300,11 +301,12 @@ export function createConversationController({ api, onChange, onPresentation, on
       if (attachToCurrent) { state.creating = false; state.creatingID = ''; syncSubmitting(); emit(); }
     }
   }
-  async function postPending(id, item) {
-    const epoch = selectionEpoch, foreground = id === state.selected;
+  async function postPending(id, item, { background = false } = {}) {
+    const epoch = selectionEpoch, foreground = !background;
     submittingSessions.add(id);
+    if (foreground) ++foregroundSubmitting;
     syncSubmitting();
-    if (foreground) emit();
+    if (foreground || id === state.selected) emit();
     try {
       const receipt = await api('POST', sessionPath(id) + '/messages', item.body);
       resolveSubmission(id, item, 'accepted', receipt);
@@ -327,6 +329,7 @@ export function createConversationController({ api, onChange, onPresentation, on
       schedule();
     } finally {
       submittingSessions.delete(id);
+      if (foreground) foregroundSubmitting = Math.max(0, foregroundSubmitting - 1);
       syncSubmitting();
       if (!disposed && (foreground || id === state.selected)) emit();
     }
@@ -369,10 +372,11 @@ export function createConversationController({ api, onChange, onPresentation, on
     if (route.effort) item.body.effort = route.effort;
     if (attachments.length) item.body.attachments = [...attachments];
     pending[id] = item;
+    const background = hasTarget && id !== state.selected;
     if (id === state.selected) state.pending = item;
     persist();
     if (id === state.selected) emit();
-    return postPending(id, item);
+    return postPending(id, item, { background });
   }
   async function retry() {
     const id = state.selected, item = pending[id];
