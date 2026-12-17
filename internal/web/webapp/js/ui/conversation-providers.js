@@ -137,7 +137,7 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
   // from the new-chat composer, and ends with any other route or once it is
   // settled.
   let pendingEffort = null;
-  let groups = [], disposed = false, disabled = false, visible = true, loadFailed = false;
+  let groups = [], disposed = false, disabled = false, visible = true, builtinWatch = false, loadFailed = false;
   let revision = 0, routeRevision = 0, refreshRevision = 0, nativeRevision = 0, refreshRequest = null, nativeRequest = null, timer = 0;
   let command = null, waiting = null, autoLoad = null, queuedLoad = null, confirmingAction = false;
   let nativeReadError = '', lastNativeStatusError = '', lastNativeReadError = '';
@@ -149,6 +149,7 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
   let providerOrderRevision = 0, latestProviderOrder = null;
   const entries = () => groups.flatMap(g => g.entries);
   const current = () => entries().find(e => e.id === selection.provider);
+  const shouldPollNative = () => !disposed && (builtinWatch || (visible && !!current()?.builtin));
   const getSelection = () => ({...selection});
   const notify = (user = false) => { if (!disposed) onChange(getSelection(), {user}); };
   const report = error => { if (!disposed) onError(error instanceof Error ? error : new Error(String(error))); };
@@ -353,7 +354,7 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
       modelPicker.sync();
       notify(persist);
       if (entry?.builtin && visible) void refreshNative();
-      else { clearTimeout(timer); timer = 0; }
+      else if (!shouldPollNative()) { clearTimeout(timer); timer = 0; }
       return getSelection();
     }
     models?.classList.remove('hidden');
@@ -587,9 +588,9 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
       }
     }
   }
-  async function refreshNative() {
+  async function refreshNative(force = false) {
     clearTimeout(timer); timer = 0;
-    if (disposed || !visible || !current()?.builtin) return;
+    if (disposed || (!force && !shouldPollNative())) return;
     if (nativeRequest) return nativeRequest;
     nativeRequest = (async () => {
       const epoch = nativeRevision;
@@ -624,9 +625,9 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
       }
       finally {
         nativeRequest = null;
-        if (!disposed && visible && current()?.builtin) {
+        if (shouldPollNative()) {
           const v = conversationBuiltinView(state?.builtin, current()?.variant);
-          timer = setTimeout(refreshNative, command || waiting || v.busy || v.disabled ? 1500 : 5000);
+          timer = setTimeout(refreshNative, builtinWatch || command || waiting || v.busy || v.disabled ? 1500 : 5000);
         }
       }
     })();
@@ -638,8 +639,8 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
     // after the queue has marked itself prepared instead of waiting for the
     // ordinary timer.
     const inFlight = nativeRequest;
-    const refreshed = refreshNative();
-    return inFlight ? refreshed.then(() => refreshNative()) : refreshed;
+    const refreshed = refreshNative(builtinWatch);
+    return inFlight ? refreshed.then(() => refreshNative(builtinWatch)) : refreshed;
   }
   async function nativeCommand(kind, {stopKind = ''} = {}) {
     if (disposed || disabled || confirmingAction || command || !current()?.builtin) return;
@@ -711,19 +712,26 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
     } catch (error) { report(formatFriendlyError(error, t)); }
     finally { command = null; paintNative(); void refreshNative(); }
   }
-  async function prepareBuiltin(route) {
-    if (disposed || !route?.provider?.startsWith('builtin:')) return {cancelled: true};
-    if (queuedLoad) { try { await queuedLoad; } catch (_) {} return prepareBuiltin(route); }
-    if (route.provider !== selection.provider || route.model !== selection.model) return {cancelled: true};
-    const entry = current(), variant = entry?.variant;
+  async function prepareBuiltin(route, {isCancelled} = {}) {
+    const providerID = currentProviderID(route?.provider);
+    if (disposed || !providerID.startsWith('builtin:')) return {cancelled: true};
+    if (providerID !== selection.provider || String(route.model || '') !== selection.model) return {cancelled: true};
+    const entry = entries().find(item => item.id === providerID), variant = entry?.variant;
     // A saved route to a build the host no longer offers (the retired
     // builtin:q2) is refused visibly; the caller restores the draft and
     // shows this message instead of silently bouncing the send.
     if (entry?.unavailable) throw new Error(t('agent.select_provider'));
     if (!entry?.builtin || !variant) return {cancelled: true};
-    const epoch = routeRevision, owns = () => !disposed && epoch === routeRevision && selection.provider === route.provider && selection.model === route.model;
+    // Once admitted from the user's send, model preparation belongs to that
+    // session's queued message and survives panel collapse, chat switches and
+    // picker changes; only explicit cancellation or disposal stops it.
+    const owns = () => !disposed && !isCancelled?.();
+    while (queuedLoad) {
+      try { await queuedLoad; } catch (_) {}
+      if (!owns()) return {cancelled: true};
+    }
     const task = (async () => {
-      await refreshNative();
+      await refreshNative(true);
       if (!owns()) return {cancelled: true};
       if (state?.builtin?.transport === 'absent') throw new Error(t('agent.builtin_absent_note'));
       if (!state?.builtin?.alive) {
@@ -733,7 +741,7 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
       const accepted = await api('POST', '/api/v1/agent/builtin/load', {variant}, 0);
       if (!owns()) return {cancelled: true};
       if (!['loaded', 'accepted', 'pending'].includes(accepted?.status) || accepted.transport !== 'hosted' || accepted.variant !== variant) throw new Error(t('agent.builtin_retry'));
-      void refreshNative();
+      void refreshNative(true);
       return accepted;
     })();
     queuedLoad = task;
@@ -826,7 +834,22 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
       if (!disabled && pendingEffort?.ready && settleEffort()) notify(true);
       sync();
     },
-    setVisible(value) { visible = !!value; if (!visible) { close(); modelPicker.close(); effortControl.close(); } clearTimeout(timer); timer = 0; if (visible) { scheduleMarqueeSync(); if (current()?.builtin) void refreshNative(); } },
+    setVisible(value) {
+      visible = !!value;
+      if (!visible) { close(); modelPicker.close(); effortControl.close(); }
+      if (!shouldPollNative()) { clearTimeout(timer); timer = 0; }
+      if (visible) { scheduleMarqueeSync(); if (current()?.builtin) void refreshNative(); }
+    },
+    setBuiltinWatch(value) {
+      const next = !!value;
+      if (builtinWatch === next) return;
+      builtinWatch = next;
+      if (builtinWatch) {
+        if (!disposed && !nativeRequest) { clearTimeout(timer); timer = setTimeout(refreshNative, 1500); }
+      } else if (!shouldPollNative()) {
+        clearTimeout(timer); timer = 0;
+      }
+    },
     dispose() { disposed = true; ++revision; catalogs.invalidate(); clearTimeout(timer); if (marqueeFrame && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(marqueeFrame); marqueeFrame = 0; } removers.forEach(remove => remove()); effortControl.dispose(); modelPicker.dispose(); close(); },
   };
 }

@@ -56,8 +56,8 @@ export function initConversationPanel() {
   let routeBootstrap = 'pending', routeUserEpoch = 0, routeDisposed = false, pendingPassiveRoute = null, fallbackOrigin = 'inherited';
   let bootstrapApplied = null, bootstrapError = null, restoringBootstrap = false, lastBuiltinToast = '';
   const rows = new Map(), complete = new Set(), drafts = new Map(), rejectedDrafts = new Map();
-  const seenInstalls = new Set(), pendingRequests = new Set();
-  let observedTurnNumber = null, queuedNative = null, nativeQueueEpoch = 0, rendering = false, uploading = null;
+  const seenInstalls = new Set(), pendingRequests = new Set(), queuedNatives = new Map();
+  let observedTurnNumber = null, nativeQueueSeq = 0, rendering = false, uploading = null;
   // A send without attachments holds its captured route from creating the
   // chat to its receipt, as an upload does: nothing settles in between. The
   // hold belongs to the send's chat (the new-chat composer until the send
@@ -98,7 +98,6 @@ export function initConversationPanel() {
       return;
     }
     currentProvider.changed(route, meta); routeChoices?.changed(route, meta);
-    if (queuedNative && !sameRoute(route, queuedNative.route)) cancelQueuedNative();
     void memory.routeChanged(route).catch(() => {});
     if (mode === 'history') renderHistory(controller.state, true);
     if (meta.user) render(controller.state);
@@ -134,6 +133,8 @@ export function initConversationPanel() {
   const controller = createConversationController({
     api, onChange: render,
     onDeleted(id) {
+      const deletedQueue = queuedNatives.get(id);
+      if (deletedQueue) dropQueuedNative(deletedQueue, {restore: false, renderNow: false});
       drafts.delete(id); rejectedDrafts.delete(id);
       attachments.forget(id); messageQueue.forget(id); routeChoices.forget(id);
       reasoning.forget(id);
@@ -211,19 +212,24 @@ export function initConversationPanel() {
 
   function sameRoute(a, b) { return !!a && !!b && a.provider === b.provider && a.model === b.model && (a.effort || '') === (b.effort || ''); }
   function nativeVariant(route) { return route?.provider?.startsWith('builtin:') ? route.provider.slice('builtin:'.length) : ''; }
-  function queuedOwned(queue = queuedNative) { return !!queue && queuedNative === queue && queue.epoch === nativeQueueEpoch && selected === queue.session && sameRoute(providers.getSelection(), queue.route); }
-  function queuedAdmission(queue, sessionID, created = false) {
-    return queuedNative === queue && queue.epoch === nativeQueueEpoch && sameRoute(providers.getSelection(), queue.route) &&
-      (selected === queue.session || created && selected === '' && queue.session === sessionID);
+  function syncBuiltinWatch() { providers.setBuiltinWatch?.(queuedNatives.size > 0); }
+  function isQueuedActive(queue) { return !!queue && queuedNatives.get(queue.session) === queue && !queue.cancelled; }
+  function queuedForSelected() { const queue = queuedNatives.get(selected); return isQueuedActive(queue) ? queue : null; }
+  function moveQueuedSession(queue, nextSession) {
+    if (!isQueuedActive(queue) || queue.session === nextSession) return;
+    queuedNatives.delete(queue.session);
+    queue.session = nextSession;
+    queuedNatives.set(nextSession, queue);
   }
   function renderQueuedNative() {
-    const queue = queuedNative;
-    if (!queuedOwned(queue)) { queue?.bubble?.remove(); return; }
-    if (!queue.bubble?.isConnected) {
+    const owned = queuedForSelected();
+    for (const queue of queuedNatives.values()) if (queue !== owned) queue.bubble?.remove();
+    if (!owned) return;
+    if (!owned.bubble?.isConnected) {
       const bubble = document.createElement('div'); bubble.className = 'agent-msg agent-msg--user agent-msg--queued';
-      const content = document.createElement('div'); content.className = 'agent-response-text'; content.textContent = queue.text; bubble.appendChild(content); queue.bubble = bubble;
+      const content = document.createElement('div'); content.className = 'agent-response-text'; content.textContent = owned.text; bubble.appendChild(content); owned.bubble = bubble;
     }
-    if (messages.lastChild !== queue.bubble) messages.appendChild(queue.bubble);
+    if (messages.lastChild !== owned.bubble) messages.appendChild(owned.bubble);
   }
   function restoreQueuedNative(queue) {
     if (!queue) return;
@@ -231,66 +237,100 @@ export function initConversationPanel() {
     if (selected === queue.session && !input.value) setDraft(queue.text);
     else if (!drafts.get(queue.session)) drafts.set(queue.session, queue.text);
   }
-  function cancelQueuedNative(renderNow = true) {
-    const queue = queuedNative; if (!queue) return;
-    queuedNative = null; nativeQueueEpoch++; restoreQueuedNative(queue);
+  function dropQueuedNative(queue, {restore = true, renderNow = true} = {}) {
+    if (!queue) return false;
+    const active = queuedNatives.get(queue.session) === queue;
+    queue.cancelled = true;
+    queue.bubble?.remove();
+    if (active) queuedNatives.delete(queue.session);
+    syncBuiltinWatch();
+    if (restore) restoreQueuedNative(queue);
+    if (renderNow && active) render(controller.state);
+    return active;
+  }
+  function cancelQueuedNative(sessionID = selected, renderNow = true) {
+    const queue = queuedNatives.get(sessionID);
+    if (!queue) return null;
+    dropQueuedNative(queue, {restore: true, renderNow});
+    return queue;
+  }
+  function cancelAllQueuedNatives(renderNow = true) {
+    if (!queuedNatives.size) return;
+    for (const queue of [...queuedNatives.values()]) dropQueuedNative(queue, {restore: true, renderNow: false});
     if (renderNow) render(controller.state);
   }
   function handoffQueuedNative(queue) {
-    if (!queuedOwned(queue)) return false;
+    if (!isQueuedActive(queue)) return false;
     // The controller is about to create its durable pending message and POST.
     // From this point Stop belongs to its normal active-turn path; this local
     // queue must not pretend that it can cancel an admitted inference.
-    queuedNative = null; nativeQueueEpoch++; restoreQueuedNative(queue); render(controller.state);
+    dropQueuedNative(queue, {restore: true, renderNow: true});
     return true;
   }
   async function flushQueuedNative(queue) {
-    if (!queuedOwned(queue) || queue.flushing) return;
+    if (!isQueuedActive(queue) || queue.flushing) return;
     queue.flushing = true; queue.bubble?.remove();
+    const targetSession = queue.session;
     try {
       const receipt = await controller.submit(queue.text, queue.route, ({sessionID, created}) => {
-        if (created && queuedAdmission(queue, sessionID, true)) queue.session = sessionID;
-        return created ? queuedAdmission(queue, sessionID, true) : handoffQueuedNative(queue);
-      }, queue.attachments);
+        if (created) {
+          if (!isQueuedActive(queue)) return false;
+          moveQueuedSession(queue, sessionID);
+          return true;
+        }
+        return handoffQueuedNative(queue);
+      }, queue.attachments, {targetSession});
       if (receipt) attachments.accepted(receipt.session_id, queue.attachments);
-      if (!queuedOwned(queue)) return;
-      if (!receipt) { queuedNative = null; nativeQueueEpoch++; restoreQueuedNative(queue); render(controller.state); return; }
-      queuedNative = null; nativeQueueEpoch++;
-      if (receipt?.session_id === selected && input.value === queue.text) setDraft('');
+      if (!isQueuedActive(queue)) return;
+      if (!receipt) { dropQueuedNative(queue, {restore: true, renderNow: true}); return; }
+      dropQueuedNative(queue, {restore: false, renderNow: false});
+      if (receipt.session_id === selected && input.value === queue.text) setDraft('');
+      if (drafts.get(receipt.session_id) === queue.text) drafts.delete(receipt.session_id);
       render(controller.state);
     } catch (error) {
-      if (queuedOwned(queue)) { queuedNative = null; nativeQueueEpoch++; restoreQueuedNative(queue); render(controller.state); showToast(formatFriendlyError(error, t), 'error'); }
+      if (isQueuedActive(queue)) {
+        dropQueuedNative(queue, {restore: true, renderNow: true});
+        showToast(formatFriendlyError(error, t), 'error');
+      } else if (queue.session !== selected) {
+        showToast(formatFriendlyError(error, t), 'error');
+      }
     }
   }
   function pumpQueuedNative(event) {
-    const queue = queuedNative;
-    if (!queuedOwned(queue) || !queue.prepared || queue.flushing) return;
-    const variant = event?.status?.variants?.find(item => item.id === queue.variant);
-    if (event?.provider !== queue.route.provider || event?.variant !== queue.variant || event?.status?.transport !== 'hosted') return;
-    const ready = event.status.alive && variant?.active === true && variant?.state === 'loaded' && !variant.probing && !variant.unloading &&
-      variant.recovery?.outcome !== 'running' && !(event.status.variants || []).some(item => item.probing || item.unloading || item.recovery?.outcome === 'running');
-    if (ready) { void flushQueuedNative(queue); return; }
-    const engineFailed = !event.status.alive && event.status.error && !(event.status.variants || []).some(item => item.recovery?.outcome === 'running');
-    if (variant?.state === 'error' || engineFailed) {
-      const raw = (!event.status.alive ? event.status.error : '') || variant?.error || event.status.error || t('agent.builtin_retry');
-      const error = formatBuiltinFailure(variant, raw, t) || formatFriendlyError(raw, t);
-      queuedNative = null; nativeQueueEpoch++; restoreQueuedNative(queue); render(controller.state);
-      if (error !== lastBuiltinToast) showToast(error, 'error');
+    if (!queuedNatives.size || event?.status?.transport !== 'hosted') return;
+    const variants = event.status.variants || [];
+    const anyBlocking = variants.some(item => item.probing || item.unloading || item.recovery?.outcome === 'running');
+    const anyRecoveryRunning = variants.some(item => item.recovery?.outcome === 'running');
+    const engineFailed = !event.status.alive && event.status.error && !anyRecoveryRunning;
+    for (const queue of [...queuedNatives.values()]) {
+      if (!isQueuedActive(queue) || !queue.prepared || queue.flushing) continue;
+      const variant = variants.find(item => item.id === queue.variant);
+      const ready = event.status.alive && variant?.active === true && variant?.state === 'loaded' && !variant.probing && !variant.unloading &&
+        variant.recovery?.outcome !== 'running' && !anyBlocking;
+      if (ready) { void flushQueuedNative(queue); continue; }
+      if (variant?.state === 'error' || engineFailed) {
+        const raw = (!event.status.alive ? event.status.error : '') || variant?.error || event.status.error || t('agent.builtin_retry');
+        const error = formatBuiltinFailure(variant, raw, t) || formatFriendlyError(raw, t);
+        dropQueuedNative(queue, {restore: true, renderNow: true});
+        if (error !== lastBuiltinToast) showToast(error, 'error');
+      }
     }
   }
   async function queueNativeSend(text, route, fileIDs = []) {
-    const queue = {text, attachments:fileIDs, route: {...route}, variant: nativeVariant(route), session: selected, epoch: ++nativeQueueEpoch, prepared: false, flushing: false, bubble: null};
-    queuedNative = queue; setDraft(''); render(controller.state);
+    const owner = selected;
+    if (queuedNatives.has(owner)) return;
+    const queue = {id: ++nativeQueueSeq, text, attachments: fileIDs, route: {...route}, variant: nativeVariant(route), session: owner, prepared: false, flushing: false, cancelled: false, bubble: null};
+    queuedNatives.set(owner, queue); syncBuiltinWatch(); setDraft(''); render(controller.state);
     try {
-      const accepted = await providers.prepareBuiltin(queue.route);
-      if (!queuedOwned(queue)) return;
-      if (accepted?.cancelled) { cancelQueuedNative(); return; }
+      const accepted = await providers.prepareBuiltin(queue.route, {isCancelled: () => !isQueuedActive(queue)});
+      if (!isQueuedActive(queue)) return;
+      if (accepted?.cancelled) { dropQueuedNative(queue, {restore: true, renderNow: true}); return; }
       queue.prepared = true;
       // An accepted "loaded" result describes the load request, not a fresh
       // active-worker observation. Flush only from the next exact status poll.
       void providers.refreshBuiltin?.();
     } catch (error) {
-      if (queuedOwned(queue)) { queuedNative = null; nativeQueueEpoch++; restoreQueuedNative(queue); render(controller.state); showToast(formatFriendlyError(error, t), 'error'); }
+      if (isQueuedActive(queue)) { dropQueuedNative(queue, {restore: true, renderNow: true}); showToast(formatFriendlyError(error, t), 'error'); }
     }
   }
 
@@ -374,7 +414,6 @@ export function initConversationPanel() {
     if (!value) setMaximized(false);
     if (!value) scroll.invalidate();
     if (!value && mode === 'history') modeChat();
-    if (!value) cancelQueuedNative();
     if (document.documentElement.dataset?.mdxLayout !== 'mobile') {
       try { localStorage.setItem('agent-panel-open', value ? '1' : '0'); } catch (_) {}
     }
@@ -515,7 +554,7 @@ export function initConversationPanel() {
         view.project = createConversationProjectCards(group, {api, t, preserveLayout: preserveCardLayout,
           current: saved => selected === saved.session && rows.get(saved.turn)?.steps.get(saved.step) === view,
           async onContinue(saved, plan) {
-            if (selected !== saved.session || rows.get(saved.turn)?.steps.get(saved.step) !== view || controller.state.pending || controller.state.submitting || uploading || queuedNative || !routeReady()) throw new Error(t('development.continue_unavailable'));
+            if (selected !== saved.session || rows.get(saved.turn)?.steps.get(saved.step) !== view || controller.state.pending || controller.state.submitting || uploading || queuedForSelected() || !routeReady()) throw new Error(t('development.continue_unavailable'));
             const route = {...providers.getSelection()};
             if (!route.provider || !route.model && /^(api|local):/.test(route.provider)) throw new Error(t('development.continue_unavailable'));
             const message = `Continue the project using saved plan ${plan.plan_ref}, revision ${plan.revision}. Read projects.status and follow the saved choices.`;
@@ -856,12 +895,6 @@ export function initConversationPanel() {
     // Capture before any DOM/layout changes, including a wheel movement whose scroll event is still queued.
     if (selected === state.selected) scroll.capture();
     if (selected !== state.selected) {
-      // A controller-created first session is the sole selection transition a
-      // queued submission may cross. Its ID was claimed in the admission
-      // callback before select() emitted; every user/session presentation
-      // change cancels and returns the draft.
-      const carriedCreate = queuedNative?.flushing && queuedNative.session === state.selected && selected === '';
-      if (!carriedCreate) cancelQueuedNative(false);
       if (uploading && uploading.session !== state.selected) uploading = null;
       drafts.set(selected, input.value);
       scroll.reset();
@@ -890,7 +923,7 @@ export function initConversationPanel() {
     if (mode === 'history') renderHistory(state);
     const active = snapshot?.active, live = snapshot?.live;
     const pending = state.pending;
-    const queue = queuedOwned() ? queuedNative : null;
+    const queue = queuedForSelected();
     const status = el('agentStatus'); status.classList.toggle('hidden', !active && !pending && !state.creating && !queue);
     const processed = live?.prompt_processed ?? 0, total = live?.prompt_total;
     const percent = prefillPercent(live);
@@ -939,13 +972,7 @@ export function initConversationPanel() {
   el('agent-fab').addEventListener('click', () => open(true, true));
   el('agent-close').addEventListener('click', () => open(false));
   el('agent-new-chat').addEventListener('click', async () => {
-    const cancelled = queuedNative; cancelQueuedNative();
-    const created = await controller.create(cancelled ? snapshot => {
-      // The user can keep editing while creation resolves. Move exactly the
-      // currently visible owned draft, including an intentional clear.
-      drafts.set(snapshot.id, input.value === cancelled.text ? cancelled.text : input.value);
-      return true;
-    } : undefined);
+    const created = await controller.create();
     if (created && controller.state.selected === created.id) { modeChat(); input.focus(); }
   });
   el('agent-history-toggle').addEventListener('click', () => setMode(mode === 'history' ? 'chat' : 'history', true));
@@ -1006,14 +1033,14 @@ export function initConversationPanel() {
     try { await controller.older(); restore(); } finally { older.disabled = false; }
   });
   retry.addEventListener('click', () => { input.focus({ preventScroll: true }); void controller.retry(); });
-  el('agentStop').addEventListener('click', () => { if (queuedNative) cancelQueuedNative(); else void controller.stop(); });
+  el('agentStop').addEventListener('click', () => { if (queuedForSelected()) cancelQueuedNative(selected); else void controller.stop(); });
   listen('agent_session_changed', event => controller.changed(event.payload));
   listen('connected', () => { void controller.list(); if (panel.classList.contains('open')) { void controller.refresh(); void memory.refresh(); } });
   window.addEventListener('focus', () => { void memory.refresh(); });
   document.addEventListener('mdx:lang-changed', () => { historyCache = null; renderRows.languageEpoch = (renderRows.languageEpoch || 0) + 1; render(controller.state); memory.relabel(); nativeHistory.relabel(); });
   document.addEventListener('keydown', event => { if (event.key === 'Escape' && panel.classList.contains('open') && mode === 'history') { event.preventDefault?.(); modeChat(); el('agent-history-toggle').focus(); } });
   providers.setVisible(false);
-  window.addEventListener('pagehide', () => { routeDisposed = true; if (currentPanel?.controller === controller) currentPanel = null; uploading = null; metrics.dispose(); attachments.dispose(); workspace.dispose(); messageQueue.dispose(); routeChoices.dispose(); currentProvider.dispose(); cancelQueuedNative(); clearInterval(historyClock); historyMenu.dispose(); historyObserver?.disconnect(); controller.dispose(); memory.dispose(); nativeHistory.dispose(); document.removeEventListener('mdx:providers-changed', providersChanged); providers.dispose(); rows.forEach(disposeRow); rows.clear(); fullText.dispose(); scroll.dispose(); }, { once: true });
+  window.addEventListener('pagehide', () => { routeDisposed = true; if (currentPanel?.controller === controller) currentPanel = null; uploading = null; metrics.dispose(); attachments.dispose(); workspace.dispose(); messageQueue.dispose(); routeChoices.dispose(); currentProvider.dispose(); cancelAllQueuedNatives(false); clearInterval(historyClock); historyMenu.dispose(); historyObserver?.disconnect(); controller.dispose(); memory.dispose(); nativeHistory.dispose(); document.removeEventListener('mdx:providers-changed', providersChanged); providers.dispose(); rows.forEach(disposeRow); rows.clear(); fullText.dispose(); scroll.dispose(); }, { once: true });
   function routeReady() { return !providers.hasPendingChoice?.() && (routeBootstrap === 'ready' || routeUserEpoch > 0 || !!routeChoices?.hasChoice()); }
   async function restoreCurrentRoute() {
     try {
@@ -1058,7 +1085,7 @@ export function initConversationPanel() {
   const instance = {
     open: () => open(true, true), controller,
     async startDevelopmentConversation(description) {
-      if (controller.state.submitting || queuedNative || uploading) throw new Error(t('development.agent_busy', 'Wait for the current send or model preparation to finish'));
+      if (controller.state.submitting || uploading) throw new Error(t('development.agent_busy', 'Wait for the current send or model preparation to finish'));
       const value = String(description || '').trim();
       if (!value) throw new Error(t('development.describe_stack', 'Describe the stack to add'));
       const request = t('development.agent_request', 'Create a stack provider project for Multidex. Implement the provider contract, templates, instructions and conformance tests. Keep source code included. Requested stack:') + '\n\n' + value;
@@ -1069,7 +1096,7 @@ export function initConversationPanel() {
     },
     async editAppVersion(name, version, channel = '', prefillDraft = '') {
       if (!name || !version || controller.state.submitting) return;
-      cancelQueuedNative(); open(true); modeChat();
+      open(true); modeChat();
       const draftText = String(prefillDraft || '').trim();
       const onCreated = draftText ? (snapshot => { drafts.set(snapshot.id, draftText); return true; }) : undefined;
       const created = await controller.create(onCreated, {app: name, version, ...(['stable', 'beta', 'nightly'].includes(channel) ? {channel} : {})});

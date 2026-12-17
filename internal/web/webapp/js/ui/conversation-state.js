@@ -18,7 +18,9 @@ export function createConversationController({ api, onChange, onPresentation, on
   let listEpoch = 0;
   const pendingStops = new Set();
   const deletedSessions = new Set();
+  const submittingSessions = new Set();
   const stopKey = (id, turn) => `${id}:${turn}`;
+  const syncSubmitting = () => { state.submitting = state.creating || submittingSessions.has(state.selected); };
   const emit = () => { state.stopping = pendingStops.has(stopKey(state.selected, state.snapshot?.active?.id)); onChange(state); };
   const persist = () => savePending(pending);
   const requestPath = (id, request) => `/api/v1/agent/sessions/${encodeURIComponent(id)}/requests/${encodeURIComponent(request)}`;
@@ -139,10 +141,12 @@ export function createConversationController({ api, onChange, onPresentation, on
       resolveSubmission(id, item, 'accepted', receipt);
       return receipt;
     } catch (error) {
-      if (pending[id] === item && epoch === selectionEpoch) {
+      if (pending[id] === item) {
         item.retryable = error.status === 404;
-        state.pending = item;
-        if (error.status !== 404) state.error = error.message;
+        if (id === state.selected && epoch === selectionEpoch) {
+          state.pending = item;
+          if (error.status !== 404) state.error = error.message;
+        }
       }
       return null;
     }
@@ -188,6 +192,7 @@ export function createConversationController({ api, onChange, onPresentation, on
       state.nextBefore = null;
       state.pending = pending[id] || null;
       state.error = '';
+      syncSubmitting();
       emit();
     }
     return refresh();
@@ -198,12 +203,14 @@ export function createConversationController({ api, onChange, onPresentation, on
     state.sessions = state.sessions.filter(session => session.id !== id);
     state.listTotal = Math.max(0,state.listTotal-1);
     if (pending[id]) { delete pending[id]; persist(); }
+    submittingSessions.delete(id);
     for (const key of pendingStops) if (key.startsWith(id + ':')) pendingStops.delete(key);
     if (state.selected === id) {
       ++selectionEpoch;
       state.selected = ''; state.snapshot = null; state.turns = [];
       saveSelected('');
       state.nextBefore = 0; state.pending = null; state.error = ''; state.createError = '';
+      syncSubmitting();
     }
     if (notify) { schedule(); emit(); }
     onDeleted(id);
@@ -262,15 +269,46 @@ export function createConversationController({ api, onChange, onPresentation, on
       void list();
       return snapshot;
     } catch (error) { if (epoch === selectionEpoch && !disposed) { state.error = state.createError = error.message; emit(); } }
-    finally { state.submitting = false; state.creating = false; state.creatingID = ''; emit(); }
+    finally { state.creating = false; state.creatingID = ''; syncSubmitting(); emit(); }
+  }
+  async function createForTarget(allowed) {
+    if (disposed) return '';
+    const attachToCurrent = state.selected === '' && !state.creating && !submittingSessions.has('');
+    const epoch = selectionEpoch;
+    if (attachToCurrent) { state.creating = true; state.createError = ''; syncSubmitting(); emit(); }
+    try {
+      const snapshot = await api('POST', '/api/v1/agent/sessions', { present: false });
+      if (disposed) return '';
+      if (!allowed(snapshot.id, true)) { void list(); return ''; }
+      if (attachToCurrent && epoch === selectionEpoch && state.selected === '') {
+        state.creatingID = snapshot.id;
+        const selection = select(snapshot.id);
+        await selection;
+        void list();
+        return snapshot.id;
+      }
+      // User already opened another chat (or switched away while POST /sessions
+      // was in flight): keep their current view intact and deliver in background.
+      void list();
+      return snapshot.id;
+    } catch (error) {
+      if (attachToCurrent && epoch === selectionEpoch && !disposed) {
+        state.error = state.createError = error.message; emit();
+      }
+      throw error;
+    } finally {
+      if (attachToCurrent) { state.creating = false; state.creatingID = ''; syncSubmitting(); emit(); }
+    }
   }
   async function postPending(id, item) {
-    const epoch = selectionEpoch;
-    state.submitting = true; emit();
+    const epoch = selectionEpoch, foreground = id === state.selected;
+    submittingSessions.add(id);
+    syncSubmitting();
+    if (foreground) emit();
     try {
       const receipt = await api('POST', sessionPath(id) + '/messages', item.body);
       resolveSubmission(id, item, 'accepted', receipt);
-      await refresh();
+      if (id === state.selected) await refresh();
       void list();
       return receipt;
     } catch (error) {
@@ -279,24 +317,43 @@ export function createConversationController({ api, onChange, onPresentation, on
       if (pending[id] !== item) return;
       if (error.status >= 400 && error.status < 500 && error.status !== 408) {
         resolveSubmission(id, item, 'rejected');
+        if (!disposed && id !== state.selected) throw error;
       } else {
-        const accepted = await resolvePending(id, epoch);
-        if (accepted) { await refresh(); return accepted; }
+        const accepted = await resolvePending(id, id === state.selected ? epoch : selectionEpoch);
+        if (accepted) { if (id === state.selected) await refresh(); void list(); return accepted; }
         if (pending[id] !== item) return;
       }
       if (!disposed && id === state.selected) { state.error = error.message; emit(); }
       schedule();
-    } finally { state.submitting = false; emit(); }
+    } finally {
+      submittingSessions.delete(id);
+      syncSubmitting();
+      if (!disposed && (foreground || id === state.selected)) emit();
+    }
   }
-  async function submit(text, route, admission, attachments = []) {
-    if (state.submitting || state.pending || state.snapshot?.active || state.snapshot?.origin === 'legacy') return;
-    if (!text.trim() && !attachments.length) return;
+  async function submit(text, route, admission, attachments = [], options = {}) {
+    if (disposed || (!text.trim() && !attachments.length)) return;
+    const hasTarget = !!options && Object.prototype.hasOwnProperty.call(options, 'targetSession');
     const allowed = (id, created = false) => !disposed && (!admission || admission({sessionID: id, created}) !== false);
-    let id = state.selected;
-    if (!id) {
-      const created = await create(snapshot => allowed(snapshot.id, true));
-      if (!created || disposed || state.selected !== created.id) return;
-      id = created.id;
+    let id;
+    if (hasTarget) {
+      const target = options.targetSession || '';
+      if (target) {
+        if (deletedSessions.has(target) || pending[target] || submittingSessions.has(target)) return;
+        if (target === state.selected && (state.snapshot?.active || state.snapshot?.origin === 'legacy')) return;
+        id = target;
+      } else {
+        id = await createForTarget(allowed);
+        if (!id || disposed || deletedSessions.has(id) || pending[id] || submittingSessions.has(id)) return;
+      }
+    } else {
+      if (state.submitting || state.pending || state.snapshot?.active || state.snapshot?.origin === 'legacy') return;
+      id = state.selected;
+      if (!id) {
+        const created = await create(snapshot => allowed(snapshot.id, true));
+        if (!created || disposed || state.selected !== created.id) return;
+        id = created.id;
+      }
     }
     // This is deliberately immediately before creating the durable pending
     // message and its POST. Stop, New, selection, route and disposal may all
@@ -304,11 +361,17 @@ export function createConversationController({ api, onChange, onPresentation, on
     if (!allowed(id)) return;
     let requestID;
     try { requestID = createRequestID(); }
-    catch (error) { state.error = error.message || String(error); emit(); return; }
+    catch (error) {
+      if (id === state.selected) { state.error = error.message || String(error); emit(); return; }
+      throw error;
+    }
     const item = { body: { request_id: requestID, text, provider: route.provider, model: route.model || '', present: false }, retryable: false };
     if (route.effort) item.body.effort = route.effort;
     if (attachments.length) item.body.attachments = [...attachments];
-    pending[id] = item; state.pending = item; persist(); emit();
+    pending[id] = item;
+    if (id === state.selected) state.pending = item;
+    persist();
+    if (id === state.selected) emit();
     return postPending(id, item);
   }
   async function retry() {
