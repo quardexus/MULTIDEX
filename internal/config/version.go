@@ -8,4 +8,4 @@ package config
 // so release builds never rewrite this tracked file. It must stay a string
 // variable: -X silently ignores a constant. This value is the default for
 // development builds.
-var AppVersion = "0.8.7"
+var AppVersion = "0.8.10"

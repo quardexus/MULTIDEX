@@ -4796,7 +4796,7 @@ select option { font-weight: 400; }
 .schedule-logs-dialog::backdrop { background: rgba(var(--mdx-scrim), .65); backdrop-filter: blur(6px); }
 .schedule-logs-dialog .modal-header { gap: 16px; flex-shrink: 0; }
 .schedule-logs-dialog .schedule-logs-heading { min-width: 0; }
-.schedule-logs-dialog h2 { margin: 0; font: 600 17px/1.4 Inter, sans-serif; letter-spacing: 0; }
+.schedule-logs-dialog h2 { margin: 0; font: 700 14px/20px 'Orbitron', sans-serif; letter-spacing: .1em; overflow-wrap: anywhere; }
 .schedule-logs-dialog .schedule-logs-heading p { margin: 5px 0 0; font-size: 12px; overflow-wrap: anywhere; }
 .schedule-logs-dialog .schedule-logs-toolbar { display: flex; align-items: center; gap: 16px; padding: 12px 20px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
 .schedule-logs-dialog .schedule-logs-toolbar p { flex: 1; margin: 0; font-size: 12px; line-height: 1.5; }

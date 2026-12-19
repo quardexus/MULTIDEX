@@ -35,7 +35,7 @@
   box-shadow: inset 0 1px 0 rgba(var(--mdx-hairline), .08), 0 0 16px rgba(var(--mdx-confirm-tone), .12);
 }
 .mdx-confirm-icon svg { display: block; width: 20px; height: 20px; }
-.mdx-confirm-title { margin: 0 0 6px; font: 600 16px/24px 'Inter', sans-serif; letter-spacing: -.01em; text-transform: none; overflow-wrap: anywhere; }
+.mdx-confirm-title { margin: 0 0 6px; font: 700 14px/20px 'Orbitron', sans-serif; letter-spacing: .1em; text-transform: none; overflow-wrap: anywhere; }
 .mdx-confirm-message { margin: 0; font: 400 13px/20px 'Inter', sans-serif; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
 .mdx-confirm-choice {
   box-sizing: border-box;
@@ -73,17 +73,20 @@
   border-top: 1px solid rgba(var(--mdx-hairline), .09);
   background: rgba(var(--mdx-recess), .22);
 }
+/* 1 + 7 + 20 + 9 + 1 = 38 px whole-pixel height; 7px/9px padding lifts
+   13px Inter sentence-case labels by 1px to sit optically centred at 1x DPR
+   (matching profile-dialog.css and security.css). */
 .mdx-confirm-actions button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   min-height: 38px;
-  padding: 8px 16px;
+  padding: 7px 16px 9px;
   border: 1px solid rgba(var(--mdx-hairline), .16);
   border-radius: 8px;
   background: rgba(var(--mdx-hairline), .03);
   color: var(--text);
-  font: 500 13px/18px 'Inter', sans-serif;
+  font: 500 13px/20px 'Inter', sans-serif;
   letter-spacing: 0;
   text-transform: none;
   cursor: pointer;
