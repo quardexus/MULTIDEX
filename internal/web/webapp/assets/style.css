@@ -702,7 +702,10 @@ a { color: inherit; text-decoration: none; }
   border: 1px solid transparent;
   border-radius: 12px;
   padding: 16px;
-  backdrop-filter: blur(16px);
+  /* Own compositing layer without backdrop-filter: avoids Chromium/WebView2
+     partial-swap vertical seams and per-frame readback lag over the smooth
+     page gradient while keeping the same grayscale text rasterization. */
+  transform: translateZ(0);
 }
 
 .stat-label {
@@ -1327,6 +1330,7 @@ select option { font-weight: 400; }
 }
 
 .app-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -1336,17 +1340,38 @@ select option { font-weight: 400; }
   border: 1px solid transparent;
   border-radius: 12px;
   padding: 18px;
-  backdrop-filter: blur(16px);
+  transform: translateZ(0);
   cursor: pointer;
-  transition: border-color .2s, box-shadow .2s, background .2s;
   text-align: center;
 }
-.app-card:hover {
-  border-color: rgba(var(--mdx-accent), .5);
-  box-shadow: 0 0 24px rgba(var(--mdx-accent), .25), inset 0 0 12px rgba(var(--mdx-accent), .1);
+/* Paint the hover glow/border/gradient tint on a dedicated layer and fade its
+   opacity on the compositor: avoids re-rasterizing the 24 px box-shadow every
+   frame and eliminates the 100 ms discrete snap of linear-gradient transitions. */
+.app-card::before,
+.app-card-large::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  border: 1px solid rgba(var(--mdx-accent), .5);
   background:
-    linear-gradient(145deg, rgba(var(--mdx-glass), .04), rgba(var(--mdx-glass), .02)) padding-box,
-    linear-gradient(145deg, rgba(var(--mdx-edge), .3), rgba(var(--mdx-violet), .2)) border-box;
+    linear-gradient(145deg, rgba(var(--mdx-glass), .015), rgba(var(--mdx-glass), .01)) padding-box,
+    linear-gradient(145deg, rgba(var(--mdx-edge), .22), rgba(var(--mdx-violet), .13)) border-box;
+  box-shadow: 0 0 24px rgba(var(--mdx-accent), .25), inset 0 0 12px rgba(var(--mdx-accent), .1);
+  opacity: 0;
+  pointer-events: none;
+  z-index: -1;
+  transition: opacity .08s ease-out;
+}
+.app-card:hover::before,
+.app-card-large:hover::before {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-card::before,
+  .app-card-large::before {
+    transition: none;
+  }
 }
 .app-card--noninteractive {
   cursor: default;
@@ -1460,24 +1485,17 @@ select option { font-weight: 400; }
 }
 
 .app-card-large {
+  position: relative;
   background:
     linear-gradient(145deg, rgba(var(--mdx-glass), .025), rgba(var(--mdx-glass), .01)) padding-box,
     linear-gradient(145deg, rgba(var(--mdx-edge), .10), rgba(var(--mdx-violet), .08)) border-box;
   border: 1px solid transparent;
   border-radius: 12px;
   padding: 18px;
-  backdrop-filter: blur(16px);
+  transform: translateZ(0);
   display: flex;
   align-items: center;
   gap: 14px;
-  transition: border-color .2s, box-shadow .2s, background .2s;
-}
-.app-card-large:hover {
-  border-color: rgba(var(--mdx-accent), .5);
-  box-shadow: 0 0 24px rgba(var(--mdx-accent), .25), inset 0 0 12px rgba(var(--mdx-accent), .1);
-  background:
-    linear-gradient(145deg, rgba(var(--mdx-glass), .04), rgba(var(--mdx-glass), .02)) padding-box,
-    linear-gradient(145deg, rgba(var(--mdx-edge), .3), rgba(var(--mdx-violet), .2)) border-box;
 }
 /* The base icon rule carries margin-bottom for the small stacked card; in this
    horizontal card the flex centre governs, and that leftover margin pushed the
@@ -5200,6 +5218,15 @@ html[data-mdx-theme='dark'] .app-card-large {
     0 12px 28px rgba(0, 0, 0, .34),
     inset 0 1px 0 rgba(255, 255, 255, .035);
   backdrop-filter: none;
+  transform: none;
+}
+html[data-mdx-theme='dark'] .app-card,
+html[data-mdx-theme='dark'] .app-card-large {
+  transition: border-color .08s ease-out, box-shadow .08s ease-out, background-color .08s ease-out;
+}
+html[data-mdx-theme='dark'] .app-card::before,
+html[data-mdx-theme='dark'] .app-card-large::before {
+  display: none;
 }
 html[data-mdx-theme='dark'] .sidebar,
 html[data-mdx-theme='dark'] .agent-panel {
@@ -5397,6 +5424,26 @@ html[data-mdx-theme='light'] .app-card-large {
     linear-gradient(150deg, rgba(var(--mdx-surface), .91), rgba(var(--mdx-surface), .72)) padding-box,
     linear-gradient(145deg, rgba(var(--mdx-hairline), .16), rgba(var(--mdx-hairline), .07)) border-box;
   box-shadow: 0 10px 28px rgba(var(--mdx-shadow), .10), inset 0 1px 0 rgba(255, 255, 255, .55);
+}
+html[data-mdx-theme='light'] .app-card::before,
+html[data-mdx-theme='light'] .app-card-large::before {
+  display: none;
+}
+html[data-mdx-theme='light'] .app-card,
+html[data-mdx-theme='light'] .app-card-large {
+  transition: border-color .08s ease-out;
+}
+html[data-mdx-theme='light'] .app-card:hover,
+html[data-mdx-theme='light'] .app-card-large:hover {
+  border-color: rgba(var(--mdx-accent), .5);
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-mdx-theme='dark'] .app-card,
+  html[data-mdx-theme='dark'] .app-card-large,
+  html[data-mdx-theme='light'] .app-card,
+  html[data-mdx-theme='light'] .app-card-large {
+    transition: none;
+  }
 }
 html[data-mdx-theme='light'] .development-dialog {
   background: rgb(var(--mdx-surface));
