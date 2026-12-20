@@ -176,12 +176,16 @@ func (source agentCatalogSource) entries(ctx context.Context, kind string) []age
 				continue
 			}
 			native := agent.ID == "codex" || agent.ID == "claude" || agent.ID == "agy" || agent.ID == "cursor"
-			if !native {
+			isACP := agent.Protocol == agentkit.ProtocolACP
+			if !native && !isACP {
 				continue
 			}
 			add(agentCatalogEntry{ID: "cli:" + agent.ID, Name: agent.Name, Kind: kind, Surface: string(agent.Surface), AgentMode: "external", Available: true, State: "detected",
-				Capabilities: agentCatalogCapabilities{ModelCatalog: agentkit.SupportsModelDiscovery(agent.Kind), NativeSessions: native,
-					NativeCatalog: native, NativeHistory: false, NativeImport: native}})
+				Capabilities: agentCatalogCapabilities{
+					ModelCatalog:   agent.ModelsSupported || agentkit.SupportsModelDiscovery(agent.Kind) || isACP,
+					NativeSessions: native || isACP,
+					NativeCatalog:  native, NativeHistory: false, NativeImport: native,
+				}})
 		}
 	}
 	return entries

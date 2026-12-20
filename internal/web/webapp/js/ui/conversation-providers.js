@@ -43,7 +43,7 @@ export function conversationProviderGroups(state, translate = t) {
     const name = a.name.replace(/\s+CLI\s*$/i, '');
     return {id: `cli:${a.id}`, label: `${name}${a.version ? ' ' + a.version : ''} · CLI`,
       shortLabel: `${name} · CLI`,
-      models: ['codex', 'claude', 'agy'].includes(a.id), meta: a};
+      models: Boolean(a.models_supported ?? ['codex', 'claude', 'agy'].includes(a.id)), meta: a};
   });
   return [
     {label: translate('agent.builtin', 'Internal'), entries: internal},

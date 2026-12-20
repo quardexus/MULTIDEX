@@ -1022,10 +1022,11 @@ input[type="email"], input[type="search"], input[type="tel"], select,
   gap: 8px;
 }
 .input-row .btn { height: auto; }
-input:focus, select:focus, textarea:focus {
+input:not(:read-only):not(:disabled):focus, select:not(:disabled):focus, textarea:not(:read-only):not(:disabled):focus {
   border-color: var(--neon-1);
   box-shadow: 0 0 8px rgba(var(--mdx-accent), .3);
 }
+input:read-only, input:disabled, textarea:read-only, textarea:disabled { cursor: default; }
 input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 /* Autofill in WebView2/Chromium forces a light background and dark text; pin it
    back to the dark theme (the inset shadow is the only way to override the bg). */
@@ -3730,8 +3731,7 @@ select option { font-weight: 400; }
   border-bottom: 1px solid var(--border);
 }
 .agent-provider-bar select,
-.agent-preset-row select,
-.agent-preset-row .btn {
+.agent-preset-row select {
   font-family: Rajdhani, sans-serif;
   font-size: 12px;
   padding: 5px 8px;
@@ -3741,7 +3741,30 @@ select option { font-weight: 400; }
 .agent-provider-bar .agent-model-select { flex: 1; min-width: 0; }
 .agent-preset-row { margin-top: 10px; }
 .agent-preset-row select { flex: 1; min-width: 0; }
-.agent-preset-row .btn { line-height: 1; }
+.agent-preset-row .btn {
+  font-family: Rajdhani, sans-serif;
+  font-size: 11px;
+  height: 28px;
+  padding: 2px 10px 0;
+  line-height: 1;
+}
+.btn.agent-prov-del,
+.btn.agent-env-toggle {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  flex-shrink: 0;
+}
+.agent-env-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.agent-env-head .agent-settings-heading { margin-bottom: 0; }
+.agent-env-toggle svg { transition: transform .15s ease-out; }
+.agent-env-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
 
 .agent-provider-display {
   display: flex;

@@ -18,8 +18,34 @@ import (
 // Discovery is shared by the picker, admission and each tool continuation.
 // Cache only successful read-only facts, bound to the exact installation and
 // requested model. In particular, the native default is its own cache entry.
+type cliModelInstallationKey struct {
+	ID       string
+	Kind     agentkit.Kind
+	Surface  agentkit.Surface
+	Protocol agentkit.Protocol
+	Path     string
+	Version  string
+	Detected bool
+}
+
+func toCLIModelInstallationKey(inst agentkit.Installation) cliModelInstallationKey {
+	return cliModelInstallationKey{
+		ID: inst.ID, Kind: inst.Kind, Surface: inst.Surface,
+		Protocol: inst.Protocol, Path: inst.Path, Version: inst.Version,
+		Detected: inst.Detected,
+	}
+}
+
+func (k cliModelInstallationKey) installation() agentkit.Installation {
+	return agentkit.Installation{
+		ID: k.ID, Kind: k.Kind, Surface: k.Surface,
+		Protocol: k.Protocol, Path: k.Path, Version: k.Version,
+		Detected: k.Detected,
+	}
+}
+
 type cliModelKey struct {
-	installation agentkit.Installation
+	installation cliModelInstallationKey
 	model        string
 	details      bool
 }
@@ -241,7 +267,7 @@ func (c *cliModelCache) loadDiskLocked() {
 	}
 	now := time.Now()
 	for _, item := range stored.Entries {
-		key := cliModelKey{installation: item.Installation, model: item.Model, details: item.Details}
+		key := cliModelKey{installation: toCLIModelInstallationKey(item.Installation), model: item.Model, details: item.Details}
 		if !cliModelPersisted(key) || item.Saved.IsZero() || item.Saved.After(now) || now.Sub(item.Saved) >= cliModelMaxStale || len(item.Catalog.Models) == 0 {
 			continue
 		}
@@ -260,7 +286,7 @@ func (c *cliModelCache) diskSnapshotLocked() []cliModelDiskEntry {
 	snapshot := []cliModelDiskEntry{}
 	for key, entry := range c.entries {
 		if cliModelPersisted(key) {
-			snapshot = append(snapshot, cliModelDiskEntry{Installation: key.installation, Model: key.model, Details: key.details,
+			snapshot = append(snapshot, cliModelDiskEntry{Installation: key.installation.installation(), Model: key.model, Details: key.details,
 				Catalog: cloneCLIModelCatalog(entry.catalog), Saved: entry.saved})
 		}
 	}

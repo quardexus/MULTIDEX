@@ -153,7 +153,13 @@ const CLIIsolationFreshStructured CLIIsolationPolicy = "fresh-structured-sandbox
 func validCLIIsolation(request Request) bool {
 	switch request.CLIIsolation {
 	case CLIIsolationFreshNoTools:
-		return request.Provider == "cli:claude" || request.Provider == "cli:codex"
+		if request.Provider == "cli:claude" || request.Provider == "cli:codex" {
+			return true
+		}
+		if id, ok := strings.CutPrefix(request.Provider, "cli:"); ok {
+			return isKnownACPAgent(id)
+		}
+		return false
 	case CLIIsolationFreshStructured:
 		return request.Provider == "cli:agy"
 	default:
@@ -486,7 +492,7 @@ func (s *Registry) Resolve(ctx context.Context, providerID, model string) (ChatP
 				if id == "agy" {
 					provider.recheckVersion = func(ctx context.Context) string { return s.recheckCLIVersion(ctx, a) }
 				}
-				if id == "codex" || id == "claude" || id == "agy" || id == "cursor" {
+				if id == "codex" || id == "claude" || id == "agy" || id == "cursor" || a.Protocol == agentkit.ProtocolACP {
 					provider.model = strings.TrimSpace(model)
 				}
 				return provider, nil

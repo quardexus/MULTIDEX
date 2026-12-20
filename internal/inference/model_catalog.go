@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/quardexus/agentkit"
+	"github.com/quardexus/agentkit/acp"
 )
 
 // ModelEffortOptions describes picker choices for the selected model. Unknown
@@ -34,12 +35,13 @@ func (s *Registry) cliModelInstallation(ctx context.Context, id string) (agentki
 		if !a.Detected {
 			return agentkit.Installation{}, agentkit.ErrAgentNotDetected
 		}
-		if !a.Supported || !agentkit.SupportsModelDiscovery(a.Kind) {
+		if !a.Supported || (!agentkit.SupportsModelDiscovery(a.Kind) && a.Protocol != agentkit.ProtocolACP) {
 			return agentkit.Installation{}, agentkit.ErrNotSupported
 		}
 		return agentkit.Installation{
 			ID: a.ID, Kind: a.Kind, DisplayName: a.Name, Surface: a.Surface,
 			Protocol: a.Protocol, Path: a.Path, Version: a.Version, Detected: a.Detected,
+			Args: a.Args, Env: a.Env,
 		}, nil
 	}
 	return agentkit.Installation{}, agentkit.ErrAgentNotDetected
@@ -61,9 +63,15 @@ func (s *Registry) listCLIModelCatalog(ctx context.Context, id string, preview b
 	}
 	listModels := s.deps.CLIModelCatalog
 	if listModels == nil {
-		listModels = agentkit.ListModels
+		if installation.Protocol == agentkit.ProtocolACP {
+			listModels = func(ctx context.Context, inst agentkit.Installation) (agentkit.ModelCatalog, error) {
+				return (acp.Driver{ClientInfo: acp.ClientInfo{Name: "multidex", Version: "1.0"}}).ListModels(ctx, inst, s.deps.WorkDir)
+			}
+		} else {
+			listModels = agentkit.ListModels
+		}
 	}
-	catalog, err := s.cliModelLoad(preview)(ctx, cliModelKey{installation: installation}, func(ctx context.Context) (agentkit.ModelCatalog, error) {
+	catalog, err := s.cliModelLoad(preview)(ctx, cliModelKey{installation: toCLIModelInstallationKey(installation)}, func(ctx context.Context) (agentkit.ModelCatalog, error) {
 		return listModels(ctx, installation)
 	})
 	return catalog, installation.Kind, err
@@ -78,7 +86,7 @@ func (s *Registry) describeCLIModel(ctx context.Context, id, model string, previ
 	if describe == nil {
 		describe = agentkit.DescribeModel
 	}
-	catalog, err := s.cliModelLoad(preview)(ctx, cliModelKey{installation: installation, model: model, details: true}, func(ctx context.Context) (agentkit.ModelCatalog, error) {
+	catalog, err := s.cliModelLoad(preview)(ctx, cliModelKey{installation: toCLIModelInstallationKey(installation), model: model, details: true}, func(ctx context.Context) (agentkit.ModelCatalog, error) {
 		selected, err := describe(ctx, installation, model)
 		if err != nil {
 			return agentkit.ModelCatalog{}, err
@@ -159,13 +167,14 @@ func (s *Registry) describeModels(ctx context.Context, providerID, model string,
 				selected = &detail
 			}
 		}
+		isACP := catalog.Source == "acp"
 		result.ModelDetails = make([]agentkit.Model, 0, len(catalog.Models))
 		for _, item := range catalog.Models {
 			declared := item
 			advertised := item.SupportedEfforts
 			item.SupportedEfforts = nil
 			for _, option := range advertised {
-				if len(option.ID) <= 32 && agentkit.ValidateModelEffort(kind, declared, option.ID) == nil {
+				if len(option.ID) <= 32 && (isACP || agentkit.ValidateModelEffort(kind, declared, option.ID) == nil) {
 					item.SupportedEfforts = append(item.SupportedEfforts, option)
 				}
 			}
@@ -191,14 +200,14 @@ func (s *Registry) describeModels(ctx context.Context, providerID, model string,
 			if len(selected.SupportedEfforts) > 0 {
 				result.Effort.Source = "model"
 				for _, option := range selected.SupportedEfforts {
-					if agentkit.ValidateModelEffort(kind, *selected, option.ID) == nil {
+					if isACP || agentkit.ValidateModelEffort(kind, *selected, option.ID) == nil {
 						result.Effort.Options = append(result.Effort.Options, option)
 					}
 				}
 				return result, nil
 			}
 		}
-		if !agentkit.SupportsEffort(kind) {
+		if !isACP && !agentkit.SupportsEffort(kind) {
 			result.Effort.Source = "unsupported"
 		}
 		return result, nil

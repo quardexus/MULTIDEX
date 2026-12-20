@@ -43,8 +43,10 @@ func (r *Registry) configureEffort(ctx context.Context, provider ChatProvider, e
 	switch p := provider.(type) {
 	case *cliProvider:
 		if effort != "" {
-			if err := agentkit.ValidateEffort(agentkit.Kind(p.kind), effort); err != nil {
-				return err
+			if p.protocol != agentkit.ProtocolACP {
+				if err := agentkit.ValidateEffort(agentkit.Kind(p.kind), effort); err != nil {
+					return err
+				}
 			}
 			catalog, err := r.DescribeModels(ctx, "cli:"+p.kind, p.model)
 			if err != nil {

@@ -15,7 +15,7 @@ const {
 
 const DEPENDENCY_CONTRACT_VERSION = 'quardexus.release-dependencies.v2';
 const DEFAULT_DEXUS_RELEASE_COMMIT = '88a83e1aa1a7f083e5ebe3d20ca0cc6385533701';
-const DEFAULT_AGENTKIT_RELEASE_COMMIT = '6d48cbba8c3e673b4174acd98e9eacf926af1b3c';
+const DEFAULT_AGENTKIT_RELEASE_COMMIT = '2f5a705fa490ed977c862273c4394eae82c3ea84';
 const FORMAL_RELEASE_DEPENDENCY_FLAG = '--require-prepared-dependencies';
 
 function releaseDependencyPolicy(args = []) {

@@ -156,10 +156,29 @@ func validateNativeSession(request Request) error {
 	case native.RequireResume && native.Action != NativeActionResume:
 		return fmt.Errorf("native required resume cannot create a session")
 	}
+	rawID := strings.TrimPrefix(request.Provider, "cli:")
+	acpRoute := isKnownACPAgent(rawID)
 	switch request.Provider {
 	case "cli:claude", "cli:codex", "cli:agy", "cli:cursor":
 	default:
-		return fmt.Errorf("native CLI sessions are unsupported for provider %q", request.Provider)
+		if !acpRoute {
+			return fmt.Errorf("native CLI sessions are unsupported for provider %q", request.Provider)
+		}
+	}
+	if acpRoute {
+		if native.Action == NativeActionResume && strings.TrimSpace(native.ID) == "" {
+			return fmt.Errorf("native session id is required")
+		}
+		if native.Action != NativeActionCreate && native.Action != NativeActionResume {
+			return fmt.Errorf("native session action %q is unsupported", cliVocabularyName(native.Action))
+		}
+		if native.WorkDir == "" || !filepath.IsAbs(native.WorkDir) {
+			return fmt.Errorf("a native session needs an absolute workspace")
+		}
+		if len(request.Messages) == 0 {
+			return fmt.Errorf("no message to send")
+		}
+		return nil
 	}
 	kind := agentkit.CanonicalNativeKind(agentkit.Kind(strings.TrimPrefix(request.Provider, "cli:")))
 	if native.Imported && (!native.RequireResume || native.Action != NativeActionResume || native.RetryBootstrap || native.ProfileID == "" || native.ImportID == "" || !filepath.IsAbs(native.ArtifactDir)) {
@@ -210,6 +229,9 @@ func validateNativeSession(request Request) error {
 func (p *cliProvider) streamNative(ctx context.Context, system string, msgs []Message, onDelta func(string), native NativeSessionRequest, managed bool) (CompletionResult, *NativeSessionResult, error) {
 	if len(msgs) == 0 {
 		return CompletionResult{}, nil, fmt.Errorf("no message to send")
+	}
+	if p.protocol == agentkit.ProtocolACP {
+		return p.streamACPNative(ctx, system, msgs, onDelta, native)
 	}
 	if p.kind != "agy" {
 		msgs = mergeConsecutiveRoles(msgs)

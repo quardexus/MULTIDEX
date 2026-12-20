@@ -15,6 +15,7 @@ let providerOrderReload = null;
 let state = null;
 let stateRequest = null;
 let stateEpoch = 0;
+let envExpanded = false;
 const modelFormVersions = new WeakMap();
 let presetPicker = null, typePicker = null;
 function disposePickers() { presetPicker?.dispose(); typePicker?.dispose(); presetPicker = typePicker = null; }
@@ -76,6 +77,10 @@ const PRESETS = [
 function renderSettings() {
   const root = document.getElementById('providerSettings');
   if (!root || !state) return;
+  if (root.dataset && root.dataset.envInitialized !== 'true') {
+    envExpanded = false;
+    root.dataset.envInitialized = 'true';
+  }
   disposePickers();
   root.innerHTML = '';
 
@@ -87,7 +92,11 @@ function renderSettings() {
   idPanel.innerHTML = `
     <div class="agent-settings-heading">${t('agent.identity_title', 'Publisher identity')}</div>
     <div class="settings-desc" style="margin-bottom:10px">${t('agent.identity_desc', 'Generated apps are signed with this name and key')}</div>
-    <div class="agent-form">
+    <div class="info-row hidden" id="agentAuthorAccountRow">
+      <span class="info-label">${t('agent.author_name', 'Author name')}</span>
+      <span class="info-value publisher-name--account" id="agentAuthorAccountValue"></span>
+    </div>
+    <div class="agent-form" id="agentAuthorForm">
       <label>${t('agent.author_name', 'Author name')}</label>
       <div class="flex gap-2">
         <input type="text" id="agentAuthorName" value="${esc(state.identity?.author_name || '')}">
@@ -135,7 +144,7 @@ function renderSettings() {
           <div class="agent-provider-meta">${esc(p.type)}${p.model ? ' · ' + esc(p.model) : ''}${p.base_url ? ' · ' + esc(p.base_url) : ''}</div>
         </div>
         <button class="btn btn--sm agent-prov-edit">${t('agent.edit', 'Edit')}</button>
-        <button class="btn btn--sm btn--danger agent-prov-del" title="${t('agent.delete', 'Delete')}">&times;</button>`;
+        <button class="btn btn--sm btn--danger agent-prov-del" title="${t('agent.delete', 'Delete')}" aria-label="${t('agent.delete', 'Delete')}"><svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>`;
       row.querySelector('.agent-prov-edit').addEventListener('click', () => showProviderForm(provPanel, p));
       row.querySelector('.agent-prov-del').addEventListener('click', async () => {
         if (!confirm(`${t('agent.delete_provider', 'Delete provider')} "${p.name}"?`)) return;
@@ -177,21 +186,44 @@ function renderSettings() {
 
   const envPanel = document.createElement('div');
   envPanel.className = 'panel';
-  const localRows = (state.local || []).map(l =>
-    `<div class="info-row"><span class="info-label">${esc(l.name)}</span>
-     <span class="info-value env-value" style="color:${l.alive ? 'var(--success)' : 'var(--muted)'}">${l.alive ? t('agent.online', 'online') : t('agent.offline', 'offline')}</span></div>`).join('');
-  const cliRows = (state.cli || []).filter(a => !a.surface || a.surface === 'cli').map(a => {
-    const environment = 'CLI · Terminal';
-    const detected = esc(a.version || t('agent.detected', 'detected'));
-    const status = a.detected ? `${detected} · ${environment}` : `${t('agent.not_found', 'not found')} · ${environment}`;
-    const color = a.detected ? 'var(--success)' : 'var(--muted)';
-    return `<div class="info-row"><span class="info-label">${esc(a.name)}</span>
-     <span class="info-value env-value" style="color:${color}">${status}</span></div>`;
-  }).join('');
+  const envItems = [
+    ...(state.local || []).map(l => ({
+      name: l.name,
+      online: Boolean(l.alive),
+      status: l.alive ? t('agent.online', 'online') : t('agent.offline', 'offline'),
+    })),
+    ...(state.cli || []).filter(a => !a.surface || a.surface === 'cli').map(a => ({
+      name: a.name,
+      online: Boolean(a.detected),
+      status: a.detected
+        ? (a.version ? `${a.version} · ${t('agent.online', 'online')}` : t('agent.online', 'online'))
+        : t('agent.not_found', 'not found'),
+    })),
+  ];
+  const toggleLabel = t('agent.toggle_all_providers', 'Show all providers');
   envPanel.innerHTML = `
-    <div class="agent-settings-heading">${t('agent.env_title', 'Local & CLI providers')}</div>
-    ${localRows}${cliRows}
+    <div class="agent-env-head">
+      <div class="agent-settings-heading">${t('agent.env_title', 'Local & CLI providers')}</div>
+      <button type="button" class="btn btn--sm agent-env-toggle${envItems.length ? '' : ' hidden'}" id="agentEnvToggle" aria-expanded="${envExpanded}" aria-controls="agentEnvList" aria-label="${esc(toggleLabel)}" title="${esc(toggleLabel)}"><svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2.5 4.5L6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    </div>
+    <div id="agentEnvList"></div>
     <button class="btn btn--sm mt-4" id="agentEnvRefresh">${t('modal.refresh', 'Refresh')}</button>`;
+  const envList = envPanel.querySelector('#agentEnvList');
+  const envToggle = envPanel.querySelector('#agentEnvToggle');
+  const paintEnvList = () => {
+    const visible = envExpanded ? envItems : envItems.filter(item => item.online);
+    if (!visible.length && envItems.length && !envExpanded) {
+      envList.innerHTML = `<div class="settings-desc">${esc(t('agent.no_online_local_providers', 'No local or CLI providers online'))}</div>`;
+    } else {
+      envList.innerHTML = visible.map(item =>
+        `<div class="info-row"><span class="info-label">${esc(item.name)}</span>
+         <span class="info-value env-value" style="color:${item.online ? 'var(--success)' : 'var(--muted)'}">${esc(item.status)}</span></div>`
+      ).join('');
+    }
+    if (envToggle) envToggle.setAttribute('aria-expanded', String(envExpanded));
+  };
+  paintEnvList();
+  envToggle?.addEventListener('click', () => { envExpanded = !envExpanded; paintEnvList(); });
   root.appendChild(envPanel);
   envPanel.querySelector('#agentEnvRefresh')?.addEventListener('click', () => void loadProviderSettings('refresh'));
 
@@ -494,6 +526,9 @@ function renderPublisherAccount(host, view) {
   const attested = Boolean(current.state === 'attested' && current.username);
   const locked = attested || state?.identity?.author_name_editable === false;
   const name = host.parentNode?.querySelector('#agentAuthorName');
+  const authorForm = host.parentNode?.querySelector('#agentAuthorForm');
+  const accountRow = host.parentNode?.querySelector('#agentAuthorAccountRow');
+  const accountValue = host.parentNode?.querySelector('#agentAuthorAccountValue');
   const save = host.parentNode?.querySelector('#agentAuthorSave');
   const fingerprint = host.parentNode?.querySelector('#agentAuthorFingerprint');
   if (fingerprint) {
@@ -503,7 +538,7 @@ function renderPublisherAccount(host, view) {
   if (name) {
     const wasLinked = name.readOnly;
     name.readOnly = locked;
-    name.disabled = busyNow;
+    name.disabled = locked || busyNow;
     if (attested) {
       name.value = publisherStateText(t, { ...current, busy: false });
       if (identity) identity.author_name = name.value;
@@ -512,6 +547,11 @@ function renderPublisherAccount(host, view) {
       name.value = String(fallback).startsWith('@') ? '' : fallback;
       if (identity) identity.author_name = name.value;
     }
+  }
+  authorForm?.classList.toggle('hidden', locked);
+  accountRow?.classList.toggle('hidden', !locked);
+  if (accountValue) {
+    accountValue.textContent = name?.value || identity?.author_name || '';
   }
   if (save) {
     save.classList.toggle('hidden', locked);

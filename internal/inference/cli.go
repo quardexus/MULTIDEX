@@ -31,35 +31,40 @@ import (
 	"unicode/utf8"
 
 	"github.com/quardexus/agentkit"
+	"github.com/quardexus/agentkit/acpregistry"
 )
 
 // CLIAgent describes one detected (or known-but-absent) local coding agent.
 type CLIAgent struct {
-	ID       string            `json:"id"` // "claude" | "agy" | "codex" | "cursor"
-	Name     string            `json:"name"`
-	Kind     agentkit.Kind     `json:"kind"`
-	Surface  agentkit.Surface  `json:"surface"`
-	Protocol agentkit.Protocol `json:"protocol,omitempty"`
-	Path     string            `json:"path,omitempty"`
-	Version  string            `json:"version,omitempty"`
-	Detected bool              `json:"detected"`
-	// Supported reports whether Multidex can drive this local CLI.
-	Supported bool   `json:"supported"`
-	Note      string `json:"note,omitempty"`
+	ID              string            `json:"id"` // canonical native CLI or ACP Registry ID
+	Name            string            `json:"name"`
+	Kind            agentkit.Kind     `json:"kind"`
+	Surface         agentkit.Surface  `json:"surface"`
+	Protocol        agentkit.Protocol `json:"protocol,omitempty"`
+	Path            string            `json:"path,omitempty"`
+	Version         string            `json:"version,omitempty"`
+	Detected        bool              `json:"detected"`
+	ModelsSupported bool              `json:"models_supported,omitempty"`
+	NativeSessions  bool              `json:"native_sessions,omitempty"`
+	// Supported reports whether Multidex can drive this local CLI/ACP agent.
+	Supported bool              `json:"supported"`
+	Note      string            `json:"note,omitempty"`
+	Args      []string          `json:"-"`
+	Env       map[string]string `json:"-"`
 }
 
 var knownCLIAgents = func() []agentkit.Definition {
-	catalog := agentkit.DefaultCatalog()
-	// Preserve the established CLI picker order. Other AgentKit surfaces belong
-	// to their own clients and are not Multidex inference providers.
-	ids := []string{"claude", "agy", "codex", "cursor"}
-	definitions := make([]agentkit.Definition, 0, len(ids))
-	for _, id := range ids {
-		if definition, ok := catalog.ByID(id); ok {
-			definitions = append(definitions, definition)
+	// acpregistry.Definitions() puts claude, agy, codex, cursor first, followed
+	// by all deduplicated ACP Registry + ~/.jetbrains/acp.json SurfaceCLI agents.
+	defs := acpregistry.Definitions()
+	filtered := make([]agentkit.Definition, 0, len(defs))
+	for _, d := range defs {
+		if isRetiredCLIProvider(d.ID) || d.Surface != agentkit.SurfaceCLI {
+			continue
 		}
+		filtered = append(filtered, d)
 	}
-	return definitions
+	return filtered
 }()
 
 // underEnv remains as a small compatibility helper for callers and tests that
@@ -181,9 +186,13 @@ func detectCLIAgent(ctx context.Context, k agentkit.Definition) CLIAgent {
 		ID: installation.ID, Name: installation.DisplayName, Kind: installation.Kind,
 		Surface: installation.Surface, Protocol: installation.Protocol,
 		Path: installation.Path, Version: installation.Version,
-		Detected:  installation.Detected,
-		Supported: supportsLocalCLI(k.ID),
-		Note:      installation.Note,
+		Detected:        installation.Detected,
+		ModelsSupported: agentkit.SupportsInstallationModelDiscovery(installation),
+		NativeSessions:  agentkit.SupportsNativeSessions(k.Kind) || installation.Protocol == agentkit.ProtocolACP,
+		Supported:       supportsLocalCLI(k.ID),
+		Note:            installation.Note,
+		Args:            installation.Args,
+		Env:             installation.Env,
 	}
 }
 
@@ -219,21 +228,27 @@ func reprobeCLIAgents(ctx context.Context, ids []string, detect func(context.Con
 }
 
 func supportsLocalCLI(id string) bool {
+	if isRetiredCLIProvider(id) {
+		return false
+	}
 	switch id {
 	case "claude", "agy", "codex", "cursor":
 		return true
 	default:
-		return false
+		return isKnownACPAgent(id)
 	}
 }
 
 // cliProvider drives one detected agent for one chat session.
 type cliProvider struct {
 	dispatchRecorder
-	kind      string // "claude" | "agy" | "codex" | "cursor"
+	kind      string // canonical native CLI or ACP Registry ID
 	name      string
 	path      string
 	version   string // detected CLI version; selects version-dependent flags
+	protocol  agentkit.Protocol
+	acpArgs   []string
+	acpEnv    map[string]string
 	model     string // explicit native model/alias; empty keeps the CLI default
 	effort    string
 	sessionID string // claude conversation id
@@ -387,7 +402,11 @@ func utf16CodeUnits(value string) int {
 }
 
 func newCLIProvider(a CLIAgent, workDir string) *cliProvider {
-	return &cliProvider{kind: a.ID, name: a.Name, path: a.Path, version: a.Version, sessionID: newUUID(), workDir: workDir}
+	return &cliProvider{
+		kind: a.ID, name: a.Name, path: a.Path, version: a.Version,
+		protocol: a.Protocol, acpArgs: a.Args, acpEnv: a.Env,
+		sessionID: newUUID(), workDir: workDir,
+	}
 }
 
 // managedAgyVersion is the version a managed AGY turn is judged by: the
@@ -425,6 +444,9 @@ type cliStreamPolicy struct {
 func (p *cliProvider) stream(ctx context.Context, system string, msgs []Message, onDelta func(string), policy cliStreamPolicy) (string, error) {
 	if len(msgs) == 0 {
 		return "", fmt.Errorf("no message to send")
+	}
+	if p.protocol == agentkit.ProtocolACP {
+		return p.runACPStream(ctx, system, msgs, onDelta, policy)
 	}
 	if p.kind != "agy" {
 		msgs = mergeConsecutiveRoles(msgs)
