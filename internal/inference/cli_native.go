@@ -231,7 +231,7 @@ func (p *cliProvider) streamNative(ctx context.Context, system string, msgs []Me
 		return CompletionResult{}, nil, fmt.Errorf("no message to send")
 	}
 	if p.protocol == agentkit.ProtocolACP {
-		return p.streamACPNative(ctx, system, msgs, onDelta, native)
+		return p.streamACPNative(ctx, system, msgs, onDelta, native, managed)
 	}
 	if p.kind != "agy" {
 		msgs = mergeConsecutiveRoles(msgs)

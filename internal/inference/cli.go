@@ -274,9 +274,15 @@ type cliProvider struct {
 	// native context compaction and bounded retry waits; counters stay unknown.
 	progressMu sync.RWMutex
 	progress   func(GenerationProgress)
+
+	// reasoning is installed by Registry around one call so ACP agents can
+	// stream agent_thought_chunk deltas into the collapsible Thinking UI.
+	reasoningMu sync.RWMutex
+	reasoning   func(string)
 }
 
 var _ progressReporter = (*cliProvider)(nil)
+var _ reasoningReporter = (*cliProvider)(nil)
 
 func (p *cliProvider) setProgressSink(sink func(GenerationProgress)) {
 	p.progressMu.Lock()
@@ -290,6 +296,24 @@ func (p *cliProvider) reportProgress(progress GenerationProgress) {
 	p.progressMu.RUnlock()
 	if sink != nil {
 		sink(progress)
+	}
+}
+
+func (p *cliProvider) setReasoningSink(sink func(string)) {
+	p.reasoningMu.Lock()
+	p.reasoning = sink
+	p.reasoningMu.Unlock()
+}
+
+func (p *cliProvider) reportReasoning(delta string) {
+	if delta == "" {
+		return
+	}
+	p.reasoningMu.RLock()
+	sink := p.reasoning
+	p.reasoningMu.RUnlock()
+	if sink != nil {
+		sink(delta)
 	}
 }
 

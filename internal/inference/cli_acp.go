@@ -101,8 +101,8 @@ func (p *cliProvider) runACPStream(ctx context.Context, system string, msgs []Me
 		Effort:       p.effort,
 		Prompt:       formatACPPrompt(system, msgs),
 		NoTools:      noTools,
-		ReadOnly:     readOnly,
-		Callbacks: acpCallbacks(onDelta, nil, func() error {
+		ReadOnly:     readOnly || policy.managedTools,
+		Callbacks: acpCallbacks(onDelta, p.reportReasoning, nil, func() error {
 			return p.recordDispatch(ctx, "acp", map[string]any{"provider": "cli:" + p.kind, "model": p.model, "effort": p.effort, "prompt": formatACPPrompt(system, msgs)})
 		}),
 	})
@@ -112,7 +112,7 @@ func (p *cliProvider) runACPStream(ctx context.Context, system string, msgs []Me
 	return out.Text, nil
 }
 
-func (p *cliProvider) streamACPNative(ctx context.Context, system string, msgs []Message, onDelta func(string), native NativeSessionRequest) (CompletionResult, *NativeSessionResult, error) {
+func (p *cliProvider) streamACPNative(ctx context.Context, system string, msgs []Message, onDelta func(string), native NativeSessionRequest, managed bool) (CompletionResult, *NativeSessionResult, error) {
 	if err := prepareNativeRequestWorkspace(native); err != nil {
 		return CompletionResult{}, &NativeSessionResult{ID: native.ID, Action: native.Action, InputNotSent: true}, fmt.Errorf("%s: launch: prepare native workspace: %w", p.name, err)
 	}
@@ -145,8 +145,9 @@ func (p *cliProvider) streamACPNative(ctx context.Context, system string, msgs [
 		Model:        p.model,
 		Effort:       p.effort,
 		Prompt:       formatACPPrompt(system, promptMsgs),
+		ReadOnly:     managed,
 		AllowReseed:  !native.RequireResume && native.Action == NativeActionResume,
-		Callbacks: acpCallbacks(onDelta, native.OnID, func() error {
+		Callbacks: acpCallbacks(onDelta, p.reportReasoning, native.OnID, func() error {
 			return p.recordDispatch(ctx, "acp", map[string]any{"provider": "cli:" + p.kind, "model": p.model, "effort": p.effort, "prompt": formatACPPrompt(system, promptMsgs)})
 		}),
 	})
@@ -170,11 +171,12 @@ func (p *cliProvider) streamACPNative(ctx context.Context, system string, msgs [
 	return CompletionResult{Text: out.Text}, nativeRes, nil
 }
 
-func acpCallbacks(onDelta func(string), onID func(string) error, onDispatch func() error) agentkit.TurnCallbacks {
+func acpCallbacks(onDelta, onThought func(string), onID func(string) error, onDispatch func() error) agentkit.TurnCallbacks {
 	return agentkit.TurnCallbacks{
 		OnSession:  onID,
 		OnDispatch: onDispatch,
 		OnDelta:    onDelta,
+		OnThought:  onThought,
 	}
 }
 

@@ -337,7 +337,7 @@ func (r *Registry) Complete(ctx context.Context, request Request) (Result, error
 		})
 	} else if nativeCLI != nil {
 		completion, native, err = nativeCLI.streamNative(ctx, request.System, request.Messages, request.OnDelta, *request.Native, request.ManagedTools)
-	} else if cli, ok := provider.(*cliProvider); ok && request.ManagedTools && (cli.kind == "codex" || cli.kind == "claude" || cli.kind == "agy") {
+	} else if cli, ok := provider.(*cliProvider); ok && request.ManagedTools && (cli.kind == "codex" || cli.kind == "claude" || cli.kind == "agy" || cli.protocol == agentkit.ProtocolACP) {
 		completion.Text, err = cli.stream(ctx, request.System, request.Messages, request.OnDelta, cliStreamPolicy{managedTools: true})
 	} else {
 		if request.ManagedTools {
