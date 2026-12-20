@@ -6,7 +6,7 @@ import { setEl } from './util.js';
 import { showSection } from './router.js';
 import { initModulesSection, loadModules } from './ui/modules.js';
 import { initAppsSection, loadApps, openInstalledApp, reloadAppView } from './ui/apps.js';
-import { initLibrarySearch } from './ui/library-search.js';
+import { initEngineSearch, initLibrarySearch } from './ui/library-search.js';
 import { initSettings, loadSettings } from './ui/settings.js';
 import { initSharingSection, loadSharing } from './ui/sharing.js';
 import { initConfigEditor } from './ui/config-editor.js';
@@ -299,6 +299,7 @@ async function bootstrap() {
   refreshNativeDesktopMenuLabels();
 
   initModulesSection();
+  initEngineSearch();
   initAppsSection();
   initLibrarySearch();
   initSettings();

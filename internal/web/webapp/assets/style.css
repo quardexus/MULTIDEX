@@ -513,7 +513,7 @@ a { color: inherit; text-decoration: none; }
   font-size: 13px;
   letter-spacing: .6px;
   text-transform: uppercase;
-  transition: all .25s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: color .08s ease-out, background-color .08s ease-out, border-color .08s ease-out, box-shadow .08s ease-out, text-shadow .08s ease-out;
   border: 1px solid transparent;
   user-select: none;
   overflow: hidden;
@@ -676,7 +676,7 @@ a { color: inherit; text-decoration: none; }
     0 0 60px rgba(var(--mdx-violet), .12),
     inset 0 1px 0 rgba(var(--mdx-hairline), .12),
     inset 0 -1px 0 rgba(var(--mdx-hairline), .03);
-  backdrop-filter: blur(22px);
+  transform: translateZ(0);
 }
 
 .dot {
@@ -845,8 +845,14 @@ a { color: inherit; text-decoration: none; }
   letter-spacing: 1.5px;
   text-transform: uppercase;
   cursor: pointer;
-  transition: all .2s ease;
+  transition: color .08s ease-out, background-color .08s ease-out, border-color .08s ease-out, box-shadow .08s ease-out, text-shadow .08s ease-out, opacity .08s ease-out;
   white-space: nowrap;
+}
+@media (prefers-reduced-motion: reduce) {
+  .btn,
+  .nav-item {
+    transition: none;
+  }
 }
 .btn:hover:not(:disabled) {
   background: rgba(var(--mdx-accent), .15);
@@ -889,13 +895,15 @@ html[data-mdx-os='linux'] .btn { text-rendering: geometricPrecision; }
   border-bottom: 1px solid transparent;
 }
 #section-apps .section-header.is-stuck {
-  background: rgba(var(--mdx-bg), .92);
-  backdrop-filter: blur(16px);
+  background: rgba(var(--mdx-bg), .96);
   border-bottom-color: var(--border);
   box-shadow:
-    -32px 0 0 rgba(var(--mdx-bg), .92),
-    32px 0 0 rgba(var(--mdx-bg), .92),
+    -32px 0 0 rgba(var(--mdx-bg), .96),
+    32px 0 0 rgba(var(--mdx-bg), .96),
     0 10px 24px -10px rgba(var(--mdx-shadow), .45);
+}
+#section-modules .section-header {
+  flex-wrap: wrap;
 }
 html[data-mdx-theme='dark'] #section-apps .section-header.is-stuck {
   border-bottom-color: rgba(var(--mdx-hairline), .1);
@@ -924,7 +932,8 @@ html[data-mdx-theme='dark'] #section-apps .section-header.is-stuck {
   transition: opacity .2s;
 }
 .apps-search:focus-within .apps-search-icon { opacity: 1; }
-#apps-search {
+#apps-search,
+#modules-search {
   -webkit-appearance: none;
   appearance: none;
   display: block;
@@ -936,9 +945,12 @@ html[data-mdx-theme='dark'] #section-apps .section-header.is-stuck {
   font-weight: 600;
   letter-spacing: .5px;
 }
-#apps-search:hover:not(:focus) { border-color: rgba(var(--mdx-accent), .5); }
+#apps-search:hover:not(:focus),
+#modules-search:hover:not(:focus) { border-color: rgba(var(--mdx-accent), .5); }
 #apps-search::-webkit-search-decoration,
-#apps-search::-webkit-search-cancel-button { -webkit-appearance: none; display: none; }
+#apps-search::-webkit-search-cancel-button,
+#modules-search::-webkit-search-decoration,
+#modules-search::-webkit-search-cancel-button { -webkit-appearance: none; display: none; }
 .apps-search-clear {
   position: absolute;
   right: 4px;

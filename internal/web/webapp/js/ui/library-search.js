@@ -33,6 +33,61 @@ function cardTexts(card) {
   return [card.querySelector('.app-card-name')?.textContent, name, getModuleMetadata(name)?.description];
 }
 
+export function filterEngineRows(container, query, textsOf) {
+  const needle = normalizeSearchText(query);
+  const rows = [...(container?.querySelectorAll('.module-row') || [])];
+  let shown = 0;
+  for (const row of rows) {
+    const match = !needle || textsOf(row).some(text => normalizeSearchText(text).includes(needle));
+    row.classList.toggle('hidden', !match);
+    if (match) shown += 1;
+  }
+  return {total: rows.length, shown};
+}
+
+function rowTexts(row) {
+  const name = row.dataset.name || '';
+  const port = row.querySelector('.module-cell-num')?.textContent;
+  return [
+    row.querySelector('.module-display-name')?.textContent,
+    name,
+    getModuleMetadata(name)?.description,
+    port && port !== '—' ? port : '',
+  ];
+}
+
+export function initEngineSearch() {
+  const input = document.getElementById('modules-search');
+  const clear = document.getElementById('modules-search-clear');
+  const list = document.getElementById('modules-list');
+  const noMatch = document.getElementById('modules-no-match');
+  if (!input || !list) return;
+  const apply = () => {
+    const {total, shown} = filterEngineRows(list, input.value, rowTexts);
+    clear?.classList.toggle('hidden', !input.value);
+    list.classList.toggle('hidden', total > 0 && shown === 0);
+    noMatch?.classList.toggle('hidden', !total || shown > 0);
+  };
+  const reset = () => { input.value = ''; apply(); };
+  const label = () => {
+    input.setAttribute('aria-label', t('modules.search_placeholder', 'Search modules'));
+    clear?.setAttribute('aria-label', t('modules.search_clear', 'Clear search'));
+  };
+  input.addEventListener('input', apply);
+  input.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || !input.value) return;
+    event.preventDefault();
+    event.stopPropagation();
+    reset();
+  });
+  clear?.addEventListener('click', () => { reset(); input.focus(); });
+  document.addEventListener('mdx:lang-changed', label);
+  // Every Engine status refresh replaces the table: keep the active filter applied.
+  new MutationObserver(apply).observe(list, {childList: true, subtree: true});
+  label();
+  apply();
+}
+
 export function initLibrarySearch() {
   const input = document.getElementById('apps-search');
   const clear = document.getElementById('apps-search-clear');
