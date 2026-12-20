@@ -42,6 +42,7 @@ const (
 
 const (
 	screenModules = iota
+	screenAgent
 	screenProviders
 	screenSharing
 	screenSettings
@@ -373,6 +374,9 @@ const (
 	inputStoreURL
 	inputModuleConfig
 	inputVersionExport
+	inputModuleSearch
+	inputMCPPort
+	inputDebugPort
 )
 
 type inputState struct {
@@ -439,9 +443,15 @@ type model struct {
 	remoteSelected   int
 	remotePackages   []RemotePackage
 	remoteLoading    bool
-	providerSelected int
-	providerPane     int
-	language         string
+	providerSelected     int
+	providerPane         int
+	showOfflineProviders bool
+	language             string
+	moduleFilter         string
+	moduleConsoleInfo    map[string]ModuleConsoleInfo
+	mcpSettings          MCPSettingsSnapshot
+	mcpLoaded            bool
+	agent                agentState
 
 	moduleManagement           map[string]ModuleManagement
 	moduleManagementLoading    string
@@ -693,6 +703,81 @@ func (state model) Update(message tea.Msg) (tea.Model, tea.Cmd) { //nolint:gocyc
 		}
 		state.workspace, state.workspaceLoaded = message.snapshot, true
 		state.clampWorkspaceSelections()
+		if state.hasAgentWorkspace() && !state.agent.loaded {
+			state.agent.loaded = true
+			return state, tea.Batch(state.refreshAgentScreen(), state.refreshMCPSettings())
+		}
+	case agentCatalogMsg:
+		if message.err != nil {
+			state.lastError = message.err.Error()
+		} else {
+			state.agent.catalog = message.catalog
+		}
+	case agentConvsMsg:
+		if message.err != nil {
+			state.lastError = message.err.Error()
+		} else {
+			state.agent.conversations = message.items
+			if state.agent.active == nil && len(message.items) > 0 {
+				return state, state.loadAgentConversation(message.items[0].ID)
+			}
+		}
+	case agentConvDetailMsg:
+		if message.err != nil {
+			state.lastError = message.err.Error()
+		} else {
+			copyDetail := message.detail
+			state.agent.active = &copyDetail
+			state.syncPendingQuestion()
+		}
+	case agentTurnEventMsg:
+		if !message.ok {
+			state.agent.streaming = false
+			state.agent.streamCh = nil
+			return state, nil
+		}
+		if message.ev.Conversation.ID != "" {
+			copyDetail := message.ev.Conversation
+			state.agent.active = &copyDetail
+			state.syncPendingQuestion()
+		}
+		if message.ev.Err != "" {
+			state.lastError = message.ev.Err
+		}
+		if message.ev.Done {
+			state.agent.streaming = false
+			state.agent.streamCh = nil
+			return state, state.refreshAgentScreen()
+		}
+		return state, waitAgentStreamCmd(state.agent.streamCh)
+	case agentActionMsg:
+		state.setResult(message.err, message.notice)
+		if message.err == nil {
+			return state, state.refreshAgentScreen()
+		}
+	case moduleConsoleInfoMsg:
+		if message.err == nil {
+			if state.moduleConsoleInfo == nil {
+				state.moduleConsoleInfo = make(map[string]ModuleConsoleInfo)
+			}
+			state.moduleConsoleInfo[message.module] = message.info
+		}
+	case moduleConsoleReadyMsg:
+		state.busyModule, state.busyAction = "", ""
+		if message.err != nil {
+			state.lastError = message.err.Error()
+			break
+		}
+		process, err := state.engine.ModuleConsole(message.module)
+		if err != nil {
+			state.lastError = err.Error()
+			break
+		}
+		return state, tea.Exec(process, func(err error) tea.Msg { return consoleExitMsg{err: err} })
+	case mcpSettingsMsg:
+		if message.err == nil {
+			state.mcpSettings, state.mcpLoaded = message.snapshot, true
+		}
 	case workspaceActionMsg:
 		state.workspaceLoading = false
 		state.setResult(message.err, successfulWorkspaceAction(message.action))
@@ -970,11 +1055,26 @@ func (state *model) clampModuleManagementSelections(name string) {
 	state.consentSelected = clamp(state.consentSelected, 0, max(0, len(snapshot.Consents)-1))
 }
 
+func (state model) visibleModules() []server.ModuleInfo {
+	if strings.TrimSpace(state.moduleFilter) == "" {
+		return state.modules
+	}
+	q := strings.ToLower(strings.TrimSpace(state.moduleFilter))
+	out := make([]server.ModuleInfo, 0, len(state.modules))
+	for _, m := range state.modules {
+		if strings.Contains(strings.ToLower(m.Name), q) || strings.Contains(strings.ToLower(m.Status), q) {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
 func (state model) current() (server.ModuleInfo, bool) {
-	if state.selected < 0 || state.selected >= len(state.modules) {
+	items := state.visibleModules()
+	if state.selected < 0 || state.selected >= len(items) {
 		return server.ModuleInfo{}, false
 	}
-	return state.modules[state.selected], true
+	return items[state.selected], true
 }
 
 func (state model) refreshWorkspace() tea.Cmd {
@@ -1029,29 +1129,66 @@ func (state model) handleKey(key tea.KeyMsg) (tea.Model, tea.Cmd) { //nolint:goc
 	}
 	switch key.String() {
 	case "q", "ctrl+c":
+		if state.screen == screenAgent && key.String() == "q" {
+			break
+		}
 		return state.quit()
 	case "1":
+		if state.screen == screenAgent && !state.agent.convListOpen {
+			break
+		}
 		state.screen = screenModules
 		return state, nil
 	case "2":
+		if state.screen == screenAgent && !state.agent.convListOpen {
+			break
+		}
 		if state.options.Workspace != nil {
+			if state.hasAgentWorkspace() {
+				state.screen = screenAgent
+				return state, state.refreshAgentScreen()
+			}
 			state.screen = screenProviders
 			return state, state.refreshWorkspace()
 		}
 	case "3":
+		if state.screen == screenAgent && !state.agent.convListOpen {
+			break
+		}
 		if state.options.Workspace != nil {
-			state.screen = screenSharing
+			if state.hasAgentWorkspace() {
+				state.screen = screenProviders
+			} else {
+				state.screen = screenSharing
+			}
 			return state, state.refreshWorkspace()
 		}
 	case "4":
+		if state.screen == screenAgent && !state.agent.convListOpen {
+			break
+		}
 		if state.options.Workspace != nil {
-			state.screen = screenSettings
+			if state.hasAgentWorkspace() {
+				state.screen = screenSharing
+			} else {
+				state.screen = screenSettings
+			}
 			return state, state.refreshWorkspace()
+		}
+	case "5":
+		if state.screen == screenAgent && !state.agent.convListOpen {
+			break
+		}
+		if state.options.Workspace != nil && state.hasAgentWorkspace() {
+			state.screen = screenSettings
+			return state, tea.Batch(state.refreshWorkspace(), state.refreshMCPSettings())
 		}
 	}
 	switch state.screen {
 	case screenModules:
 		return state.handleModuleKey(key)
+	case screenAgent:
+		return state.handleAgentKey(key)
 	case screenProviders:
 		return state.handleProvidersKey(key)
 	case screenSharing:
@@ -1093,11 +1230,45 @@ func (state model) handleModuleKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			state.logOffset = 0
 			return state, state.refreshCurrentManagementPane()
 		}
+	case "/":
+		state.input = &inputState{kind: inputModuleSearch, title: "Filter modules (empty clears filter)", value: []rune(state.moduleFilter)}
+		return state, nil
+	case "esc":
+		if state.moduleFilter != "" {
+			state.moduleFilter = ""
+			state.selected = 0
+		}
+		return state, nil
+	case "c":
+		if current, ok := state.current(); ok && state.busyModule == "" {
+			if !moduleInteractive(current) {
+				state.notice = "Module is GUI-only (no native console mode declared)"
+				return state, nil
+			}
+			if current.Status != "running" {
+				state.busyModule, state.busyAction = current.Name, "start"
+				return state, state.startAndOpenModuleConsole(current.Name)
+			}
+			process, err := state.engine.ModuleConsole(current.Name)
+			if err != nil {
+				state.lastError = err.Error()
+				break
+			}
+			return state, tea.Exec(process, func(err error) tea.Msg { return consoleExitMsg{err: err} })
+		}
 	case "enter":
 		if state.tab >= tabConfig {
 			return state.handleModuleManagementEnter()
 		}
-		if current, ok := state.current(); ok && moduleInteractive(current) && state.busyModule == "" {
+		if current, ok := state.current(); ok && state.busyModule == "" {
+			if !moduleInteractive(current) {
+				state.notice = "Module is GUI-only (no native console mode declared)"
+				break
+			}
+			if current.Status != "running" {
+				state.busyModule, state.busyAction = current.Name, "start"
+				return state, state.startAndOpenModuleConsole(current.Name)
+			}
 			process, err := state.engine.ModuleConsole(current.Name)
 			if err != nil {
 				state.lastError = err.Error()
@@ -1188,6 +1359,20 @@ func (state model) handleModuleKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		state.tab = tabVersions
 		return state, state.refreshCurrentManagementPane()
 	case "p":
+		if state.tab == tabVersions {
+			if current, ok := state.current(); ok {
+				if cw, okCW := state.moduleConsoleWorkspace(); okCW {
+					return state, state.command(func(ctx context.Context) tea.Msg {
+						deleted, err := cw.PruneModuleVersions(ctx, current.Name, 1)
+						if err != nil {
+							return moduleManagementActionMsg{module: current.Name, action: "prune", err: err}
+						}
+						return moduleManagementActionMsg{module: current.Name, action: "prune", detail: fmt.Sprintf("pruned %d old version(s)", deleted)}
+					})
+				}
+			}
+			break
+		}
 		if _, ok := state.managementWorkspace(); !ok {
 			break
 		}
@@ -1418,6 +1603,10 @@ func (state model) handleProvidersKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return state.handleProviderKey(key)
 	}
 	if key.String() == "a" || key.String() == "enter" || key.String() == "e" {
+		if strings.TrimSpace(state.workspace.Identity.Account) != "" {
+			state.notice = "Publisher name is locked to Quardexus ID (" + state.workspace.Identity.Account + ")"
+			return state, nil
+		}
 		state.input = &inputState{kind: inputAuthor, title: "Publisher name", value: []rune(state.workspace.Identity.AuthorName)}
 	}
 	return state, nil
@@ -1460,6 +1649,9 @@ func (state model) handleProviderKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 				state.confirm = &confirmState{title: "Remove provider " + provider.Name + "?", action: "delete-provider", name: provider.ID}
 			}
 		}
+	case "v":
+		state.showOfflineProviders = !state.showOfflineProviders
+		return state, nil
 	case "r":
 		return state, state.refreshWorkspace()
 	}
@@ -1474,10 +1666,36 @@ func (state model) handleSettingsKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "up", "k":
 		state.settingsSelected = max(0, state.settingsSelected-1)
 	case "down", "j":
-		state.settingsSelected = min(max(0, len(settingsRows(state.workspace.Host, state.language))-1), state.settingsSelected+1)
+		total := len(settingsRows(state.workspace.Host, state.language))
+		if _, ok := state.mcpWorkspace(); ok {
+			total += len(mcpSettingsRows(state.mcpSettings))
+		}
+		state.settingsSelected = min(max(0, total-1), state.settingsSelected+1)
 	case "enter", " ":
 		settings := state.workspace.Host
 		rows := settingsRows(settings, state.language)
+		if state.settingsSelected >= len(rows) {
+			if mw, ok := state.mcpWorkspace(); ok {
+				mrows := mcpSettingsRows(state.mcpSettings)
+				idx := state.settingsSelected - len(rows)
+				if idx >= 0 && idx < len(mrows) {
+					mrow := mrows[idx]
+					if mrow.inputKind != 0 {
+						state.input = &inputState{kind: mrow.inputKind, title: mrow.label, value: []rune(mrow.current)}
+						return state, nil
+					}
+					patch := mrow.toggle(state.mcpSettings)
+					return state, state.command(func(ctx context.Context) tea.Msg {
+						if err := mw.SaveMCPSettings(ctx, patch); err != nil {
+							return agentActionMsg{err: err}
+						}
+						snap, err := mw.MCPSettings(ctx)
+						return mcpSettingsMsg{snapshot: snap, err: err}
+					})
+				}
+			}
+			return state, nil
+		}
 		if len(rows) == 0 {
 			return state, nil
 		}
@@ -1593,6 +1811,15 @@ func (state model) handleSharingKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		state.sharingSelected = max(0, state.sharingSelected-1)
 	case "down", "j":
 		state.sharingSelected = min(maxSelection, state.sharingSelected+1)
+	case "d":
+		sharing := state.workspace.Sharing
+		sharing.DefaultStoreURL = ""
+		state.workspaceLoading = true
+		workspace := state.options.Workspace
+		return state, state.command(func(ctx context.Context) tea.Msg {
+			err := workspace.SaveSharingSettings(ctx, sharing)
+			return workspaceActionMsg{action: "sharing-settings", err: err}
+		})
 	case "r":
 		return state, state.refreshWorkspace()
 	case "enter", " ":
@@ -1795,6 +2022,45 @@ func (state model) submitInput() (tea.Model, tea.Cmd) { //nolint:gocyclo
 			err := workspace.SaveSharingSettings(ctx, sharing)
 			return workspaceActionMsg{action: "sharing-settings", err: err}
 		})
+	case inputModuleSearch:
+		state.moduleFilter = text
+		state.selected = 0
+		state.input = nil
+		return state, nil
+	case inputMCPPort:
+		port, err := strconv.Atoi(text)
+		if err != nil || port < 0 || port > 65535 {
+			input.errorText = "Port must be between 0 and 65535"
+			return state, nil
+		}
+		state.input = nil
+		if mw, ok := state.mcpWorkspace(); ok {
+			return state, state.command(func(ctx context.Context) tea.Msg {
+				if err := mw.SaveMCPSettings(ctx, MCPSettingsPatch{MCPPort: &port}); err != nil {
+					return agentActionMsg{err: err}
+				}
+				snap, err := mw.MCPSettings(ctx)
+				return mcpSettingsMsg{snapshot: snap, err: err}
+			})
+		}
+		return state, nil
+	case inputDebugPort:
+		port, err := strconv.Atoi(text)
+		if err != nil || port < 0 || port > 65535 {
+			input.errorText = "Port must be between 0 and 65535"
+			return state, nil
+		}
+		state.input = nil
+		if mw, ok := state.mcpWorkspace(); ok {
+			return state, state.command(func(ctx context.Context) tea.Msg {
+				if err := mw.SaveMCPSettings(ctx, MCPSettingsPatch{DebugPort: &port}); err != nil {
+					return agentActionMsg{err: err}
+				}
+				snap, err := mw.MCPSettings(ctx)
+				return mcpSettingsMsg{snapshot: snap, err: err}
+			})
+		}
+		return state, nil
 	case inputModuleConfig:
 		workspace, managed := state.managementWorkspace()
 		if !managed || input.name == "" {
@@ -2122,6 +2388,8 @@ func (state model) View() string { //nolint:gocyclo
 	bodyHeight := max(1, state.height-2)
 	var body string
 	switch state.screen {
+	case screenAgent:
+		body = state.agentView(state.width, bodyHeight)
 	case screenProviders:
 		body = state.providersView(state.width, bodyHeight)
 	case screenSharing:
@@ -2148,7 +2416,11 @@ func (state model) header() string {
 	brand := fmt.Sprintf(" ◆ %s%s  ·  %d/%d ACTIVE", strings.ToUpper(state.options.Title), version, runningCount, len(state.modules))
 	navigation := "[1 " + state.tr("nav.library", "Library") + "]"
 	if state.options.Workspace != nil {
-		navigation += "  [2 " + state.tr("nav.providers", "Providers") + "]  [3 " + state.tr("nav.sharing", "Sharing") + "]  [4 " + state.tr("nav.settings", "Settings") + "]"
+		if state.hasAgentWorkspace() {
+			navigation += "  [2 " + state.tr("nav.agent", "Agent") + "]  [3 " + state.tr("nav.providers", "Providers") + "]  [4 " + state.tr("nav.sharing", "Sharing") + "]  [5 " + state.tr("nav.settings", "Settings") + "]"
+		} else {
+			navigation += "  [2 " + state.tr("nav.providers", "Providers") + "]  [3 " + state.tr("nav.sharing", "Sharing") + "]  [4 " + state.tr("nav.settings", "Settings") + "]"
+		}
 	}
 	available := state.width - ansi.StringWidth(brand) - ansi.StringWidth(navigation)
 	line := brand
@@ -2170,6 +2442,8 @@ func (state model) footer() string {
 			text += " · enter CLI"
 		}
 		text += " · q quit"
+	case screenAgent:
+		text = " Enter send · Ctrl+L convs · Ctrl+N new · Ctrl+P/O/E/G route · Ctrl+T think · Ctrl+Y mem · Ctrl+X stop · Ctrl+C quit"
 	case screenProviders:
 		if state.providerPane == providerList {
 			text = " tab section · ↑↓ select · enter edit/load/unload · n add · x remove · r refresh · q quit"
@@ -2246,14 +2520,15 @@ func (state model) compactModules(width, height int) string {
 
 func (state model) left(width, height int) string {
 	innerWidth, innerHeight := max(1, width-4), max(1, height-2)
+	items := state.visibleModules()
 	start := 0
-	if len(state.modules) > innerHeight {
-		start = clamp(state.selected-innerHeight/2, 0, len(state.modules)-innerHeight)
+	if len(items) > innerHeight {
+		start = clamp(state.selected-innerHeight/2, 0, len(items)-innerHeight)
 	}
-	end := min(len(state.modules), start+innerHeight)
+	end := min(len(items), start+innerHeight)
 	lines := make([]string, 0, innerHeight)
 	for index := start; index < end; index++ {
-		module := state.modules[index]
+		module := items[index]
 		marker, style := "  ", dim
 		if index == state.selected {
 			marker, style = "> ", selected
@@ -2272,14 +2547,22 @@ func (state model) left(width, height int) string {
 		}
 		cli := "   "
 		if moduleInteractive(module) {
-			cli = cyan.Render("CLI")
+			if info, ok := state.moduleConsoleInfo[module.Name]; ok && info.ProtocolVersion == "1.1" {
+				cli = cyan.Render("C11")
+			} else {
+				cli = cyan.Render("CLI")
+			}
 		}
 		nameWidth := max(1, innerWidth-10)
 		name := padCells(consoletext.Line(module.Name, nameWidth), nameWidth)
 		lines = append(lines, style.Render(marker+name)+" "+cli+" "+statusStyle.Render(status))
 	}
 	if len(lines) == 0 {
-		lines = append(lines, dim.Render("Library is empty"))
+		if state.moduleFilter != "" {
+			lines = append(lines, dim.Render("No modules match /"+state.moduleFilter))
+		} else {
+			lines = append(lines, dim.Render("Library is empty"))
+		}
 	}
 	return box(fill(lines, innerHeight), width, height)
 }
@@ -2586,7 +2869,11 @@ func (state model) providersView(width, height int) string {
 			row("Quardexus ID", emptyAs(state.workspace.Identity.Account, "local publisher"), innerWidth), "",
 			dim.Render(consoletext.Line("This name is written into packages signed on this host.", innerWidth)),
 			dim.Render(consoletext.Line("Private signing material never leaves the compiled backend.", innerWidth)), "",
-			cyan.Render("Press Enter to edit the publisher name."),
+		}
+		if strings.TrimSpace(state.workspace.Identity.Account) != "" {
+			identity = append(identity, warning.Render(consoletext.Line("Locked to Quardexus ID ("+state.workspace.Identity.Account+").", innerWidth)))
+		} else {
+			identity = append(identity, cyan.Render("Press Enter to edit the publisher name."))
 		}
 		lines = append(lines, strings.Split(fill(identity, contentHeight), "\n")...)
 	}
@@ -2612,8 +2899,19 @@ func (state model) providersLines(width, height int) []string {
 		line := fmt.Sprintf("%s%-20s %-18s %-12s %s", marker, provider.Name, kind, modelName, status)
 		lines = append(lines, style.Render(consoletext.Line(line, width)))
 	}
-	if len(state.workspace.Providers) == 0 {
+	if len(state.workspace.Providers) == 0 && !state.showOfflineProviders {
 		lines = append(lines, dim.Render("  No providers configured or detected."))
+	}
+	if state.showOfflineProviders && len(state.workspace.AllLocalCLIProviders) > 0 {
+		lines = append(lines, "", dim.Render("ALL LOCAL & CLI PROVIDERS (press v to collapse)"))
+		for _, p := range state.workspace.AllLocalCLIProviders {
+			st := "offline"
+			if p.Available {
+				st = "online"
+			}
+			line := fmt.Sprintf("  %-20s %-18s %s", p.Name, providerSurfaceLabel(p), st)
+			lines = append(lines, dim.Render(consoletext.Line(line, width)))
+		}
 	}
 	return strings.Split(fill(lines, height), "\n")
 }
@@ -2655,6 +2953,19 @@ func (state model) settingsView(width, height int) string {
 		lines = append(lines, style.Render(consoletext.Line(line, innerWidth)))
 		if index == state.settingsSelected && innerHeight >= 12 {
 			lines = append(lines, dim.Render(consoletext.Line("    "+item.detail, innerWidth)))
+		}
+	}
+	if _, ok := state.mcpWorkspace(); ok {
+		mrows := mcpSettingsRows(state.mcpSettings)
+		lines = append(lines, "", magenta.Render("MCP & DEBUG"))
+		for mi, item := range mrows {
+			selIdx := len(rows) + mi
+			marker, style := "  ", dim
+			if selIdx == state.settingsSelected {
+				marker, style = "> ", selected
+			}
+			line := fmt.Sprintf("%s%-22s %s", marker, item.label, item.current)
+			lines = append(lines, style.Render(consoletext.Line(line, innerWidth)))
 		}
 	}
 	if host.ExposureWarning {

@@ -99,6 +99,7 @@ func registryApps(r *http.Request, apps []appbus.App) interface{} {
 			_ = json.Unmarshal(raw, &declaration)
 			declaration["schema"] = json.RawMessage("1")
 			delete(declaration, "version")
+			delete(declaration, "console")
 			entry.API = declaration
 		}
 		out = append(out, entry)

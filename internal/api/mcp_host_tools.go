@@ -46,6 +46,7 @@ func mcpHostActions(name string) map[string]mcpHostAction {
 			"modules.start":     {"host_control", false, mcpHostObject(map[string]interface{}{"app": mcpHostString(128)}, "app")},
 			"modules.stop":      {"host_control", false, mcpHostObject(map[string]interface{}{"app": mcpHostString(128)}, "app")},
 			"modules.autostart": {"host_control", false, mcpHostObject(map[string]interface{}{"app": mcpHostString(128), "enabled": map[string]interface{}{"type": "boolean"}}, "app", "enabled")},
+			"modules.console":   {"host_control", true, mcpHostObject(map[string]interface{}{"app": mcpHostString(128)}, "app")},
 			"update.status":     {"maintenance", true, empty},
 			"update.start":      {"maintenance", false, mcpHostObject(map[string]interface{}{"manifest": map[string]interface{}{"type": "object"}}, "manifest")},
 			"update.cancel":     {"maintenance", false, empty},
@@ -182,6 +183,9 @@ func (s *Server) mcpNativeHostOperation(ctx context.Context, action string, args
 		method, handler = http.MethodPut, s.handleModuleAutostart
 		values["name"] = args["app"].(string)
 		body = map[string]interface{}{"autostart": args["enabled"]}
+	case "modules.console":
+		method, handler = http.MethodGet, s.handleModuleConsoleCapability
+		values["name"] = args["app"].(string)
 	case "update.status":
 		method, handler = http.MethodGet, s.handleSelfUpdateStatus
 	case "update.start":

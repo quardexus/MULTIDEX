@@ -53,8 +53,11 @@ func validateDeclarationHeader(app string, declaration *Declaration) error {
 	if !appNameRE.MatchString(app) {
 		return invalid("bad_name", "$", "invalid application name %q", app)
 	}
-	if declaration.Version != StandardVersion {
-		return invalid("unsupported_version", "$.version", "unsupported Multidex standard version %q; supported version is %q", declaration.Version, StandardVersion)
+	if !IsSupportedVersion(declaration.Version) {
+		return invalid("unsupported_version", "$.version", "unsupported Multidex standard version %q; supported versions are %q and %q", declaration.Version, StandardVersion, StandardVersion1_1)
+	}
+	if err := validateConsoleContract(declaration); err != nil {
+		return err
 	}
 	if declaration.Transport != "frame" && declaration.Transport != "http" {
 		return invalid("bad_transport", "$.transport", "transport must be frame or http")
@@ -68,6 +71,54 @@ func validateDeclarationHeader(app string, declaration *Declaration) error {
 		}
 	} else if declaration.HTTPBase != "" {
 		return invalid("bad_http_base", "$.http_base", "http_base is only valid for http transport")
+	}
+	return nil
+}
+
+func validateConsoleContract(declaration *Declaration) error {
+	c := declaration.Console
+	if c == nil {
+		return nil
+	}
+	if declaration.Version != StandardVersion1_1 {
+		return invalid("unsupported_console_version", "$.console", "console contract requires Multidex standard version %s", StandardVersion1_1)
+	}
+	if !c.Supported {
+		if c.Mode != "" || c.Renderer != "" {
+			return invalid("bad_console", "$.console", "mode and renderer must be empty when console.supported is false")
+		}
+		if len(c.Features) > 0 {
+			return invalid("bad_console", "$.console.features", "features must be empty when console.supported is false")
+		}
+		return nil
+	}
+	if c.Mode == "" {
+		c.Mode = "native"
+	}
+	if c.Mode != "native" {
+		return invalid("bad_console", "$.console.mode", "console mode must be %q when supported", "native")
+	}
+	if c.Renderer == "" {
+		c.Renderer = "pseudographic"
+	}
+	if c.Renderer != "pseudographic" && c.Renderer != "plain" {
+		return invalid("bad_console", "$.console.renderer", "console renderer must be pseudographic or plain")
+	}
+	if c.Endpoint != "" && (!strings.HasPrefix(c.Endpoint, "/") || strings.Contains(c.Endpoint, "..") || strings.Contains(c.Endpoint, "//") || len(c.Endpoint) > 128) {
+		return invalid("bad_console", "$.console.endpoint", "console endpoint must be a clean relative root path")
+	}
+	if len(c.Features) > MaxConsoleFeatures {
+		return invalid("bad_console", "$.console.features", "at most %d console features are allowed", MaxConsoleFeatures)
+	}
+	seen := make(map[string]bool, len(c.Features))
+	for i, feat := range c.Features {
+		if !memberNameRE.MatchString(feat) {
+			return invalid("bad_console", "$.console.features", "invalid console feature token %q at index %d", feat, i)
+		}
+		if seen[feat] {
+			return invalid("bad_console", "$.console.features", "duplicate console feature %q", feat)
+		}
+		seen[feat] = true
 	}
 	return nil
 }

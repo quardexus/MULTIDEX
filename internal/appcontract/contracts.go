@@ -51,15 +51,46 @@ func (c *Contracts) UnmarshalJSON(raw []byte) error {
 		if err := json.Unmarshal(raw, &entries); err != nil {
 			return err
 		}
-		// Never silently choose a contract, merge different standards, or ignore
-		// unknown versions. Selection expands when Multidex implements v2.
-		if len(entries) != 1 {
-			return invalid("unsupported_version", "$", "api currently requires exactly one contract for Multidex standard version %s", StandardVersion)
+		if len(entries) == 0 {
+			return invalid("unsupported_version", "$", "api must be a non-empty list of complete declarations")
 		}
-		raw = entries[0]
+		if len(entries) > 2 {
+			return invalid("unsupported_version", "$", "api currently supports at most versions %s and %s", StandardVersion, StandardVersion1_1)
+		}
+		seenVersions := make(map[string]bool, len(entries))
+		var chosen *Declaration
+		for _, entry := range entries {
+			var candidate Declaration
+			if err := json.Unmarshal(entry, &candidate); err != nil {
+				return err
+			}
+			ver := candidate.Version
+			if ver == "1" {
+				ver = StandardVersion
+			}
+			if ver != "" && !IsSupportedVersion(ver) {
+				return invalid("unsupported_version", "$.version", "unsupported Multidex standard version %q", candidate.Version)
+			}
+			if len(entries) > 1 && !IsSupportedVersion(ver) {
+				return invalid("unsupported_version", "$.version", "unsupported Multidex standard version %q", candidate.Version)
+			}
+			if seenVersions[ver] {
+				return invalid("unsupported_version", "$", "duplicate Multidex standard version %q in api list", ver)
+			}
+			seenVersions[ver] = true
+			if chosen == nil || ver == StandardVersion1_1 {
+				copyDecl := candidate
+				chosen = &copyDecl
+			}
+		}
+		c.Declaration = chosen
+		return nil
 	}
 	if err := json.Unmarshal(raw, &declaration); err != nil {
 		return err
+	}
+	if declaration.Version == StandardVersion1_1 {
+		return invalid("unsupported_version", "$", "Multidex 1.1 declarations must use the api list")
 	}
 	c.Declaration = &declaration
 	return nil

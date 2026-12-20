@@ -298,6 +298,10 @@ func (h *agentToolHost) list(args map[string]interface{}, mode string) (interfac
 			if entry.PackageType != "" {
 				item["package_type"] = entry.PackageType
 			}
+			item["console_supported"] = entry.ConsoleSupported
+			if entry.ProtocolVersion != "" {
+				item["protocol_version"] = entry.ProtocolVersion
+			}
 			item["description"] = agentDiscoverySummary(entry.Description, 240)
 			preview := h.moduleDiscoveryPreview(views, query)
 			item["capabilities_preview"] = preview
@@ -373,6 +377,15 @@ func (h *agentToolHost) describe(args map[string]interface{}, mode string) (inte
 		result["api_status"] = agentAPIStatus(entry)
 		if entry.API == nil && entry.APIError != "" {
 			result["api_error"] = agentIndexTitle(entry.APIError)
+		}
+	}
+	if mode == "tools/8" {
+		result["console_supported"] = entry.ConsoleSupported
+		if entry.ProtocolVersion != "" {
+			result["protocol_version"] = entry.ProtocolVersion
+		}
+		if entry.ConsoleContract != nil {
+			result["console_contract"] = entry.ConsoleContract
 		}
 	}
 	return result, nil

@@ -1413,6 +1413,7 @@ func (s *Server) setupRoutes(webFS fs.FS) {
 	s.mux.HandleFunc("POST /api/v1/modules/{name}/stop", s.handleStopModule)
 	s.mux.HandleFunc("PUT /api/v1/modules/{name}/autostart", s.handleModuleAutostart)
 	s.mux.HandleFunc("GET /api/v1/modules/{name}/logs", s.handleModuleLogs)
+	s.mux.HandleFunc("GET /api/v1/modules/{name}/console", s.handleModuleConsoleCapability)
 	s.mux.HandleFunc("GET /api/v1/modules/{name}/config", s.handleGetModuleConfig)
 	s.mux.HandleFunc("GET /api/v1/modules/{name}/execution", s.handleGetModuleExecution)
 	s.mux.HandleFunc("PUT /api/v1/modules/{name}/execution", s.handlePutModuleExecution)

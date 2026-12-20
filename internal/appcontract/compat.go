@@ -30,6 +30,11 @@ func CheckCompatible(previous, next *Declaration) error {
 		}
 		return nil
 	}
+	if previous.Console != nil && previous.Console.Supported {
+		if next.Console == nil || !next.Console.Supported {
+			return fmt.Errorf("breaking_console_removed: published console support cannot be removed")
+		}
+	}
 	nextTools := make(map[string]Tool, len(next.Tools))
 	for _, tool := range next.Tools {
 		nextTools[tool.Name] = tool

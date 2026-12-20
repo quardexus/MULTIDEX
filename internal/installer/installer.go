@@ -225,6 +225,16 @@ func validateManifestContract(m *Manifest, draft bool) error {
 			return fmt.Errorf("native console declaration requires an executable or command")
 		}
 	}
+	if m.API != nil && m.API.Current() != nil && m.API.Current().Console != nil {
+		apiConsole := m.API.Current().Console
+		manifestInteractive := m.Console != nil && m.Console.Interactive()
+		if apiConsole.Supported && !manifestInteractive {
+			return fmt.Errorf("api console.supported requires an interactive consolekit declaration")
+		}
+		if m.Console != nil && apiConsole.Supported != manifestInteractive {
+			return fmt.Errorf("api console.supported (%v) disagrees with console declaration (%v)", apiConsole.Supported, manifestInteractive)
+		}
+	}
 	if err := validateRuntimeStateFiles(m); err != nil {
 		return err
 	}

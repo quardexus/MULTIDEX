@@ -14,7 +14,7 @@ import (
 // graphical UI changed too.
 var terminalCatalog = map[string]map[string]string{
 	"en": {
-		"nav.library": "Library", "nav.providers": "Providers", "nav.sharing": "Sharing", "nav.settings": "Settings",
+		"nav.library": "Library", "nav.agent": "Agent", "nav.providers": "Providers", "nav.sharing": "Sharing", "nav.settings": "Settings",
 		"tab.overview": "Overview", "tab.logs": "Logs", "tab.details": "Details", "tab.config": "Config",
 		"tab.group": "Group", "tab.versions": "Versions", "tab.permissions": "API access",
 		"settings.title": "PLATFORM CONTROL", "settings.language": "Terminal language",
@@ -24,7 +24,7 @@ var terminalCatalog = map[string]map[string]string{
 		"footer.quit": "q quit", "language.en": "English", "language.ru": "Russian",
 	},
 	"ru": {
-		"nav.library": "Библиотека", "nav.providers": "Провайдеры", "nav.sharing": "Общий доступ", "nav.settings": "Настройки",
+		"nav.library": "Библиотека", "nav.agent": "Агент", "nav.providers": "Провайдеры", "nav.sharing": "Общий доступ", "nav.settings": "Настройки",
 		"tab.overview": "Обзор", "tab.logs": "Логи", "tab.details": "Сведения", "tab.config": "Конфигурация",
 		"tab.group": "Группа", "tab.versions": "Версии", "tab.permissions": "Доступ API",
 		"settings.title": "УПРАВЛЕНИЕ ПЛАТФОРМОЙ", "settings.language": "Язык терминала",

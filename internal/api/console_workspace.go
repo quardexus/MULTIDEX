@@ -85,6 +85,10 @@ func (workspace *consoleWorkspace) Snapshot(ctx context.Context) (consoleui.Work
 		})
 	}
 	for _, local := range inference.ProbeLocalServers(ctx) {
+		out.AllLocalCLIProviders = append(out.AllLocalCLIProviders, consoleui.Provider{
+			ID: "local:" + local.ID, Type: "local", Surface: "local", Name: local.Name,
+			BaseURL: local.BaseURL, Available: local.Alive,
+		})
 		if local.Alive {
 			out.Providers = append(out.Providers, consoleui.Provider{
 				ID: "local:" + local.ID, Type: "local", Surface: "local", Name: local.Name,
@@ -109,6 +113,13 @@ func (workspace *consoleWorkspace) Snapshot(ctx context.Context) (consoleui.Work
 		})
 	}
 	for _, cli := range inference.DetectCLIAgentsCached(ctx) {
+		if cli.ID == "gemini" {
+			continue
+		}
+		out.AllLocalCLIProviders = append(out.AllLocalCLIProviders, consoleui.Provider{
+			ID: "cli:" + cli.ID, Type: "cli", Surface: string(cli.Surface), Name: cli.Name,
+			Available: cli.Detected && cli.Supported, Note: cli.Note,
+		})
 		if !cli.Detected {
 			continue
 		}
@@ -452,8 +463,9 @@ func (workspace *consoleWorkspace) DecideModuleConsent(ctx context.Context, cons
 	}, nil, workspace.server.handleBusPutConsent)
 }
 
-func (workspace *consoleWorkspace) SetAuthorName(_ context.Context, name string) error {
-	return workspace.server.providers.Store().SetAuthorName(name)
+func (workspace *consoleWorkspace) SetAuthorName(ctx context.Context, name string) error {
+	return invokeConsoleHandler(ctx, http.MethodPut, "/api/v1/agent/identity",
+		map[string]interface{}{"author_name": name}, nil, workspace.server.handleAgentIdentity)
 }
 
 // SaveHostSettings deliberately enters through the same compiled handler as

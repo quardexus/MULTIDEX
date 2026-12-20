@@ -40,8 +40,11 @@ type App struct {
 	PackageType string   `json:"package_type,omitempty"`
 	Description string   `json:"description,omitempty"`
 	Icon        string   `json:"icon,omitempty"`
-	Category    string   `json:"category,omitempty"`
-	Platforms   []string `json:"platforms,omitempty"`
+	Category         string                       `json:"category,omitempty"`
+	Platforms        []string                     `json:"platforms,omitempty"`
+	ConsoleSupported bool                         `json:"console_supported"`
+	ProtocolVersion  string                       `json:"protocol_version,omitempty"`
+	ConsoleContract  *appcontract.ConsoleContract `json:"console_contract,omitempty"`
 }
 
 func (r *Registry) SetSigned(name string, signed bool) {
@@ -118,9 +121,24 @@ func (r *Registry) RegisterManifest(manifest installer.Manifest) App {
 	if modulekind.Validate(kind) != nil {
 		kind = "" // Never advertise an unsupported classification as a known type.
 	}
+	protocolVersion := ""
+	var consoleContract *appcontract.ConsoleContract
+	if decl := manifest.API.Current(); decl != nil {
+		protocolVersion = decl.Version
+		if decl.Console != nil {
+			cp := *decl.Console
+			cp.Features = append([]string(nil), decl.Console.Features...)
+			consoleContract = &cp
+		}
+	}
+	consoleSupported := manifest.Console != nil && manifest.Console.Interactive()
+	if consoleContract != nil {
+		consoleSupported = consoleContract.Supported && consoleSupported
+	}
 	entry := r.register(App{Name: manifest.Name, Title: manifest.DisplayName, Version: manifest.Version,
 		PackageType: kind, Description: sanitizeAuthorText(manifest.Description), Icon: manifest.Icon,
-		Category: sanitizeAuthorText(manifest.Category), Platforms: append([]string(nil), manifest.Platforms...)}, manifest.Name, manifest.API.Current())
+		Category: sanitizeAuthorText(manifest.Category), Platforms: append([]string(nil), manifest.Platforms...),
+		ConsoleSupported: consoleSupported, ProtocolVersion: protocolVersion, ConsoleContract: consoleContract}, manifest.Name, manifest.API.Current())
 	entry.Platforms = append([]string(nil), entry.Platforms...)
 	return entry
 }

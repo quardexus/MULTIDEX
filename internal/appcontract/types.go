@@ -9,6 +9,9 @@ import "fmt"
 
 const (
 	StandardVersion       = "1.0"
+	StandardVersion1_1    = "1.1"
+	LatestStandardVersion = StandardVersion1_1
+	MaxConsoleFeatures    = 16
 	MaxTools              = 32
 	MaxSkills             = 16
 	MaxSkillSteps         = 16
@@ -24,19 +27,36 @@ const (
 	MaxSkillTimeoutMS     = 60 * 60 * 1000
 )
 
+// IsSupportedVersion reports whether version is a Multidex API standard
+// version understood by this host.
+func IsSupportedVersion(version string) bool {
+	return version == StandardVersion || version == StandardVersion1_1
+}
+
+// ConsoleContract declares whether a module exposes a native interactive
+// console interface under Multidex standard version 1.1.
+type ConsoleContract struct {
+	Supported bool     `json:"supported"`
+	Mode      string   `json:"mode,omitempty"`     // "native" when supported
+	Renderer  string   `json:"renderer,omitempty"` // "pseudographic" | "plain"
+	Endpoint  string   `json:"endpoint,omitempty"` // optional probe path; defaults to "/_dexus/console"
+	Features  []string `json:"features,omitempty"` // optional capability tokens (max 16)
+}
+
 // Declaration describes an application's capabilities in one version of the
 // Multidex standard. Version is not the application package version.
 type Declaration struct {
-	Version     string  `json:"version"`
-	Transport   string  `json:"transport"`
-	HTTPBase    string  `json:"http_base,omitempty"`
-	StartOnCall bool    `json:"start_on_call,omitempty"`
-	Background  bool    `json:"background,omitempty"`
-	Skill       string  `json:"skill,omitempty"`
-	Tools       []Tool  `json:"tools"`
-	Skills      []Skill `json:"skills,omitempty"`
-	Events      []Event `json:"events,omitempty"`
-	Uses        []Use   `json:"uses,omitempty"`
+	Version     string           `json:"version"`
+	Transport   string           `json:"transport"`
+	HTTPBase    string           `json:"http_base,omitempty"`
+	StartOnCall bool             `json:"start_on_call,omitempty"`
+	Background  bool             `json:"background,omitempty"`
+	Skill       string           `json:"skill,omitempty"`
+	Console     *ConsoleContract `json:"console,omitempty"`
+	Tools       []Tool           `json:"tools"`
+	Skills      []Skill          `json:"skills,omitempty"`
+	Events      []Event          `json:"events,omitempty"`
+	Uses        []Use            `json:"uses,omitempty"`
 }
 
 type Tool struct {

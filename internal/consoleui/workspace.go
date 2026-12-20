@@ -101,10 +101,11 @@ func plainPublisherName(name string) string {
 // WorkspaceSnapshot is a secret-free view of host configuration. API keys
 // are write-only: HasKey tells the TUI whether one is already stored.
 type WorkspaceSnapshot struct {
-	Providers []Provider
-	Identity  IdentitySettings
-	Host      HostSettings
-	Sharing   SharingSettings
+	Providers            []Provider
+	AllLocalCLIProviders []Provider
+	Identity             IdentitySettings
+	Host                 HostSettings
+	Sharing              SharingSettings
 }
 
 // IdentitySettings contains the publisher name used when signing packages and,

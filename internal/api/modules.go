@@ -2498,8 +2498,20 @@ func (s *Server) enrichModulesWithStoreMetadata(mods []dexussrv.ModuleInfo) []ma
 		} else {
 			item["runtime"] = "native"
 		}
+		if mod.Console != nil && mod.Console.Interactive() {
+			item["console_supported"] = true
+		} else {
+			item["console_supported"] = false
+		}
+		item["protocol_version"] = appcontract.StandardVersion
 		if s.appRegistry != nil {
 			if app, ok := s.appRegistry.Describe(mod.Name); ok {
+				if app.ProtocolVersion != "" {
+					item["protocol_version"] = app.ProtocolVersion
+				}
+				if app.ConsoleContract != nil {
+					item["console_supported"] = app.ConsoleSupported
+				}
 				// Registry entries are derived from the committed installed manifest,
 				// including when archiving failed or an older release was activated.
 				// The archive supplies only latest_version, never live presentation.
