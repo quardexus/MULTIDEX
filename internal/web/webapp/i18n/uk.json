@@ -509,7 +509,7 @@
   "settings.language_desc": "Мова інтерфейсу",
   "settings.theme": "Тема",
   "settings.theme_desc": "Колірна палітра інтерфейсу",
-  "settings.theme_quardex": "Quardex",
+  "settings.theme_default": "За замовчуванням",
   "settings.theme_dark": "Темна",
   "settings.theme_light": "Світла",
   "settings.engine_port": "Порт",

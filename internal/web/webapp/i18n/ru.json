@@ -525,7 +525,7 @@
   "settings.language_desc": "Язык интерфейса",
   "settings.theme": "Тема",
   "settings.theme_desc": "Цветовая палитра интерфейса",
-  "settings.theme_quardex": "Quardex",
+  "settings.theme_default": "По умолчанию",
   "settings.theme_dark": "Тёмная",
   "settings.theme_light": "Светлая",
   "settings.engine_port": "Порт",

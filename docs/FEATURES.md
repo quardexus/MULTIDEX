@@ -43,7 +43,7 @@ On desktop viewports, open application tabs can be tiled side-by-side or stacked
 ### Themes, Localization, System Tray & Responsive Phone Layout
 
 - **20 Interface Languages**: switchable live under **Settings → Language** with no restart required.
-- **Themes**: **Quardex** (default), **Dark**, and **Light**; theme and language changes propagate live to open application frames via `mdx.onContextChange`.
+- **Themes**: **Default** (protocol id `quardex`), **Dark**, and **Light**; theme and language changes propagate live to open application frames via `mdx.onContextChange`.
 - **Close to Tray**: enabled by default (**Settings → Close to tray**). Closing the desktop window keeps Multidex, running apps, and scheduled tasks active in the system tray (Open / Exit). Relaunching the executable restores the existing window.
 - **Phone / Narrow Layout** (`≤ 767 px` width or small touch viewports): switches to a top header with Menu and AI toggles, slide-out navigation drawer, full-screen app view, and full-screen AI chat. Desktop split panes return automatically when resized wider.
 

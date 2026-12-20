@@ -509,7 +509,7 @@
   "settings.language_desc": "Sprache der Oberfläche",
   "settings.theme": "Design",
   "settings.theme_desc": "Farbpalette der Oberfläche",
-  "settings.theme_quardex": "Quardex",
+  "settings.theme_default": "Standard",
   "settings.theme_dark": "Dunkel",
   "settings.theme_light": "Hell",
   "settings.engine_port": "Port",

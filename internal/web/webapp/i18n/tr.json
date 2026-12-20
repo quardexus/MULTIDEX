@@ -509,7 +509,7 @@
   "settings.language_desc": "Arayüz dili",
   "settings.theme": "Tema",
   "settings.theme_desc": "Arayüz renk paleti",
-  "settings.theme_quardex": "Quardex",
+  "settings.theme_default": "Varsayılan",
   "settings.theme_dark": "Koyu",
   "settings.theme_light": "Açık",
   "settings.engine_port": "Port",

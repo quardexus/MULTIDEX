@@ -509,7 +509,7 @@
   "settings.language_desc": "Idioma de la interfaz",
   "settings.theme": "Tema",
   "settings.theme_desc": "Paleta de colores de la interfaz",
-  "settings.theme_quardex": "Quardex",
+  "settings.theme_default": "Predeterminado",
   "settings.theme_dark": "Oscuro",
   "settings.theme_light": "Claro",
   "settings.engine_port": "Puerto",

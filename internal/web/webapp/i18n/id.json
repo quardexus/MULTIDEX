@@ -509,7 +509,7 @@
   "settings.language_desc": "Bahasa antarmuka",
   "settings.theme": "Tema",
   "settings.theme_desc": "Palet warna antarmuka",
-  "settings.theme_quardex": "Quardex",
+  "settings.theme_default": "Default",
   "settings.theme_dark": "Gelap",
   "settings.theme_light": "Terang",
   "settings.engine_port": "Port",

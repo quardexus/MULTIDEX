@@ -509,7 +509,7 @@
   "settings.language_desc": "インターフェースの言語",
   "settings.theme": "テーマ",
   "settings.theme_desc": "インターフェースの配色",
-  "settings.theme_quardex": "Quardex",
+  "settings.theme_default": "デフォルト",
   "settings.theme_dark": "ダーク",
   "settings.theme_light": "ライト",
   "settings.engine_port": "ポート",

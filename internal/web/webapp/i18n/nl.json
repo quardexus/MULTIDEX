@@ -509,7 +509,7 @@
   "settings.language_desc": "Taal van de interface",
   "settings.theme": "Thema",
   "settings.theme_desc": "Kleurenpalet van de interface",
-  "settings.theme_quardex": "Quardex",
+  "settings.theme_default": "Standaard",
   "settings.theme_dark": "Donker",
   "settings.theme_light": "Licht",
   "settings.engine_port": "Poort",

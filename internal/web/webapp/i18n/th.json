@@ -509,7 +509,7 @@
   "settings.language_desc": "ภาษาของอินเทอร์เฟซ",
   "settings.theme": "ธีม",
   "settings.theme_desc": "ชุดสีของอินเทอร์เฟซ",
-  "settings.theme_quardex": "Quardex",
+  "settings.theme_default": "ค่าเริ่มต้น",
   "settings.theme_dark": "มืด",
   "settings.theme_light": "สว่าง",
   "settings.engine_port": "พอร์ต",

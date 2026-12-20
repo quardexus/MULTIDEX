@@ -509,7 +509,7 @@
   "settings.language_desc": "界面语言",
   "settings.theme": "主题",
   "settings.theme_desc": "界面配色",
-  "settings.theme_quardex": "Quardex",
+  "settings.theme_default": "默认",
   "settings.theme_dark": "深色",
   "settings.theme_light": "浅色",
   "settings.engine_port": "端口",

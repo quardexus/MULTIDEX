@@ -525,7 +525,7 @@
   "settings.language_desc": "Interface language",
   "settings.theme": "Theme",
   "settings.theme_desc": "Interface color palette",
-  "settings.theme_quardex": "Quardex",
+  "settings.theme_default": "Default",
   "settings.theme_dark": "Dark",
   "settings.theme_light": "Light",
   "settings.engine_port": "Port",

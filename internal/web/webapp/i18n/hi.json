@@ -509,7 +509,7 @@
   "settings.language_desc": "इंटरफ़ेस की भाषा",
   "settings.theme": "थीम",
   "settings.theme_desc": "इंटरफ़ेस रंग पैलेट",
-  "settings.theme_quardex": "Quardex",
+  "settings.theme_default": "डिफ़ॉल्ट",
   "settings.theme_dark": "डार्क",
   "settings.theme_light": "लाइट",
   "settings.engine_port": "पोर्ट",

@@ -509,7 +509,7 @@
   "settings.language_desc": "لغة الواجهة",
   "settings.theme": "السمة",
   "settings.theme_desc": "لوحة ألوان الواجهة",
-  "settings.theme_quardex": "Quardex",
+  "settings.theme_default": "افتراضي",
   "settings.theme_dark": "داكن",
   "settings.theme_light": "فاتح",
   "settings.engine_port": "المنفذ",

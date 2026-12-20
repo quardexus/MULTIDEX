@@ -509,7 +509,7 @@
   "settings.language_desc": "ইন্টারফেসের ভাষা",
   "settings.theme": "থিম",
   "settings.theme_desc": "ইন্টারফেস রঙের প্যালেট",
-  "settings.theme_quardex": "Quardex",
+  "settings.theme_default": "ডিফল্ট",
   "settings.theme_dark": "ডার্ক",
   "settings.theme_light": "লাইট",
   "settings.engine_port": "পোর্ট",
