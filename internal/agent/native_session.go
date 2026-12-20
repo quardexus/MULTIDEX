@@ -11,8 +11,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"sync"
 	"time"
+
+	"github.com/quardexus/multidex/internal/inference"
 )
 
 // A native binding records which native CLI session (Claude Code, Codex CLI,
@@ -47,9 +50,24 @@ const (
 )
 
 var nativeUUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+var acpNativeKindPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
+var acpNativeSessionIDPattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
+
+// nativeArchiveSupportedProvider names the four native CLIs that ship local
+// session archives and exact session import.
+func nativeArchiveSupportedProvider(provider string) bool {
+	switch provider {
+	case "cli:claude", "cli:codex", "cli:agy", "cli:cursor":
+		return true
+	default:
+		return false
+	}
+}
 
 // nativeKindFor maps a turn's provider to the CLI kind that keeps a native
-// session. Managed GUI sessions have a separate non-UUID lifecycle.
+// session. Managed GUI sessions have a separate non-UUID lifecycle; ACP v1
+// registry/config agents keep opaque ACP session IDs through the same binding
+// mechanism.
 func nativeKindFor(provider string) string {
 	switch provider {
 	case "cli:claude":
@@ -60,6 +78,9 @@ func nativeKindFor(provider string) string {
 		return "agy"
 	case "cli:cursor":
 		return "cursor"
+	}
+	if id, ok := strings.CutPrefix(provider, "cli:"); ok && acpNativeKindPattern.MatchString(id) && inference.IsKnownACPAgent(id) {
+		return id
 	}
 	return ""
 }
@@ -227,7 +248,7 @@ func cloneNativeBinding(b nativeBinding) nativeBinding {
 
 func validNativeBinding(b nativeBinding, kind string) bool {
 	if b.Schema != nativeBindingSchema || b.Kind != kind || b.Generation == 0 || !filepath.IsAbs(b.CWD) ||
-		b.NativeID != "" && !canonicalNativeID(b.NativeID) || b.Fingerprint.Protocol == "" || len(b.Retired) > nativeRetiredLimit {
+		b.NativeID != "" && !validNativeBindingSessionID(kind, b.NativeID) || b.Fingerprint.Protocol == "" || len(b.Retired) > nativeRetiredLimit {
 		return false
 	}
 	switch b.State {
@@ -255,11 +276,21 @@ func validNativeBinding(b nativeBinding, kind string) bool {
 		return false
 	}
 	for _, retired := range b.Retired {
-		if !canonicalNativeID(retired.NativeID) || retired.Generation == 0 || retired.Reason == "" {
+		if !validNativeBindingSessionID(kind, retired.NativeID) || retired.Generation == 0 || retired.Reason == "" {
 			return false
 		}
 	}
 	return true
+}
+
+func validNativeBindingSessionID(kind, id string) bool {
+	if nativeArchiveSupportedProvider("cli:"+kind) || nativeImportedProvider("cli:"+kind) {
+		return canonicalNativeID(id)
+	}
+	if acpNativeKindPattern.MatchString(kind) && inference.IsKnownACPAgent(kind) {
+		return acpNativeSessionIDPattern.MatchString(id) && id != "00000000-0000-0000-0000-000000000000"
+	}
+	return false
 }
 
 func canonicalNativeID(id string) bool {
@@ -267,7 +298,8 @@ func canonicalNativeID(id string) bool {
 }
 
 func (s *diskStore) nativeBindingPath(sessionID, kind string) (string, error) {
-	if !sessionName.MatchString(sessionID) || !nativeImportedProvider("cli:"+kind) {
+	allowed := nativeImportedProvider("cli:"+kind) || (acpNativeKindPattern.MatchString(kind) && inference.IsKnownACPAgent(kind))
+	if !sessionName.MatchString(sessionID) || !allowed {
 		return "", fmt.Errorf("invalid native binding identity")
 	}
 	return filepath.Join(s.root, sessionID, "native", kind+".json"), nil

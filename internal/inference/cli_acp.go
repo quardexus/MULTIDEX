@@ -16,11 +16,17 @@ import (
 
 func isRetiredCLIProvider(id string) bool {
 	switch id {
-	case "codex-gui", "cursor-gui", "antigravity":
+	case "codex-gui", "cursor-gui", "antigravity", "gemini", "gemini-cli":
 		return true
 	default:
 		return false
 	}
+}
+
+// IsKnownACPAgent reports whether id belongs to a supported ACP Registry /
+// acp.json CLI agent (excluding retired providers and native CLIs).
+func IsKnownACPAgent(id string) bool {
+	return isKnownACPAgent(id)
 }
 
 func isKnownACPAgent(id string) bool {

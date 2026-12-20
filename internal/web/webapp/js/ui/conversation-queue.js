@@ -25,7 +25,7 @@ export function createConversationQueue({composer,api,t,onChange,onError,onEffor
     if(adjustment?.reason!=='active_turn_effort_locked'||typeof adjustment.requested!=='string'||typeof adjustment.applied!=='string'||
       adjustment.requested===adjustment.applied||typeof adjustment.provider!=='string'||!adjustment.provider)return;
     const label=value=>value||t('agent.effort_default','default').toLocaleLowerCase();
-    const providers={'cli:codex':'Codex','cli:claude':'Claude Code','cli:gemini':'Gemini CLI','cli:agy':'Antigravity'};
+    const providers={'cli:codex':'Codex','cli:claude':'Claude Code','cli:agy':'Antigravity'};
     const values={requested:label(adjustment.requested),applied:label(adjustment.applied),provider:providers[adjustment.provider]||adjustment.provider};
     const message=t('agent.queue_steer_effort_adjusted','Message effort changed from {requested} to {applied}: {provider} cannot change effort during the current turn. The message was added to that turn.')
       .replace(/\{(requested|applied|provider)\}/g,(_,name)=>values[name]);

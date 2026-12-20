@@ -171,7 +171,7 @@ func (s *Service) nativeHostRootArchive(sessionID string, turn Turn, binding *na
 		input.SessionID != sessionID || input.TurnID != turn.ID || input.TurnNumber != turn.Number ||
 		input.Provider != "cli:"+binding.Kind || input.Provider != turn.Provider || input.Model != turn.Model || input.Model != binding.Fingerprint.Model ||
 		(input.ManagedTools != (binding.Fingerprint.Policy == "managed")) || input.Context == nil || input.Context.Native == nil || terminal.Native == nil ||
-		terminal.Native.ID != binding.NativeID || !canonicalNativeID(terminal.Native.ID) {
+		terminal.Native.ID != binding.NativeID || !validNativeBindingSessionID(binding.Kind, terminal.Native.ID) {
 		return nil
 	}
 	native := input.Context.Native

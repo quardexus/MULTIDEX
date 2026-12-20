@@ -176,7 +176,7 @@ func (source agentCatalogSource) entries(ctx context.Context, kind string) []age
 				continue
 			}
 			native := agent.ID == "codex" || agent.ID == "claude" || agent.ID == "agy" || agent.ID == "cursor"
-			isACP := agent.Protocol == agentkit.ProtocolACP
+			isACP := agent.Protocol == agentkit.ProtocolACP && inference.IsKnownACPAgent(agent.ID)
 			if !native && !isACP {
 				continue
 			}

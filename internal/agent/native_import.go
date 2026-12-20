@@ -81,7 +81,7 @@ func (s *Service) importNativeSession(ctx context.Context, owner AgentOwner, inp
 	if !exists || source.Owner != owner {
 		return "", false, &Error{Code: "not_found", Detail: "native source not found"}
 	}
-	if nativeKindFor(source.Provider) == "" {
+	if !nativeArchiveSupportedProvider(source.Provider) {
 		return "", false, &Error{Code: "capability_unsupported", Detail: "this provider is no longer supported for native connections; existing local history remains available"}
 	}
 	s.instances.Lock()
@@ -228,7 +228,7 @@ func (s *Service) nativeImportAdmissionError(conv *conversation, request SendReq
 	if conv.meta.Native == nil {
 		return nil
 	}
-	if nativeKindFor(conv.meta.Native.Provider) == "" {
+	if !nativeArchiveSupportedProvider(conv.meta.Native.Provider) {
 		return &Error{Code: "capability_unsupported", Detail: "this provider is no longer supported for native continuation; existing local history remains available"}
 	}
 	if !s.nativeEnabled() {
@@ -276,7 +276,7 @@ func (s *Service) replayNativeImport(ctx context.Context, owner AgentOwner, inpu
 	if matched == nil {
 		return "", false, nil
 	}
-	if nativeKindFor(matched.meta.Native.Provider) == "" {
+	if !nativeArchiveSupportedProvider(matched.meta.Native.Provider) {
 		return "", true, &Error{Code: "capability_unsupported", Detail: "this provider is no longer supported for native connections; existing local history remains available"}
 	}
 	s.loadPrepared(matched)
@@ -317,7 +317,7 @@ func fillNativeWorkspace(descriptor *agentkit.NativeSessionDescriptor, fallback 
 func (s *Service) initializeLegacyNativeConnection(conv *conversation) error {
 	conv.mu.Lock()
 	origin := conv.meta.Native
-	unused := origin != nil && nativeKindFor(origin.Provider) != "" && conv.nativeImport != nil && conv.nativeImport.Status.State != "ready" &&
+	unused := origin != nil && nativeArchiveSupportedProvider(origin.Provider) && conv.nativeImport != nil && conv.nativeImport.Status.State != "ready" &&
 		len(conv.turns) == 0 && conv.active == nil && conv.storageError == "" && conv.pendingWrite == nil
 	conv.mu.Unlock()
 	if !unused {

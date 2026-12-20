@@ -216,7 +216,7 @@ func (s *Service) DiscoverNativeSessions(ctx context.Context, owner AgentOwner, 
 	if owner != MainAgentOwner() {
 		return NativeSourcesPage{}, &Error{Code: "not_found", Detail: "native session catalogue not found"}
 	}
-	if nativeKindFor(provider) == "" || s.deps.NativeArchives == nil {
+	if !nativeArchiveSupportedProvider(provider) || s.deps.NativeArchives == nil {
 		return NativeSourcesPage{}, &Error{Code: "capability_unsupported", Detail: "provider does not expose a native session archive"}
 	}
 	archive, err := s.deps.NativeArchives(ctx, provider)
@@ -303,7 +303,7 @@ func (s *Service) AssignNativeSourceWorkspace(ctx context.Context, sourceID stri
 	if !ok || source.Owner != MainAgentOwner() {
 		return NativeSourceView{}, &Error{Code: "not_found", Detail: "native source not found"}
 	}
-	if nativeKindFor(source.Provider) == "" {
+	if !nativeArchiveSupportedProvider(source.Provider) {
 		return NativeSourceView{}, &Error{Code: "capability_unsupported", Detail: "this provider is no longer supported for native connections"}
 	}
 	assignedID := nativeSourceID(owner, source.Provider, source.Descriptor.Ref)
@@ -353,7 +353,7 @@ func (s *Service) AssignedNativeSources(owner AgentOwner, cursor string, limit i
 		return page, &Error{Code: "invalid", Detail: "native source limit must be 1..200"}
 	}
 	for _, source := range s.nativeImports.sources {
-		if source.Owner != owner || nativeKindFor(source.Provider) == "" {
+		if source.Owner != owner || !nativeArchiveSupportedProvider(source.Provider) {
 			continue
 		}
 		claim, owned := s.nativeImports.claims[nativeRefKey(source.Descriptor.Ref)]
