@@ -37,8 +37,12 @@ A runtime-only dotnet installation can be attached for running packages but is
 never offered as a build SDK. Source include/omit works for both profiles.
 Other frameworks and NativeAOT remain explicit unsupported profile choices.
 
-Listen on the host-assigned PORT, root GET /health, GUI / and business /api.
-Read build/server for full HTTP, module-relative asset URLs, initialization and
-data contracts. Declare useful module API 1.0 methods for agent/intermodule access.
+Listen on the host-assigned PORT, root GET /health, GUI / and business /api
+(Multidex reverse-proxies /v1/<app-name>/* stripping that prefix without
+rewriting bodies or redirects). In frontend HTML/JS/CSS use module-relative URLs
+(fetch('api/...'), src="app.js" — never leading /api/... or /app.js), and avoid
+HTML response compression or root-absolute redirects. Read build/server for full
+HTTP, reverse-proxy, initialization and data contracts. Declare useful module
+API ("1.0" or "1.1") methods for agent/intermodule access.
 Pass plan_ref/plan_revision to apps.stage and apps.build; source omission is an explicit
 project choice and never an automatic consequence of compiled output.

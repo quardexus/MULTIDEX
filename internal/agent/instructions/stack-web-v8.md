@@ -12,12 +12,12 @@ transpile TypeScript, or invoke a frontend framework's build script. Supply
 already built browser assets or choose a registered build profile that actually
 supports the requested framework. Do not ship TS source as executable browser JS.
 
-The host serves the GUI at /v1/<app>/ and injects mdx context/SDK. Apply the
+The host serves the GUI at /modules/<app-name>/ (or /_multidex/frame/<key>/modules/<app-name>/ over LAN/tunnel) and injects mdx context/SDK. Keep all script, stylesheet and asset URLs relative (app.js, styles.css — never leading /app.js), avoid history.pushState to root paths and <base> (blocked by CSP), and guard any localStorage access with try/catch for opaque network frames. Apply the
 initial theme/language and keep onContextChange subscribed; app-popups has
 the exact rules. Static Web has no assigned PORT, module /health or /api listener;
 build/server applies only to backend profiles.
 
-Optional declared frame API methods use module API 1.0 and mdx.registerTool.
+Optional declared frame API methods use module API ("1.0" or "1.1") and mdx.registerTool.
 Read app-api/app-tools when useful features should be callable by the main
 agent or other modules. A visible button is not a declared API. Included sources
 are the default; explicit omission never removes JS/CSS/images needed at runtime.

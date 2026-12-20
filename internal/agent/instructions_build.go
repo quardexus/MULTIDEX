@@ -148,7 +148,7 @@ func toolDefinitions(mode string) []json.RawMessage {
 						"targets":    map[string]interface{}{"type": "array", "minItems": 1, "maxItems": 3, "items": map[string]interface{}{"type": "string", "enum": []string{"windows-amd64", "windows-arm64", "linux-amd64", "linux-arm64", "darwin-amd64", "darwin-arm64"}}, "description": "Go only: exact targets, one architecture per OS, including this host."},
 					},
 				}
-				properties["api"] = map[string]interface{}{"type": "array", "minItems": 1, "maxItems": 1, "items": map[string]interface{}{"type": "object", "properties": map[string]interface{}{"version": map[string]interface{}{"type": "string", "const": "1.0"}}, "required": []string{"version"}, "additionalProperties": true}, "description": "Complete manifest API list: one contract with version \"1.0\" (see app-api). Omit to keep the declarations."}
+				properties["api"] = map[string]interface{}{"type": "array", "minItems": 1, "maxItems": 2, "items": map[string]interface{}{"type": "object", "properties": map[string]interface{}{"version": map[string]interface{}{"type": "string", "enum": []string{"1.0", "1.1"}}}, "required": []string{"version"}, "additionalProperties": true}, "description": "Complete manifest API list: one or two contracts with version \"1.0\" and/or \"1.1\" (see app-api). Omit to keep the declarations."}
 				withCurrentReplaceEdits(descriptor)
 				out[i], _ = json.Marshal(descriptor)
 			}
@@ -459,22 +459,24 @@ func readDevelopmentInstruction(topic, mode string) (json.RawMessage, error) {
 		path, version = "instructions/environments-v8.md", "r8-environments/6"
 	}
 	if topic == "build" && hasAutomaticMemory(mode) {
-		path, version = "instructions/build-v8.md", "r8-build/21"
+		path, version = "instructions/build-v8.md", "r8-build/22"
 	}
 	if isBuildInstructionLeaf(topic) && hasAutomaticMemory(mode) {
 		path, version = "instructions/"+strings.ReplaceAll(topic, "/", "-")+"-v8.md", "r8-"+topic+"/1"
 		if topic == "build/server" {
 			// 2: register POST /_dexus/init with its explicit HTTP method.
-			version = "r8-build/server/2"
+			// 3: explicit reverse-proxy contract (prefix stripping, relative URLs,
+			//    no HTML Content-Encoding or root-absolute redirects, opaque frames).
+			version = "r8-build/server/3"
 		}
 	}
 	if isStackInstructionLeaf(topic) && hasAutomaticMemory(mode) {
-		path, version = "instructions/stack-"+strings.TrimPrefix(topic, "stacks/")+"-v8.md", "r8-"+topic+"/2"
+		path, version = "instructions/stack-"+strings.TrimPrefix(topic, "stacks/")+"-v8.md", "r8-"+topic+"/3"
 		switch topic {
 		case "stacks/dotnet":
-			version = "r8-" + topic + "/3"
-		case "stacks/php", "stacks/jvm":
 			version = "r8-" + topic + "/4"
+		case "stacks/php", "stacks/jvm":
+			version = "r8-" + topic + "/5"
 		}
 	}
 	if isFeatureInstructionTopic(topic) && hasAutomaticMemory(mode) {

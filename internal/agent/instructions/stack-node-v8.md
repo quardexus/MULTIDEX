@@ -19,11 +19,14 @@ JSON without external extends. A Node language label does not mean every Next,
 Vite, Electron or other framework build workflow is implemented; inspect the
 actual profile and outputs before choosing it.
 
-Read build/server for the shared HTTP contract: process.env.PORT is host
-assigned, GET /health at the root returns 2xx only when ready, GUI is /,
-business endpoints are /api.
-Parse URL pathname, allowlist static assets, use relative frontend URLs, and
-never expose the whole package directory. Persistent data uses
+Read build/server for the shared HTTP and reverse-proxy contract: process.env.PORT
+is host assigned, Multidex proxies /v1/<app-name>/* to this listener stripping
+the prefix without rewriting bodies or redirects, GET /health at the root
+returns 2xx only when ready, GUI is /, and business endpoints are /api.
+Parse URL pathname, allowlist static assets, call backend/assets from the
+frontend only via module-relative URLs (fetch('api/...'), src="app.js" — never
+leading /api/... or /app.js), avoid HTML Content-Encoding and root-absolute
+redirects, and never expose the whole package directory. Persistent data uses
 MULTIDEX_APP_DATA_DIR. No manually launched backend or hardcoded port.
 
-Node remains a runtime requirement on the destination. Pure JS/TS packages without native addons or native binaries automatically target all OS/architecture platforms in one build; packages with native .node addons or native binaries remain bound to the build host OS and can add other OS targets on those hosts using preserve_targets. Source omission keeps the JS, bundled output and dependencies necessary to execute. Declare useful module API 1.0 methods for agent/intermodule calls using app-api/app-tools; private /api routes alone are not those declarations.
+Node remains a runtime requirement on the destination. Pure JS/TS packages without native addons or native binaries automatically target all OS/architecture platforms in one build; packages with native .node addons or native binaries remain bound to the build host OS and can add other OS targets on those hosts using preserve_targets. Source omission keeps the JS, bundled output and dependencies necessary to execute. Declare useful module API ("1.0" or "1.1") methods for agent/intermodule calls using app-api/app-tools; private /api routes alone are not those declarations.

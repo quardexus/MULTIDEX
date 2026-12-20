@@ -40,8 +40,11 @@ for root /health, GUI for /, and business responses only under /api routes.
 Explicitly route allowed files; never let the PHP development server expose
 the entire package, source scripts, manifests or persistent user data.
 
-Use module-relative URLs in the GUI. Read build/server for readiness, query
-parameters, conditional authenticated /_dexus/init and MULTIDEX_APP_DATA_DIR. Relative
-runtime assets remain available from the managed working directory.
+Use module-relative URLs in the GUI (fetch('api/...'), src="app.js" — never
+leading /api/... or /app.js): Multidex reverse-proxies /v1/<app-name>/*
+stripping the prefix without rewriting bodies or redirects. Read build/server
+for the full reverse-proxy contract, readiness, query parameters, conditional
+authenticated /_dexus/init and MULTIDEX_APP_DATA_DIR. Relative runtime assets
+remain available from the managed working directory.
 
-PHP is a destination runtime requirement. Pure PHP packages (both multidex.php/http and pure-PHP Composer libraries) automatically target all OS/architecture platforms in one build; packages containing native binaries remain bound to the build host OS and can add other OS targets on those hosts using preserve_targets. The source inclusion default remains include; explicit omission cannot remove executable PHP code. Expose useful module API 1.0 methods via declarations and handlers documented in app-api and app-tools. Docker currently uses the dependency-free HTTP recipe; the Composer profile is native delivery only. Framework capabilities remain explicit choices.
+PHP is a destination runtime requirement. Pure PHP packages (both multidex.php/http and pure-PHP Composer libraries) automatically target all OS/architecture platforms in one build; packages containing native binaries remain bound to the build host OS and can add other OS targets on those hosts using preserve_targets. The source inclusion default remains include; explicit omission cannot remove executable PHP code. Expose useful module API ("1.0" or "1.1") methods via declarations and handlers documented in app-api and app-tools. Docker currently uses the dependency-free HTTP recipe; the Composer profile is native delivery only. Framework capabilities remain explicit choices.

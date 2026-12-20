@@ -22,8 +22,12 @@ compilation alone does not prove portability to another host. SDKs themselves
 must never be copied into the application. Source omission retains installed
 runtime artifacts while removing development source only after explicit choice.
 
-Implement host-assigned PORT, root GET /health, GUI / and business /api routes.
-Read build/server for query parsing, relative URLs, authenticated
-initialization and persistent data. Declare useful module API 1.0 methods for agent/intermodule
-integration. Pass plan_ref and plan_revision to apps.stage and apps.build and report which
-exact native target was built and which checks actually ran.
+Implement host-assigned PORT, root GET /health, GUI / and business /api routes
+(Multidex reverse-proxies /v1/<app-name>/* stripping that prefix without
+rewriting bodies or redirects). Keep all frontend asset and API URLs
+module-relative (fetch('api/...'), src="app.js" — never leading /api/... or
+/app.js). Read build/server for the full reverse-proxy contract, query parsing,
+authenticated initialization and persistent data. Declare useful module API
+("1.0" or "1.1") methods for agent/intermodule integration. Pass plan_ref and
+plan_revision to apps.stage and apps.build and report which exact native target
+was built and which checks actually ran.

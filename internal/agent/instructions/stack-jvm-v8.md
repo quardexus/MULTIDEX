@@ -63,5 +63,9 @@ native dependencies or frontend work on an untested target.
 
 JVM is a destination runtime requirement. Java sources are included by default;
 explicit omission removes development .java while keeping the jar and required
-frontend assets. Read build/server for URL/query/init/data contracts and app-api for
-declared module API 1.0 capabilities usable by the main agent and other modules.
+frontend assets. Multidex reverse-proxies /v1/<app-name>/* stripping that prefix
+without rewriting bodies or redirects, so keep all frontend asset/API URLs
+module-relative (fetch('api/...'), src="app.js" — never leading /api/... or
+/app.js). Read build/server for the full reverse-proxy/query/init/data contracts
+and app-api for declared module API ("1.0" or "1.1") capabilities usable by the
+main agent and other modules.
