@@ -110,6 +110,14 @@ func (s *Service) sessionsSnapshot() map[string]*conversation {
 // gate prevents a message, upload, worker or memory operation from being
 // committed between the pending-work check and the single durable marker.
 func (s *Service) DeleteSession(id string) (SessionDeletion, error) {
+	return s.DeleteSessionAfterCommit(id, nil)
+}
+
+// DeleteSessionAfterCommit invokes afterCommit as soon as the deletion marker
+// is durable (or already present) and before background disk/memory purge IO.
+// Callers may release scheduler locks inside afterCommit without holding them
+// across large archive removals.
+func (s *Service) DeleteSessionAfterCommit(id string, afterCommit func()) (SessionDeletion, error) {
 	lock := s.sessionPurgeLock(id)
 	lock.Lock()
 	defer lock.Unlock()
@@ -121,12 +129,18 @@ func (s *Service) DeleteSession(id string) (SessionDeletion, error) {
 	var err error
 	if s.sessionDeleted(id) {
 		result = SessionDeletion{SessionID: id, Deleted: true}
+		if afterCommit != nil {
+			afterCommit()
+		}
 		err = s.prepareResumedSessionPurge(id)
 		if err != nil {
 			err = &Error{Code: "storage", Detail: fmt.Sprintf("conversation is hidden; local data cleanup is pending: %v", err)}
 		}
 	} else {
 		result, err = s.deleteSessionLogical(id)
+		if err == nil && afterCommit != nil {
+			afterCommit()
+		}
 	}
 	if err != nil {
 		return result, err

@@ -808,7 +808,7 @@
   "agent.temperature_ab_results": "Lengan selesai",
   "agent.temperature_ab_arm_completed": "Lengan selesai",
   "agent.temperature_ab_seed_completed": "Seed selesai",
-  "agent.history": "Riwayat percakapan",
+  "agent.history": "Percakapan",
   "agent.history_delete": "Hapus percakapan",
   "agent.history_delete_confirm": "Hapus percakapan ini dari riwayat?",
   "agent.history_app": "APLIKASI",
@@ -898,7 +898,7 @@
   "chat.placeholder": "Tulis pesan…",
   "chat.incomplete": "Belum selesai",
   "chat.interrupted": "Terhenti",
-  "chat.history_hint": "Buka kembali percakapan atau lihat arsip sebelumnya.",
+  "chat.history_hint": "Beralih antar percakapan aktif atau lihat arsip sebelumnya.",
   "chat.legacy": "Arsip",
   "chat.legacy_hint": "Arsip ini hanya dapat dibaca. Mulai percakapan baru untuk melanjutkan.",
   "chat.native_connected": "Sesi terhubung. Pesan sebelumnya tetap tersimpan di penyedia.",
@@ -1363,5 +1363,10 @@
   "agent.stopping_engine": "Menghentikan…",
   "agent.stop_download_hint": "Klik untuk menghentikan unduhan dan mematikan mesin bawaan",
   "agent.stop_engine_hint": "Klik untuk menghentikan mesin bawaan",
-  "agent.unload_stop_engine": "Hentikan juga mesin bawaan"
+  "agent.unload_stop_engine": "Hentikan juga mesin bawaan",
+  "agent.history_filter_ignore": "Sembunyikan arsip sebelumnya",
+  "agent.history_filter_active": "Tampilkan arsip sebelumnya",
+  "agent.history_active_conversations": "percakapan aktif",
+  "agent.history_active_empty": "Tidak ada percakapan aktif",
+  "agent.history_active_empty_hint": "Balasan yang berjalan atau belum dilihat muncul di sini."
 }

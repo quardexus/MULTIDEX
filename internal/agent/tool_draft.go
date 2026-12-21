@@ -36,6 +36,9 @@ func visibleToolDraft(text string) string {
 		if inlineTick == 0 && text[offset] == '{' && inlineToolJSONPrefix(text[offset:]) {
 			return strings.TrimRightFunc(trimTrailingToolCallPrefix(text[:offset]), unicode.IsSpace)
 		}
+		if inlineTick == 0 && (text[offset] == '<' || text[offset] == '[') && hasXMLToolMarker(text[offset:]) {
+			return strings.TrimRightFunc(text[:offset], unicode.IsSpace)
+		}
 		offset++
 	}
 	if lastNL := strings.LastIndexAny(text, "\r\n"); lastNL >= 0 {
@@ -63,11 +66,56 @@ func trimTrailingToolCallPrefix(prefix string) string {
 	return trimmed[:start]
 }
 
+func possibleKnownToolValue(dec *json.Decoder, text string, allowToolCall bool) bool {
+	rest := strings.TrimLeftFunc(text[dec.InputOffset():], unicode.IsSpace)
+	if rest == "" {
+		return true
+	}
+	if !strings.HasPrefix(rest, ":") {
+		return false
+	}
+	rest = strings.TrimLeftFunc(rest[1:], unicode.IsSpace)
+	if rest == "" {
+		return true
+	}
+	if allowToolCall && strings.HasPrefix(`"tool_call"`, rest) {
+		return true
+	}
+	if strings.HasPrefix(rest, `"`) {
+		partial := rest[1:]
+		if !strings.ContainsAny(partial, `"\`) {
+			for _, name := range toolNamesForMode(memoryAutoToolsMode) {
+				if strings.HasPrefix(name, partial) {
+					return true
+				}
+			}
+		}
+	}
+	value, err := dec.Token()
+	// A valid marker may escape characters ("to\u006fl_call"). Keep its
+	// incomplete string hidden until JSON decoding can identify the value.
+	if err == io.EOF || err == io.ErrUnexpectedEOF {
+		return true
+	}
+	if err != nil {
+		return false
+	}
+	s, ok := value.(string)
+	if !ok {
+		return false
+	}
+	if allowToolCall && s == "tool_call" {
+		return true
+	}
+	_, known := ToolContractForMode(s, memoryAutoToolsMode)
+	return known
+}
+
 func inlineToolJSONPrefix(text string) bool {
 	rest := strings.TrimLeftFunc(text[1:], unicode.IsSpace)
 	// Hold partial first keys too: a brace/key must not flash before the next
 	// chunk identifies the control envelope. Unrelated JSON becomes visible.
-	for _, key := range []string{`"type"`, `"tool"`, `"args"`, `"parameters"`, `"arguments"`} {
+	for _, key := range []string{`"type"`, `"tool"`, `"name"`, `"args"`, `"parameters"`, `"arguments"`} {
 		if strings.HasPrefix(key, rest) {
 			return true
 		}
@@ -83,25 +131,10 @@ func inlineToolJSONPrefix(text string) bool {
 	switch key {
 	case "args", "parameters", "arguments", "tool":
 		return true
+	case "name":
+		return possibleKnownToolValue(dec, text, false)
 	case "type":
-		rest = strings.TrimLeftFunc(text[dec.InputOffset():], unicode.IsSpace)
-		if rest == "" {
-			return true
-		}
-		if !strings.HasPrefix(rest, ":") {
-			return false
-		}
-		rest = strings.TrimLeftFunc(rest[1:], unicode.IsSpace)
-		if strings.HasPrefix(`"tool_call"`, rest) {
-			return true
-		}
-		value, err := dec.Token()
-		// A valid marker may escape characters ("to\u006fl_call"). Keep its
-		// incomplete string hidden until JSON decoding can identify the value.
-		if err == io.EOF || err == io.ErrUnexpectedEOF {
-			return true
-		}
-		return err == nil && value == "tool_call"
+		return possibleKnownToolValue(dec, text, true)
 	}
 	return false
 }

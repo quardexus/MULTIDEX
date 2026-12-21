@@ -77,13 +77,13 @@ func parseToolReplyForMode(reply, mode string) (*ToolRequest, error) {
 	prefixedControl := false
 	if body, ok := stripToolCallJSONPrefix(text); ok {
 		if fenced {
-			return nil, fmt.Errorf("tool control must not be fenced")
+			return nil, fmt.Errorf("tool control must not be fenced; nothing was executed. Send the raw JSON object directly starting with { and ending with }, without ``` or ```json backtick lines")
 		}
 		text = body
 		prefixedControl = true
 	} else if hasLineToolMarker(text) {
 		if fenced {
-			return nil, fmt.Errorf("tool control must not be fenced")
+			return nil, fmt.Errorf("tool control must not be fenced; nothing was executed. Send the raw JSON object directly starting with { and ending with }, without ``` or ```json backtick lines")
 		}
 		return parseLineToolReply(text, mode)
 	} else if !fenced && hasXMLToolMarker(text) {
@@ -145,7 +145,7 @@ func parseToolReplyForMode(reply, mode string) (*ToolRequest, error) {
 		return nil, fmt.Errorf("tool reply must contain exactly one object")
 	}
 	if fenced {
-		return nil, fmt.Errorf("tool control must not be fenced")
+		return nil, fmt.Errorf("tool control must not be fenced; nothing was executed. Send the raw JSON object directly starting with { and ending with }, without ``` or ```json backtick lines")
 	}
 	nameKey := "tool"
 	if implicit {
@@ -197,16 +197,19 @@ func toolArgumentKey(object map[string]interface{}) string {
 	return key
 }
 
-// An implicit envelope names its tool with tool, or with name as models trained
-// on function calls write it; never both.
+// An implicit envelope names its tool with tool, name, or a known tool value
+// in type (when tool/name are absent and type is not "tool_call"); never more than one.
 func toolNameKey(object map[string]interface{}) string {
 	_, tool := object["tool"]
 	_, name := object["name"]
+	kind, hasType := object["type"]
 	switch {
 	case tool && !name:
 		return "tool"
-	case name && !tool:
+	case name && !tool && !hasType:
 		return "name"
+	case hasType && !tool && !name && kind != "tool_call":
+		return "type"
 	}
 	return ""
 }

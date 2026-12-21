@@ -808,7 +808,7 @@
   "agent.temperature_ab_results": "Abgeschlossene Arme",
   "agent.temperature_ab_arm_completed": "Arm abgeschlossen",
   "agent.temperature_ab_seed_completed": "Seed abgeschlossen",
-  "agent.history": "Unterhaltungsverlauf",
+  "agent.history": "Unterhaltungen",
   "agent.history_delete": "Unterhaltung löschen",
   "agent.history_delete_confirm": "Diese Unterhaltung aus dem Verlauf löschen?",
   "agent.history_app": "APP",
@@ -898,7 +898,7 @@
   "chat.placeholder": "Nachricht schreiben…",
   "chat.incomplete": "Unvollständig",
   "chat.interrupted": "Unterbrochen",
-  "chat.history_hint": "Unterhaltungen erneut öffnen oder frühere Archive ansehen.",
+  "chat.history_hint": "Aktive Unterhaltungen wechseln oder frühere Archive ansehen.",
   "chat.legacy": "Archiv",
   "chat.legacy_hint": "Dieses Archiv ist schreibgeschützt. Beginnen Sie zum Fortfahren eine neue Unterhaltung.",
   "chat.native_connected": "Sitzung verbunden. Frühere Nachrichten bleiben beim Anbieter.",
@@ -1363,5 +1363,10 @@
   "agent.stopping_engine": "Wird gestoppt…",
   "agent.stop_download_hint": "Klicken, um den Download abzubrechen und die integrierte Engine zu stoppen",
   "agent.stop_engine_hint": "Klicken, um die integrierte Engine zu stoppen",
-  "agent.unload_stop_engine": "Integrierte Engine ebenfalls stoppen"
+  "agent.unload_stop_engine": "Integrierte Engine ebenfalls stoppen",
+  "agent.history_filter_ignore": "Frühere Archive ausblenden",
+  "agent.history_filter_active": "Alle Archive anzeigen",
+  "agent.history_active_conversations": "aktive Unterhaltungen",
+  "agent.history_active_empty": "Keine aktiven Unterhaltungen",
+  "agent.history_active_empty_hint": "Laufende oder ungelesene Antworten erscheinen hier."
 }

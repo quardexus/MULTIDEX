@@ -808,7 +808,7 @@
   "agent.temperature_ab_results": "Các nhánh hoàn tất",
   "agent.temperature_ab_arm_completed": "Nhánh hoàn tất",
   "agent.temperature_ab_seed_completed": "Hạt giống hoàn tất",
-  "agent.history": "Lịch sử cuộc trò chuyện",
+  "agent.history": "Cuộc trò chuyện",
   "agent.history_delete": "Xóa cuộc trò chuyện",
   "agent.history_delete_confirm": "Xóa cuộc trò chuyện này khỏi lịch sử?",
   "agent.history_app": "ỨNG DỤNG",
@@ -898,7 +898,7 @@
   "chat.placeholder": "Viết tin nhắn…",
   "chat.incomplete": "Chưa hoàn tất",
   "chat.interrupted": "Đã gián đoạn",
-  "chat.history_hint": "Mở lại cuộc trò chuyện hoặc xem các bản lưu trước đây.",
+  "chat.history_hint": "Chuyển đổi cuộc trò chuyện đang hoạt động hoặc xem lưu trữ cũ.",
   "chat.legacy": "Bản lưu",
   "chat.legacy_hint": "Bản lưu này chỉ cho phép đọc. Hãy bắt đầu cuộc trò chuyện mới để tiếp tục.",
   "chat.native_connected": "Đã kết nối phiên. Các tin nhắn trước đó vẫn ở phía nhà cung cấp.",
@@ -1363,5 +1363,10 @@
   "agent.stopping_engine": "Đang dừng…",
   "agent.stop_download_hint": "Nhấn để dừng tải xuống và tắt công cụ tích hợp",
   "agent.stop_engine_hint": "Nhấn để dừng công cụ tích hợp",
-  "agent.unload_stop_engine": "Đồng thời dừng công cụ tích hợp"
+  "agent.unload_stop_engine": "Đồng thời dừng công cụ tích hợp",
+  "agent.history_filter_ignore": "Ẩn lưu trữ cũ",
+  "agent.history_filter_active": "Hiện lưu trữ cũ",
+  "agent.history_active_conversations": "cuộc trò chuyện đang hoạt động",
+  "agent.history_active_empty": "Không có cuộc trò chuyện đang hoạt động",
+  "agent.history_active_empty_hint": "Phản hồi đang chạy hoặc chưa xem sẽ hiện ở đây."
 }

@@ -171,9 +171,10 @@ type SessionSummary struct {
 	Model        string           `json:"model,omitempty"`
 	Effort       string           `json:"effort,omitempty"`
 	State        string           `json:"state"`
-	CreatedAt    time.Time        `json:"created_at"`
-	LastActive   time.Time        `json:"last_active"`
-	Error        string           `json:"error,omitempty"`
+	CreatedAt      time.Time        `json:"created_at"`
+	LastActive     time.Time        `json:"last_active"`
+	LastFinishedAt *time.Time       `json:"last_finished_at,omitempty"`
+	Error          string           `json:"error,omitempty"`
 	Internal     *InternalSession `json:"internal,omitempty"`
 	Flow         *FlowPin         `json:"flow,omitempty"`
 	EditTarget   *EditTarget      `json:"edit_target,omitempty"`

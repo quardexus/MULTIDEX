@@ -8,12 +8,12 @@ export function createConversationController({ api, onChange, onPresentation, on
   // or user actions can choose another session. History still loads on opening.
   const restored = loadSelected();
   const selected = typeof restored === 'string' && restored.length <= 256 && restored.trim() === restored ? restored : '';
-  const state = { selected, snapshot: null, turns: [], nextBefore: selected ? null : 0, sessions: [], listTotal: 0, nextCursor: '', loadingMore: false, moreError: '', clearing: false, pending: null, submitting: false, error: '', visible: false, historyVisible: false, listing: false, listLoaded: false, listError: '', creating: false, creatingID: '', createError: '', stopping: false, deleting: [] };
+  const state = { selected, snapshot: null, turns: [], nextBefore: selected ? null : 0, sessions: [], activeOverflow: [], listTotal: 0, nextCursor: '', loadingMore: false, moreError: '', clearing: false, pending: null, submitting: false, error: '', visible: false, historyVisible: false, listing: false, listLoaded: false, listError: '', creating: false, creatingID: '', createError: '', stopping: false, deleting: [] };
   const pending = loadPending() || {};
   state.pending = pending[selected] || null;
   let selectionEpoch = 0;
   let timer = 0;
-  let refreshTask = null, listTask = null, listTimer = 0, disposed = false;
+  let refreshTask = null, listTask = null, listTimer = 0, disposed = false, deleteChain = Promise.resolve();
   let presentationInitialized = false, baselinePresentation = '';
   let listEpoch = 0;
   const pendingStops = new Set();
@@ -71,6 +71,7 @@ export function createConversationController({ api, onChange, onPresentation, on
         const retainOlder = !reset && !more && state.sessions.length > HISTORY_PAGE_SIZE && !!result.next_cursor;
         const merged = new Map((more ? [...state.sessions,...incoming] : retainOlder ? [...incoming,...state.sessions.filter(s=>!incoming.some(next=>next.id===s.id))] : incoming).map(session=>[session.id,session]));
         state.sessions = [...merged.values()];
+        if (!more) state.activeOverflow = (result.active || []).filter(session => !deletedSessions.has(session.id));
         state.listTotal = Number.isSafeInteger(result.total) ? result.total : state.sessions.length;
         if (!retainOlder || !state.nextCursor && state.listTotal > state.sessions.length) state.nextCursor = result.next_cursor || '';
         state.listLoaded = true; state.listError = ''; state.moreError = '';
@@ -98,7 +99,7 @@ export function createConversationController({ api, onChange, onPresentation, on
   }
   function schedule() {
     clearTimeout(timer);
-    if (state.visible && (state.snapshot?.active || state.pending || state.snapshot?.queue?.some(item => ['queued','steering','dispatching','steer_dispatching'].includes(item.state)))) timer = setTimeout(() => { void refresh(); }, 1500);
+    if (state.visible && !state.deleting.includes(state.selected) && (state.snapshot?.active || state.pending || state.snapshot?.queue?.some(item => ['queued','steering','dispatching','steer_dispatching'].includes(item.state)))) timer = setTimeout(() => { void refresh(); }, 1500);
   }
   function promoteQuestionDurability(saved, incoming, snapshot) {
     if (!saved.questions?.some(question => question.durable !== true) || !Number.isSafeInteger(snapshot.durable_revision)) return saved;
@@ -153,7 +154,7 @@ export function createConversationController({ api, onChange, onPresentation, on
     }
   }
   async function refresh() {
-    if (!state.selected) return;
+    if (!state.selected || state.deleting.includes(state.selected)) return;
     const id = state.selected, epoch = selectionEpoch;
     if (refreshTask?.id === id && refreshTask.epoch === epoch) { refreshTask.dirty = true; return refreshTask.promise; }
     const task = { id, epoch };
@@ -202,6 +203,7 @@ export function createConversationController({ api, onChange, onPresentation, on
     if (!id || disposed || deletedSessions.has(id)) return;
     deletedSessions.add(id);
     state.sessions = state.sessions.filter(session => session.id !== id);
+    state.activeOverflow = state.activeOverflow.filter(session => session.id !== id);
     state.listTotal = Math.max(0,state.listTotal-1);
     if (pending[id]) { delete pending[id]; persist(); }
     submittingSessions.delete(id);
@@ -220,8 +222,13 @@ export function createConversationController({ api, onChange, onPresentation, on
     if (disposed || state.clearing || !id || state.deleting.includes(id)) return false;
     if (deletedSessions.has(id)) return true;
     state.deleting = [...state.deleting, id]; emit();
+    const run = deleteChain.then(() => {
+      if (disposed || deletedSessions.has(id)) return;
+      return api('DELETE', sessionPath(id));
+    });
+    deleteChain = run.catch(() => {});
     try {
-      await api('DELETE', sessionPath(id));
+      await run;
       forget(id); return true;
     } catch (error) {
       // Another window may have already removed this exact history entry.

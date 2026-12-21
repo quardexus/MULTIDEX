@@ -808,7 +808,7 @@
   "agent.temperature_ab_results": "Voltooide armen",
   "agent.temperature_ab_arm_completed": "Arm voltooid",
   "agent.temperature_ab_seed_completed": "Seed voltooid",
-  "agent.history": "Gespreksgeschiedenis",
+  "agent.history": "Gesprekken",
   "agent.history_delete": "Gesprek verwijderen",
   "agent.history_delete_confirm": "Dit gesprek uit de geschiedenis verwijderen?",
   "agent.history_app": "APP",
@@ -898,7 +898,7 @@
   "chat.placeholder": "Schrijf een bericht…",
   "chat.incomplete": "Onvolledig",
   "chat.interrupted": "Onderbroken",
-  "chat.history_hint": "Open gesprekken opnieuw of bekijk eerdere archieven.",
+  "chat.history_hint": "Wissel tussen actieve gesprekken of bekijk eerdere archieven.",
   "chat.legacy": "Archief",
   "chat.legacy_hint": "Dit archief is alleen-lezen. Begin een nieuw gesprek om verder te gaan.",
   "chat.native_connected": "Sessie verbonden. Eerdere berichten blijven bij de aanbieder.",
@@ -1363,5 +1363,10 @@
   "agent.stopping_engine": "Stoppen…",
   "agent.stop_download_hint": "Klik om het downloaden te stoppen en de ingebouwde engine uit te schakelen",
   "agent.stop_engine_hint": "Klik om de ingebouwde engine te stoppen",
-  "agent.unload_stop_engine": "Ook de ingebouwde engine stoppen"
+  "agent.unload_stop_engine": "Ook de ingebouwde engine stoppen",
+  "agent.history_filter_ignore": "Eerdere archieven verbergen",
+  "agent.history_filter_active": "Eerdere archieven tonen",
+  "agent.history_active_conversations": "actieve gesprekken",
+  "agent.history_active_empty": "Geen actieve gesprekken",
+  "agent.history_active_empty_hint": "Lopende of ongelezen antwoorden verschijnen hier."
 }

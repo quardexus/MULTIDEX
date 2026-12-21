@@ -517,6 +517,10 @@ func summaryLocked(conv *conversation) SessionSummary {
 		history := conv.history
 		summary.Title, summary.Provider, summary.Model, summary.Effort = history.Title, history.Provider, history.Model, history.Effort
 		summary.State, summary.LastActive = history.State, history.LastActive
+		if history.LastFinishedAt != nil {
+			ts := *history.LastFinishedAt
+			summary.LastFinishedAt = &ts
+		}
 		if history.MessageCount != nil && conv.storageError == "" {
 			count := *history.MessageCount
 			summary.MessageCount = &count
@@ -529,9 +533,26 @@ func summaryLocked(conv *conversation) SessionSummary {
 			summary.Title = "Conversation"
 		}
 		route := executionRoute(last)
-		summary.Provider, summary.Model, summary.Effort, summary.State, summary.LastActive = route.Provider, route.Model, route.Effort, last.State, last.AcceptedAt
-		if last.FinishedAt != nil {
-			summary.LastActive = *last.FinishedAt
+		lastWritten := last.AcceptedAt
+		if lastWritten.IsZero() {
+			lastWritten = conv.meta.CreatedAt
+		}
+		for _, st := range last.Steering {
+			if !st.AcceptedAt.IsZero() && st.AcceptedAt.After(lastWritten) {
+				lastWritten = st.AcceptedAt
+			}
+		}
+		summary.Provider, summary.Model, summary.Effort, summary.State, summary.LastActive = route.Provider, route.Model, route.Effort, last.State, lastWritten
+		if last.FinishedAt != nil && last.State != "running" {
+			ts := *last.FinishedAt
+			summary.LastFinishedAt = &ts
+		} else {
+			summary.LastFinishedAt = nil
+		}
+	}
+	for _, q := range conv.queue.Items {
+		if !queueTerminal(q.State) && !q.QueuedAt.IsZero() && q.QueuedAt.After(summary.LastActive) {
+			summary.LastActive = q.QueuedAt
 		}
 	}
 	if conv.loaded && conv.storageError == "" && conv.legacy == nil {

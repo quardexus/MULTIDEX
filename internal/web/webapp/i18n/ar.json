@@ -808,7 +808,7 @@
   "agent.temperature_ab_results": "الأذرع المكتملة",
   "agent.temperature_ab_arm_completed": "اكتمل الذراع",
   "agent.temperature_ab_seed_completed": "اكتملت البذرة",
-  "agent.history": "سجل المحادثات",
+  "agent.history": "المحادثات",
   "agent.history_delete": "حذف المحادثة",
   "agent.history_delete_confirm": "هل تريد حذف هذه المحادثة من السجل؟",
   "agent.history_app": "تطبيق",
@@ -898,7 +898,7 @@
   "chat.placeholder": "اكتب رسالة…",
   "chat.incomplete": "غير مكتمل",
   "chat.interrupted": "تمت المقاطعة",
-  "chat.history_hint": "أعد فتح المحادثات أو استعرض الأرشيفات السابقة.",
+  "chat.history_hint": "بدّل بين المحادثات النشطة أو اعرض الأرشيف السابق.",
   "chat.legacy": "أرشيف",
   "chat.legacy_hint": "هذا الأرشيف للقراءة فقط. ابدأ محادثة جديدة للمتابعة.",
   "chat.native_connected": "تم الاتصال بالجلسة. تبقى الرسائل السابقة لدى المزوّد.",
@@ -1363,5 +1363,10 @@
   "agent.stopping_engine": "جارٍ الإيقاف…",
   "agent.stop_download_hint": "انقر لإيقاف التنزيل وإغلاق المحرك المدمج",
   "agent.stop_engine_hint": "انقر لإيقاف المحرك المدمج",
-  "agent.unload_stop_engine": "إيقاف المحرك المدمج أيضاً"
+  "agent.unload_stop_engine": "إيقاف المحرك المدمج أيضاً",
+  "agent.history_filter_ignore": "إخفاء الأرشيف السابق",
+  "agent.history_filter_active": "إظهار الأرشيف السابق",
+  "agent.history_active_conversations": "محادثات نشطة",
+  "agent.history_active_empty": "لا توجد محادثات نشطة",
+  "agent.history_active_empty_hint": "تظهر هنا الردود الجارية أو غير المقروءة."
 }

@@ -808,7 +808,7 @@
   "agent.temperature_ab_results": "पूर्ण आर्म",
   "agent.temperature_ab_arm_completed": "आर्म पूर्ण",
   "agent.temperature_ab_seed_completed": "सीड पूर्ण",
-  "agent.history": "वार्तालाप इतिहास",
+  "agent.history": "बातचीत",
   "agent.history_delete": "वार्तालाप हटाएँ",
   "agent.history_delete_confirm": "क्या इस वार्तालाप को इतिहास से हटाना है?",
   "agent.history_app": "ऐप",
@@ -898,7 +898,7 @@
   "chat.placeholder": "संदेश लिखें…",
   "chat.incomplete": "अधूरा",
   "chat.interrupted": "बाधित",
-  "chat.history_hint": "बातचीत फिर खोलें या पुराने संग्रह देखें।",
+  "chat.history_hint": "सक्रिय बातचीत बदलें या पुराने संग्रह देखें।",
   "chat.legacy": "संग्रह",
   "chat.legacy_hint": "यह संग्रह केवल पढ़ने के लिए है। आगे बढ़ने के लिए नई बातचीत शुरू करें।",
   "chat.native_connected": "सत्र कनेक्ट हो गया है। पुराने संदेश प्रदाता के पास ही रहेंगे।",
@@ -1363,5 +1363,10 @@
   "agent.stopping_engine": "रोका जा रहा है…",
   "agent.stop_download_hint": "डाउनलोड रोकने और बिल्ट-इन इंजन बंद करने के लिए क्लिक करें",
   "agent.stop_engine_hint": "बिल्ट-इन इंजन रोकने के लिए क्लिक करें",
-  "agent.unload_stop_engine": "बिल्ट-इन इंजन भी रोकें"
+  "agent.unload_stop_engine": "बिल्ट-इन इंजन भी रोकें",
+  "agent.history_filter_ignore": "पुराने संग्रह छिपाएँ",
+  "agent.history_filter_active": "पुराने संग्रह दिखाएँ",
+  "agent.history_active_conversations": "सक्रिय बातचीत",
+  "agent.history_active_empty": "कोई सक्रिय बातचीत नहीं",
+  "agent.history_active_empty_hint": "चल रहे या अनदेखे उत्तर यहाँ दिखाई देंगे।"
 }

@@ -808,7 +808,7 @@
   "agent.temperature_ab_results": "อาร์มที่เสร็จแล้ว",
   "agent.temperature_ab_arm_completed": "อาร์มเสร็จแล้ว",
   "agent.temperature_ab_seed_completed": "ซีดเสร็จแล้ว",
-  "agent.history": "ประวัติการสนทนา",
+  "agent.history": "การสนทนา",
   "agent.history_delete": "ลบการสนทนา",
   "agent.history_delete_confirm": "ลบการสนทนานี้ออกจากประวัติหรือไม่",
   "agent.history_app": "แอป",
@@ -898,7 +898,7 @@
   "chat.placeholder": "เขียนข้อความ…",
   "chat.incomplete": "ยังไม่เสร็จสมบูรณ์",
   "chat.interrupted": "ถูกขัดจังหวะ",
-  "chat.history_hint": "เปิดการสนทนาอีกครั้งหรือดูประวัติเดิม",
+  "chat.history_hint": "สลับการสนทนาที่ทำงานอยู่หรือดูคลังก่อนหน้า",
   "chat.legacy": "ประวัติ",
   "chat.legacy_hint": "ประวัตินี้เปิดให้อ่านอย่างเดียว เริ่มการสนทนาใหม่เพื่อดำเนินการต่อ",
   "chat.native_connected": "เชื่อมต่อเซสชันแล้ว ข้อความก่อนหน้ายังคงอยู่กับผู้ให้บริการ",
@@ -1363,5 +1363,10 @@
   "agent.stopping_engine": "กำลังหยุด…",
   "agent.stop_download_hint": "คลิกเพื่อหยุดการดาวน์โหลดและปิดเอนจินในตัว",
   "agent.stop_engine_hint": "คลิกเพื่อหยุดเอนจินในตัว",
-  "agent.unload_stop_engine": "หยุดเอนจินในตัวด้วย"
+  "agent.unload_stop_engine": "หยุดเอนจินในตัวด้วย",
+  "agent.history_filter_ignore": "ซ่อนคลังก่อนหน้า",
+  "agent.history_filter_active": "แสดงคลังก่อนหน้า",
+  "agent.history_active_conversations": "การสนทนาที่ทำงานอยู่",
+  "agent.history_active_empty": "ไม่มีการสนทนาที่ทำงานอยู่",
+  "agent.history_active_empty_hint": "คำตอบที่กำลังทำงานหรือยังไม่ได้ดูจะแสดงที่นี่"
 }

@@ -808,7 +808,7 @@
   "agent.temperature_ab_results": "完了アーム",
   "agent.temperature_ab_arm_completed": "アーム完了",
   "agent.temperature_ab_seed_completed": "シード完了",
-  "agent.history": "会話履歴",
+  "agent.history": "会話",
   "agent.history_delete": "会話を削除",
   "agent.history_delete_confirm": "この会話を履歴から削除しますか？",
   "agent.history_app": "アプリ",
@@ -898,7 +898,7 @@
   "chat.placeholder": "メッセージを入力…",
   "chat.incomplete": "未完了",
   "chat.interrupted": "中断",
-  "chat.history_hint": "会話を再度開くか、以前のアーカイブを閲覧します。",
+  "chat.history_hint": "進行中の会話を切り替えるか、以前のアーカイブを表示します。",
   "chat.legacy": "アーカイブ",
   "chat.legacy_hint": "このアーカイブは閲覧専用です。続けるには新しい会話を開始してください。",
   "chat.native_connected": "セッションに接続しました。以前のメッセージはプロバイダー側に残ります。",
@@ -1363,5 +1363,10 @@
   "agent.stopping_engine": "停止中…",
   "agent.stop_download_hint": "クリックしてダウンロードと組み込みエンジンを停止",
   "agent.stop_engine_hint": "クリックして組み込みエンジンを停止",
-  "agent.unload_stop_engine": "組み込みエンジンも停止する"
+  "agent.unload_stop_engine": "組み込みエンジンも停止する",
+  "agent.history_filter_ignore": "以前のアーカイブを隠す",
+  "agent.history_filter_active": "以前のアーカイブを表示",
+  "agent.history_active_conversations": "件の進行中の会話",
+  "agent.history_active_empty": "進行中の会話はありません",
+  "agent.history_active_empty_hint": "実行中または未読の回答がここに表示されます。"
 }

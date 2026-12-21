@@ -169,8 +169,7 @@ export function createConversationProjectCards(host, {api, t, current, preserveL
   const recordOnly = () => plan?.state === 'ready' && !awaiting;
   function syncStatusVisibility() {
     if (!status) return;
-    if (isSmartRecommendation(plan)) status.hidden = !status.textContent.trim();
-    else status.hidden = false;
+    status.hidden = !status.textContent.trim();
   }
   function reset() { serial++; root?.remove(); root = form = null; smartAccept = smartOther = smartParams = null; fields.clear(); bindings.length = 0; plan = null; smart = null; busy = uncertain = needsRefresh = awaiting = false; smartError = ''; }
   function relabel() {
@@ -879,7 +878,7 @@ export function createConversationProjectCards(host, {api, t, current, preserveL
     if (uncertain) translatedMessage('unknown_outcome', 'Outcome unknown. Refresh to check the original request.');
     // Ready here means this card saved the choices the agent still waits for.
     else if (plan.state === 'ready') translatedMessage('plan_ready', 'Choices saved. The agent can continue the build.');
-    else translatedMessage('plan_note', 'Save these choices to continue. Saving does not launch a build.');
+    else message('');
     restore?.();
   }
   return {

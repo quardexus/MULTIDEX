@@ -1,7 +1,7 @@
 # AI panel and chats
 
-- The AI button opens the panel: New chat, Conversation history, Providers & settings (gear) and Close panel. The picker above the chat chooses provider and model per chat (features/models).
-- Conversation history reopens chats and older archives ("Load more"). The trash button asks "Delete this conversation from history?" (Remove); right-clicking the count badge ("History actions") offers Delete all. A running chat, one with queued messages or one that owns schedules is not deleted; Smart Memory notes and external CLI sessions are not erased.
+- The AI button opens the panel: New chat, Conversations, Providers & settings (gear) and Close panel. The picker above the chat chooses provider and model per chat (features/models).
+- Conversations reopens chats ordered by the latest message sent and older archives ("Load more"), showing the count in brackets (`[N]`). The top-right crossed-out clock button (off by default) hides earlier archives to show only active and unviewed completed conversations. The trash button asks "Delete this conversation from history?" (Remove); right-clicking the count badge ("History actions") offers Delete all. A running chat, one with queued messages or one that owns schedules is not deleted; Smart Memory notes and external CLI sessions are not erased.
 - Composer: Enter sends, Shift+Enter adds a line. Attach files with the paperclip, drag and drop or paste: up to 8 files and 32 MB per message, 16 MB per file. Also Effort, Scheduler, Plan, the Smart Memory button (only while memory is on) and Stop.
 - A message sent during a running turn is queued (up to 32). "Send into the current turn" steers the running turn when the route supports it; "Cancel queued message" removes it. The queue continues after the window closes and after a restart.
 - The agent may ask questions in a form (up to 3 at a time, with options or a free answer) and waits for the saved answer.

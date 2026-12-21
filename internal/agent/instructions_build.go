@@ -492,6 +492,9 @@ func readDevelopmentInstruction(topic, mode string) (json.RawMessage, error) {
 		case "features/security":
 			// 2: locked @username author name, QBOX 1+2 attestation, account trust and key revocation.
 			version = "r8-features/security/2"
+		case "features/agent":
+			// 2: Conversations header, bracket count, crossed-out clock archive filter, last-written order.
+			version = "r8-features/agent/2"
 		}
 	}
 	if isAppInstructionLeaf(topic) && hasAutomaticMemory(mode) {

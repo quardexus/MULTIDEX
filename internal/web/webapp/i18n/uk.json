@@ -808,7 +808,7 @@
   "agent.temperature_ab_results": "Завершені гілки",
   "agent.temperature_ab_arm_completed": "Гілку завершено",
   "agent.temperature_ab_seed_completed": "Сід завершено",
-  "agent.history": "Історія діалогів",
+  "agent.history": "Діалоги",
   "agent.history_delete": "Видалити діалог",
   "agent.history_delete_confirm": "Видалити цей діалог з історії?",
   "agent.history_app": "ЗАСТОСУНОК",
@@ -898,7 +898,7 @@
   "chat.placeholder": "Напишіть повідомлення…",
   "chat.incomplete": "Не завершено",
   "chat.interrupted": "Перервано",
-  "chat.history_hint": "Відкрийте розмову або перегляньте попередні архіви.",
+  "chat.history_hint": "Перемикайте поточні діалоги або переглядайте попередні в архіві.",
   "chat.legacy": "Архів",
   "chat.legacy_hint": "Цей архів доступний лише для читання. Щоб продовжити, створіть нову розмову.",
   "chat.native_connected": "Сесію підключено. Попередні повідомлення залишаються у провайдера.",
@@ -1363,5 +1363,10 @@
   "agent.stopping_engine": "Зупинення…",
   "agent.stop_download_hint": "Натисніть, щоб зупинити завантаження і вимкнути вбудований рушій",
   "agent.stop_engine_hint": "Натисніть, щоб зупинити вбудований рушій",
-  "agent.unload_stop_engine": "Також зупинити вбудований рушій"
+  "agent.unload_stop_engine": "Також зупинити вбудований рушій",
+  "agent.history_filter_ignore": "Сховати попередній архів",
+  "agent.history_filter_active": "Показати весь архів",
+  "agent.history_active_conversations": "активних діалогів",
+  "agent.history_active_empty": "Немає активних діалогів",
+  "agent.history_active_empty_hint": "Тут з’являються поточні та непереглянуті відповіді."
 }

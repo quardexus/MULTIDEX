@@ -37,17 +37,26 @@ type historySummaryFields struct {
 	Provider     string    `json:"provider,omitempty"`
 	Model        string    `json:"model,omitempty"`
 	Effort       string    `json:"effort,omitempty"`
-	State        string    `json:"state"`
-	LastActive   time.Time `json:"last_active"`
-	MessageCount *int      `json:"message_count,omitempty"`
+	State          string     `json:"state"`
+	LastActive     time.Time  `json:"last_active"`
+	LastFinishedAt *time.Time `json:"last_finished_at,omitempty"`
+	MessageCount   *int       `json:"message_count,omitempty"`
+}
+
+func cloneTimePtr(value *time.Time) *time.Time {
+	if value == nil {
+		return nil
+	}
+	copy := *value
+	return &copy
 }
 
 func historyFields(summary SessionSummary) historySummaryFields {
-	return historySummaryFields{summary.Title, summary.Provider, summary.Model, summary.Effort, summary.State, summary.LastActive, summary.MessageCount}
+	return historySummaryFields{summary.Title, summary.Provider, summary.Model, summary.Effort, summary.State, summary.LastActive, cloneTimePtr(summary.LastFinishedAt), summary.MessageCount}
 }
 
 func (f historySummaryFields) summary() *SessionSummary {
-	return &SessionSummary{Title: f.Title, Provider: f.Provider, Model: f.Model, Effort: f.Effort, State: f.State, LastActive: f.LastActive, MessageCount: f.MessageCount}
+	return &SessionSummary{Title: f.Title, Provider: f.Provider, Model: f.Model, Effort: f.Effort, State: f.State, LastActive: f.LastActive, LastFinishedAt: cloneTimePtr(f.LastFinishedAt), MessageCount: f.MessageCount}
 }
 
 func historyMetaHash(meta sessionMeta) string {
@@ -98,19 +107,27 @@ func (s *diskStore) historySummary(meta sessionMeta) (*SessionSummary, error) {
 	if indexDirectoryErr == nil {
 		cached, _ = securematerial.ReadBounded(filepath.Join(indexDirectory, meta.ID+".json"), 16<<10)
 	}
+	var cachedCount *int
 	if len(cached) != 0 && json.Unmarshal(cached, &index) == nil &&
-		index.Schema == "mdx-agent-history-index/1" && index.SessionID == meta.ID && index.MetaSHA256 == historyMetaHash(meta) && index.DirectoryTime == info.ModTime().UnixNano() &&
+		(index.Schema == "mdx-agent-history-index/2" || index.Schema == "mdx-agent-history-index/1") &&
+		index.SessionID == meta.ID && index.MetaSHA256 == historyMetaHash(meta) && index.DirectoryTime == info.ModTime().UnixNano() &&
 		index.First.Name == names[0] && index.Last.Name == names[len(names)-1] {
 		first, firstErr := historyStamp(directory, index.First.Name)
 		last, lastErr := historyStamp(directory, index.Last.Name)
 		if firstErr == nil && lastErr == nil && first == index.First && last == index.Last && validHistorySummaryState(index.Summary.State) && len(index.Summary.Title) <= 160 &&
 			len(index.Summary.Provider) <= 256 && len(index.Summary.Model) <= 256 && len(index.Summary.Effort) <= 32 &&
 			!index.Summary.LastActive.IsZero() && (index.Summary.MessageCount == nil || *index.Summary.MessageCount >= 0) {
-			return index.Summary.summary(), nil
+			if index.Schema == "mdx-agent-history-index/2" {
+				return index.Summary.summary(), nil
+			}
+			if index.Summary.MessageCount != nil {
+				count := *index.Summary.MessageCount
+				cachedCount = &count
+			}
 		}
 	}
-	// Read only catalogue endpoints for releases that have no cache yet. The
-	// potentially large middle remains untouched until the dialogue is opened.
+	// Read only catalogue endpoints for releases that have no cache yet (or v1
+	// index upgrades). The potentially large middle remains untouched.
 	first, err := s.historyEndpoint(meta, names[0])
 	if err != nil {
 		return nil, err
@@ -128,6 +145,10 @@ func (s *diskStore) historySummary(meta sessionMeta) (*SessionSummary, error) {
 		conv.loaded = true
 	}
 	summary := summaryLocked(conv)
+	if summary.MessageCount == nil && cachedCount != nil {
+		count := *cachedCount
+		summary.MessageCount = &count
+	}
 	s.persistHistorySummary(meta, summary, names[0], names[len(names)-1])
 	return &summary, nil
 }
@@ -177,7 +198,7 @@ func (s *diskStore) persistHistorySummary(meta sessionMeta, summary SessionSumma
 	if err != nil {
 		return
 	}
-	index := historyIndex{Schema: "mdx-agent-history-index/1", SessionID: meta.ID, MetaSHA256: historyMetaHash(meta), DirectoryTime: info.ModTime().UnixNano(), First: first, Last: last, Summary: historyFields(summary)}
+	index := historyIndex{Schema: "mdx-agent-history-index/2", SessionID: meta.ID, MetaSHA256: historyMetaHash(meta), DirectoryTime: info.ModTime().UnixNano(), First: first, Last: last, Summary: historyFields(summary)}
 	raw, err := json.Marshal(index)
 	if err != nil || len(raw) > 16<<10 {
 		return

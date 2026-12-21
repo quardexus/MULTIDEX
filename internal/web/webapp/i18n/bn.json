@@ -808,7 +808,7 @@
   "agent.temperature_ab_results": "সম্পন্ন আর্ম",
   "agent.temperature_ab_arm_completed": "আর্ম সম্পন্ন",
   "agent.temperature_ab_seed_completed": "সিড সম্পন্ন",
-  "agent.history": "কথোপকথনের ইতিহাস",
+  "agent.history": "কথোপকথন",
   "agent.history_delete": "কথোপকথন মুছুন",
   "agent.history_delete_confirm": "এই কথোপকথনটি ইতিহাস থেকে মুছে ফেলবেন?",
   "agent.history_app": "অ্যাপ",
@@ -898,7 +898,7 @@
   "chat.placeholder": "বার্তা লিখুন…",
   "chat.incomplete": "অসম্পূর্ণ",
   "chat.interrupted": "বাধাপ্রাপ্ত",
-  "chat.history_hint": "কথোপকথন আবার খুলুন বা আগের সংরক্ষণগুলো দেখুন।",
+  "chat.history_hint": "সক্রিয় কথোপকথন পরিবর্তন করুন বা আগের সংরক্ষণাগার দেখুন।",
   "chat.legacy": "সংরক্ষণ",
   "chat.legacy_hint": "এটি শুধু পড়ার জন্য। চালিয়ে যেতে নতুন কথোপকথন শুরু করুন।",
   "chat.native_connected": "সেশন সংযুক্ত হয়েছে। আগের বার্তাগুলি প্রদানকারীর কাছেই থাকবে।",
@@ -1363,5 +1363,10 @@
   "agent.stopping_engine": "বন্ধ হচ্ছে…",
   "agent.stop_download_hint": "ডাউনলোড বন্ধ করতে এবং বিল্ট-ইন ইঞ্জিন বন্ধ করতে ক্লিক করুন",
   "agent.stop_engine_hint": "বিল্ট-ইন ইঞ্জিন বন্ধ করতে ক্লিক করুন",
-  "agent.unload_stop_engine": "বিল্ট-ইন ইঞ্জিনও বন্ধ করুন"
+  "agent.unload_stop_engine": "বিল্ট-ইন ইঞ্জিনও বন্ধ করুন",
+  "agent.history_filter_ignore": "আগের সংরক্ষণাগার লুকান",
+  "agent.history_filter_active": "আগের সংরক্ষণাগার দেখান",
+  "agent.history_active_conversations": "সক্রিয় কথোপকথন",
+  "agent.history_active_empty": "কোনো সক্রিয় কথোপকথন নেই",
+  "agent.history_active_empty_hint": "চলমান বা না দেখা উত্তর এখানে দেখা যাবে।"
 }

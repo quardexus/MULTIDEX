@@ -83,6 +83,7 @@ type Server struct {
 	mcpListener                net.Listener
 	mcpHTTPServer              *http.Server
 	mcpPort                    int
+	mcpHost                    string
 	mcpSettingsMu              sync.Mutex
 	networkSettingsMu          sync.Mutex
 	groups                     *modulegroup.Store
@@ -1720,7 +1721,11 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 	if !debugPresent {
 		desiredDebugPort = s.cfg.DebugPort
 	}
+	desiredMCPPort := s.cfg.MCPPort
 	s.cfgMu.RUnlock()
+	if mcpPortPresent {
+		desiredMCPPort, _ = parseMCPPortValue(body["mcp_port"]) // validated before any settings mutate
+	}
 	desiredOnlyLocalhost := oldOnlyLocalhost
 	if v, ok := body["only_localhost"].(bool); ok {
 		desiredOnlyLocalhost = v
@@ -1729,7 +1734,7 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		s.cfgMu.Lock()
 		s.cfg.OnlyLocalhost = desiredOnlyLocalhost
 		s.cfgMu.Unlock()
-		if err := s.rebindForSettings(r.Context(), desiredDebugPort); err != nil {
+		if err := s.rebindForSettings(r.Context(), desiredDebugPort, desiredMCPPort); err != nil {
 			s.cfgMu.Lock()
 			s.cfg.OnlyLocalhost = oldOnlyLocalhost
 			s.cfgMu.Unlock()
@@ -1742,10 +1747,18 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		if !desiredOnlyLocalhost && strings.TrimSpace(s.adminToken) == "" {
 			log.Print("SECURITY WARNING: only_localhost switched off without MULTIDEX_ADMIN_TOKEN; the API now answers the local network without authentication")
 		}
-	} else if debugPresent {
-		if err := s.ApplyDebugPort(desiredDebugPort); err != nil {
-			jsonErr(w, "apply debug port: "+err.Error(), http.StatusConflict)
-			return
+	} else {
+		if debugPresent {
+			if err := s.ApplyDebugPort(desiredDebugPort); err != nil {
+				jsonErr(w, "apply debug port: "+err.Error(), http.StatusConflict)
+				return
+			}
+		}
+		if mcpPortPresent {
+			if err := s.ApplyMCPPort(desiredMCPPort); err != nil {
+				jsonErr(w, "apply MCP port: "+err.Error(), http.StatusConflict)
+				return
+			}
 		}
 	}
 	if debugPresent {
@@ -1767,14 +1780,9 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		s.cfg.Bus.PolicyMode = mode
 		s.cfgMu.Unlock()
 	}
-	if raw, ok := body["mcp_port"]; ok {
-		desired, _ := parseMCPPortValue(raw) // validated before any settings mutate
-		if err := s.ApplyMCPPort(desired); err != nil {
-			jsonErr(w, "apply MCP port: "+err.Error(), http.StatusConflict)
-			return
-		}
+	if mcpPortPresent {
 		s.cfgMu.Lock()
-		s.cfg.MCPPort = desired
+		s.cfg.MCPPort = desiredMCPPort
 		s.cfgMu.Unlock()
 	}
 	s.cfgMu.Lock()

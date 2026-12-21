@@ -45,8 +45,10 @@ type Config struct {
 	// ~3 GB at 160k, ~0.6 GB at 32k. Values above 262144 are rejected by the
 	// engine at load time (INVALID_CONTEXT_SIZE); values <= 0 use the default.
 	BuiltinContextSize int `json:"builtin_context_size,omitempty"`
-	// MCPPort opens the optional loopback-only MCP development listener. Zero
-	// (the default) disables external MCP access; this is independent of debug.
+	// MCPPort opens the optional MCP development listener. Zero (the default)
+	// disables external MCP access; this is independent of debug. It binds
+	// 127.0.0.1 when OnlyLocalhost is enabled (or on managed test
+	// installations) and 0.0.0.0 otherwise.
 	MCPPort int `json:"mcp_port,omitempty"`
 	// DebugPort opens a diagnostic control port when non-zero (0 = disabled,
 	// the default). It binds 127.0.0.1 when OnlyLocalhost or DebugOnlyLocalhost

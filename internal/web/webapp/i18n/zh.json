@@ -808,7 +808,7 @@
   "agent.temperature_ab_results": "已完成分支",
   "agent.temperature_ab_arm_completed": "分支已完成",
   "agent.temperature_ab_seed_completed": "种子已完成",
-  "agent.history": "对话历史",
+  "agent.history": "对话",
   "agent.history_delete": "删除对话",
   "agent.history_delete_confirm": "要从历史记录中删除此对话吗？",
   "agent.history_app": "应用",
@@ -898,7 +898,7 @@
   "chat.placeholder": "输入消息…",
   "chat.incomplete": "未完成",
   "chat.interrupted": "已中断",
-  "chat.history_hint": "重新打开对话或查看旧归档。",
+  "chat.history_hint": "切换当前对话或查看早期归档。",
   "chat.legacy": "归档",
   "chat.legacy_hint": "此归档为只读。请新建对话以继续。",
   "chat.native_connected": "会话已连接。先前的消息仍保留在提供商处。",
@@ -1363,5 +1363,10 @@
   "agent.stopping_engine": "正在停止…",
   "agent.stop_download_hint": "点击停止下载并关闭内置引擎",
   "agent.stop_engine_hint": "点击停止内置引擎",
-  "agent.unload_stop_engine": "同时停止内置引擎"
+  "agent.unload_stop_engine": "同时停止内置引擎",
+  "agent.history_filter_ignore": "隐藏早期归档",
+  "agent.history_filter_active": "显示早期归档",
+  "agent.history_active_conversations": "个活跃对话",
+  "agent.history_active_empty": "没有活跃对话",
+  "agent.history_active_empty_hint": "正在运行或未查看的回复会显示在这里。"
 }

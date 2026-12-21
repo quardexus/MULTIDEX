@@ -808,7 +808,7 @@
   "agent.temperature_ab_results": "Brazos completados",
   "agent.temperature_ab_arm_completed": "Brazo completado",
   "agent.temperature_ab_seed_completed": "Semilla completada",
-  "agent.history": "Historial de conversaciones",
+  "agent.history": "Conversaciones",
   "agent.history_delete": "Eliminar conversación",
   "agent.history_delete_confirm": "¿Eliminar esta conversación del historial?",
   "agent.history_app": "APLICACIÓN",
@@ -898,7 +898,7 @@
   "chat.placeholder": "Escribe un mensaje…",
   "chat.incomplete": "Incompleto",
   "chat.interrupted": "Interrumpido",
-  "chat.history_hint": "Reabre conversaciones o consulta archivos anteriores.",
+  "chat.history_hint": "Cambia entre conversaciones activas o consulta archivos anteriores.",
   "chat.legacy": "Archivo",
   "chat.legacy_hint": "Este archivo es de solo lectura. Inicia una nueva conversación para continuar.",
   "chat.native_connected": "Sesión conectada. Los mensajes anteriores permanecen con el proveedor.",
@@ -1363,5 +1363,10 @@
   "agent.stopping_engine": "Deteniendo…",
   "agent.stop_download_hint": "Haz clic para detener la descarga y apagar el motor integrado",
   "agent.stop_engine_hint": "Haz clic para detener el motor integrado",
-  "agent.unload_stop_engine": "Detener también el motor integrado"
+  "agent.unload_stop_engine": "Detener también el motor integrado",
+  "agent.history_filter_ignore": "Ocultar archivos anteriores",
+  "agent.history_filter_active": "Mostrar archivos anteriores",
+  "agent.history_active_conversations": "conversaciones activas",
+  "agent.history_active_empty": "No hay conversaciones activas",
+  "agent.history_active_empty_hint": "Las respuestas en curso o sin leer aparecerán aquí."
 }

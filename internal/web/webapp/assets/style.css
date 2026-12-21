@@ -3452,18 +3452,26 @@ select option { font-weight: 400; }
   font-size: 11px;
   line-height: 1.25;
 }
+.agent-history-count-brackets {
+  white-space: nowrap;
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+}
 .agent-history-count {
-  display: inline-flex;
-  min-width: 25px;
-  height: 22px;
-  align-items: center;
-  justify-content: center;
-  padding: 0 7px;
-  border: 1px solid rgba(var(--mdx-accent), .28);
-  border-radius: 999px;
-  background: rgba(var(--mdx-accent), .08);
-  color: var(--neon-1);
-  font: 600 11px/1 'IBM Plex Mono', monospace;
+  display: inline;
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+}
+.agent-history-filter {
+  flex: 0 0 auto;
 }
 .agent-history-list {
   position: relative;

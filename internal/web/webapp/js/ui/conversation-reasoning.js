@@ -45,7 +45,7 @@ export function createConversationReasoning({api, t, visible, preserveLayout}) {
     const entries = new Map();
     let disposed = false, session = '', targets = new Map(), lastVisible = false;
     const current = entry => !disposed && entries.get(entry.id) === entry;
-    const bodyMeasurable = entry => !disposed && !!entry.details?.open && visible() && entry.body?.clientHeight > 0;
+    const bodyMeasurable = entry => !disposed && !!entry.details?.open && entry.body?.clientHeight > 0;
     const bodyAtBottom = body => body.scrollHeight - body.clientHeight - body.scrollTop <= 6;
     function captureBody(entry) {
       if (!bodyMeasurable(entry) || entry.syncingScroll) return;
@@ -100,7 +100,7 @@ export function createConversationReasoning({api, t, visible, preserveLayout}) {
         try {
           if (anchor) host.insertBefore(entry.details, anchor);
           else host.prepend(entry.details);
-          entry.body.scrollTop = entry.following ? entry.body.scrollHeight : top;
+          entry.body.scrollTop = entry.details.open && entry.following ? entry.body.scrollHeight : top;
           entry.lastTop = entry.body.scrollTop;
           entry.lastMaxTop = Math.max(0, entry.body.scrollHeight - entry.body.clientHeight);
         } finally {
@@ -134,6 +134,8 @@ export function createConversationReasoning({api, t, visible, preserveLayout}) {
     function paint(entry) {
       if (!entry.text && !(entry.prefix?.fields.reasoning > 0)) return;
       ensure(entry);
+      captureBody(entry);
+      const body = entry.body, savedTop = body.scrollTop;
       // Collapse once when this completion ends, including a tool hand-off
       // or interruption. Later archive fills and step -> terminal snapshots
       // must respect a disclosure the user has opened again.
@@ -142,8 +144,6 @@ export function createConversationReasoning({api, t, visible, preserveLayout}) {
         entry.details.open = false;
       }
       text(entry.summary, reasoningLabel(t, entry.finished, entry.durationMS));
-      captureBody(entry);
-      const body = entry.body, savedTop = body.scrollTop;
       // The incremental renderer retains completed blocks and text nodes, so
       // code fences can be readable before the model finishes this call.
       const streaming = !entry.finished && !entry.error;

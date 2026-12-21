@@ -25,6 +25,7 @@ func scanMixedToolControl(text string, visit func(start, end int)) bool {
 		line, next, _ := strings.Cut(rest, "\n")
 		body := strings.TrimLeft(line, " ")
 		indent := len(line) - len(body)
+		quotedLine := indent > 3 || strings.HasPrefix(line, "\t") || strings.HasPrefix(body, ">")
 		if inlineLength == 0 && indent <= 3 && len(body) > 0 && (body[0] == '`' || body[0] == '~') {
 			run := repeatedToolDelimiter(body)
 			if fenceLength == 0 && run >= 3 {
@@ -52,7 +53,7 @@ func scanMixedToolControl(text string, visit func(start, end int)) bool {
 				i += run
 				continue
 			}
-			if inlineLength == 0 && i == indent && indent <= 3 {
+			if !quotedLine && inlineLength == 0 && (i == 0 || !isASCIIWordByte(line[i-1])) {
 				if braceOff, ok := prefixedToolJSONBraceOffset(rest[i:]); ok {
 					end := i + braceOff + mixedJSONSpan(rest[i+braceOff:])
 					found = true
@@ -67,16 +68,33 @@ func scanMixedToolControl(text string, visit func(start, end int)) bool {
 					} else {
 						line, next, _ = strings.Cut(rest, "\n")
 					}
-					i, indent = 0, -1
+					i = 0
 					continue
 				}
+			}
+			if !quotedLine && inlineLength == 0 && (line[i] == '<' || line[i] == '[') && hasXMLToolMarker(rest[i:]) {
+				end := i + mixedXMLSpan(rest[i:])
+				found = true
+				if visit == nil {
+					return true
+				}
+				offset := len(text) - len(rest)
+				visit(offset+i, offset+end)
+				rest = rest[end:]
+				if end <= len(line) {
+					line = line[end:]
+				} else {
+					line, next, _ = strings.Cut(rest, "\n")
+				}
+				i = 0
+				continue
 			}
 			if inlineLength != 0 || (line[i] != '{' && line[i] != '[') {
 				i++
 				continue
 			}
 			end := i + mixedJSONSpan(rest[i:])
-			if i == indent && indent <= 3 && line[i] == '{' && mixedToolMarker(rest[i:end]) {
+			if !quotedLine && line[i] == '{' && mixedToolMarker(rest[i:end]) {
 				found = true
 				if visit == nil {
 					return true
@@ -92,11 +110,29 @@ func scanMixedToolControl(text string, visit func(start, end int)) bool {
 			} else {
 				line, next, _ = strings.Cut(rest, "\n")
 			}
-			i, indent = 0, -1 // a later object on this same line is inline text
+			i = 0 // stay on the same non-quoted line outside the consumed container
 		}
 		rest = next
 	}
 	return found
+}
+
+func isASCIIWordByte(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_'
+}
+
+var xmlToolClosers = [...]string{"</tool_call>", "</tool_calls>", "</function_calls>", "</invoke>", "</function>", "<|tool_call_end|>", "<tool_call|>"}
+
+func mixedXMLSpan(text string) int {
+	earliest := len(text)
+	for _, closer := range xmlToolClosers {
+		if idx := strings.Index(text, closer); idx >= 0 {
+			if end := idx + len(closer); end < earliest {
+				earliest = end
+			}
+		}
+	}
+	return earliest
 }
 
 // Keep the model's ordinary prose around misplaced control blocks. The full

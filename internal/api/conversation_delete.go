@@ -82,7 +82,14 @@ func (s *Server) deleteConversationHistory(id string) (agent.SessionDeletion, er
 	}
 	c := s.agentSchedules
 	c.mu.Lock()
-	defer c.mu.Unlock()
+	unlocked := false
+	unlock := func() {
+		if !unlocked {
+			unlocked = true
+			c.mu.Unlock()
+		}
+	}
+	defer unlock()
 	if c.closed {
 		return agent.SessionDeletion{}, &agent.Error{Code: "closed", Detail: "scheduler is closed"}
 	}
@@ -94,7 +101,9 @@ func (s *Server) deleteConversationHistory(id string) (agent.SessionDeletion, er
 	// Schedule creation validates the owner while holding this same mutex.
 	// A due occurrence already claimed either wins service admission first
 	// (and blocks deletion as busy) or receives not_found after the marker.
-	return s.conversations.DeleteSession(id)
+	// Release the scheduler lock once the durable marker is written, before
+	// disk and Smart Memory purge IO runs.
+	return s.conversations.DeleteSessionAfterCommit(id, unlock)
 }
 
 func (s *Server) handleConversationDelete(w http.ResponseWriter, r *http.Request) {

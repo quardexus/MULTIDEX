@@ -812,7 +812,7 @@
   "agent.temperature_ab_results": "Completed arms",
   "agent.temperature_ab_arm_completed": "Arm complete",
   "agent.temperature_ab_seed_completed": "Seed complete",
-  "agent.history": "Conversation history",
+  "agent.history": "Conversations",
   "agent.history_delete": "Delete conversation",
   "agent.history_delete_confirm": "Delete this conversation from history?",
   "agent.history_app": "APP",
@@ -902,7 +902,7 @@
   "chat.placeholder": "Write a message…",
   "chat.incomplete": "Incomplete",
   "chat.interrupted": "Interrupted",
-  "chat.history_hint": "Reopen conversations or view earlier archives.",
+  "chat.history_hint": "Switch active conversations or view earlier archives.",
   "chat.legacy": "Archive",
   "chat.legacy_hint": "This archive is read-only. Start a new conversation to continue.",
   "chat.native_connected": "Session connected. Earlier messages remain with the provider.",
@@ -1363,5 +1363,10 @@
   "agent.stopping_engine": "Stopping…",
   "agent.stop_download_hint": "Click to stop downloading and shut down the built-in engine",
   "agent.stop_engine_hint": "Click to stop the built-in engine",
-  "agent.unload_stop_engine": "Also stop the built-in engine"
+  "agent.unload_stop_engine": "Also stop the built-in engine",
+  "agent.history_filter_ignore": "Hide earlier archives",
+  "agent.history_filter_active": "Show earlier archives",
+  "agent.history_active_conversations": "active conversations",
+  "agent.history_active_empty": "No active conversations",
+  "agent.history_active_empty_hint": "Running or unviewed replies appear here."
 }

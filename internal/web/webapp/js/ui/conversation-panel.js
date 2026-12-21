@@ -53,6 +53,102 @@ export function initConversationPanel() {
   const metrics = createConversationMetrics(value => setText(el('agentTps'), value));
   let mode = 'chat', selected = '', presentationSeen = '', maximized = false;
   let historyClock = 0, historyFocus = false, historyCache = null, routeChoices = null;
+  let ignoreHistory = false;
+  const observedRunning = new Map();
+  let viewed = loadViewedState();
+  function loadViewedState() {
+    const raw = readLocalJSON('mdx-chat-viewed', null);
+    if (!raw || typeof raw !== 'object') return { baseline: null, seen: {}, unread: {} };
+    return {
+      baseline: typeof raw.baseline === 'number' && Number.isFinite(raw.baseline) ? raw.baseline : null,
+      seen: raw.seen && typeof raw.seen === 'object' ? { ...raw.seen } : {},
+      unread: raw.unread && typeof raw.unread === 'object' ? { ...raw.unread } : {},
+    };
+  }
+  function saveViewedState() {
+    try { localStorage.setItem('mdx-chat-viewed', JSON.stringify(viewed)); } catch (_) {}
+  }
+  function isActiveSessionState(session) {
+    return !!session && (session.creation || ['running', 'stopping', 'creating'].includes(session.state) ||
+      queuedNatives.has(session.id) || (!!session.id && session.id === selected && (!!controller.state.snapshot?.active || !!controller.state.pending)));
+  }
+  function isTerminalSessionState(stateName) {
+    return ['completed', 'failed', 'incomplete', 'interrupted'].includes(stateName);
+  }
+  function reconcileViewed(state) {
+    let dirty = false;
+    const all = [...(state.sessions || []), ...(state.activeOverflow || [])];
+    if (state.listLoaded && viewed.baseline === null) {
+      let maxMs = 0;
+      for (const s of all) {
+        if (!isTerminalSessionState(s.state)) continue;
+        const ms = Date.parse(s.last_finished_at || s.last_active || '');
+        if (Number.isFinite(ms) && ms > maxMs) maxMs = ms;
+      }
+      viewed.baseline = maxMs > 0 ? maxMs : Date.now();
+      dirty = true;
+    }
+    const viewingChat = panel.classList.contains('open') && mode === 'chat';
+    for (const s of all) {
+      if (!s?.id) continue;
+      if (isActiveSessionState(s)) {
+        if (!observedRunning.has(s.id)) observedRunning.set(s.id, Date.parse(s.last_finished_at || '') || 0);
+        if (viewed.unread[s.id]) { delete viewed.unread[s.id]; dirty = true; }
+        continue;
+      }
+      if (!isTerminalSessionState(s.state)) continue;
+      const finishedMs = Date.parse(s.last_finished_at || '') || 0;
+      const wasRunning = observedRunning.delete(s.id);
+      if (viewingChat && selected === s.id) {
+        if (viewed.unread[s.id]) { delete viewed.unread[s.id]; dirty = true; }
+        if (finishedMs > 0 && finishedMs > (viewed.seen[s.id] || 0)) {
+          viewed.seen[s.id] = finishedMs;
+          dirty = true;
+        }
+      } else if (wasRunning || (finishedMs > 0 && viewed.baseline !== null && finishedMs > Math.max(viewed.baseline, viewed.seen[s.id] || 0))) {
+        if (!viewed.unread[s.id]) { viewed.unread[s.id] = true; dirty = true; }
+      }
+    }
+    if (viewingChat && selected && !controller.state.snapshot?.active && !controller.state.pending && !queuedNatives.has(selected)) {
+      if (viewed.unread[selected]) { delete viewed.unread[selected]; dirty = true; }
+      const snapMs = Date.parse(controller.state.snapshot?.last_finished_at || all.find(x => x.id === selected)?.last_finished_at || '') || 0;
+      if (snapMs > 0 && snapMs > (viewed.seen[selected] || 0)) {
+        viewed.seen[selected] = snapMs;
+        dirty = true;
+      }
+    }
+    if (dirty) saveViewedState();
+  }
+  function isSessionActiveOrUnviewed(session) {
+    if (!session) return false;
+    return isActiveSessionState(session) || !!viewed.unread[session.id];
+  }
+  function historyAllItems(state) {
+    const creating = state.creating || state.createError ? [{ id: '', creation: true, title: t('agent.history_new'), state: state.creating ? 'creating' : 'failed', error: state.createError, ...providers.getSelection() }] : [];
+    const seen = new Set();
+    const list = [];
+    for (const s of [...(state.sessions || []), ...(state.activeOverflow || [])]) {
+      if (!s || seen.has(s.id) || state.deleting?.includes(s.id)) continue;
+      seen.add(s.id);
+      list.push(s);
+    }
+    const boosted = [];
+    const normal = [];
+    for (const s of list) {
+      const q = queuedNatives.get(s.id);
+      const activeMs = Date.parse(s.last_active || '') || 0;
+      if (q && isQueuedActive(q) && q.queuedAt && q.queuedAt > activeMs) boosted.push({ s, at: q.queuedAt });
+      else normal.push(s);
+    }
+    boosted.sort((a, b) => b.at - a.at);
+    return [...creating, ...boosted.map(x => x.s), ...normal];
+  }
+  function activeFilteredItems(state) {
+    return historyAllItems(state).filter(isSessionActiveOrUnviewed);
+  }
+  function unreadSignature() {
+    return Object.keys(viewed.unread).sort().join(',');
+  }
   let routeBootstrap = 'pending', routeUserEpoch = 0, routeDisposed = false, pendingPassiveRoute = null, fallbackOrigin = 'inherited';
   let bootstrapApplied = null, bootstrapError = null, restoringBootstrap = false, lastBuiltinToast = '';
   const rows = new Map(), complete = new Set(), drafts = new Map(), rejectedDrafts = new Map();
@@ -63,7 +159,7 @@ export function initConversationPanel() {
   // hold belongs to the send's chat (the new-chat composer until the send
   // creates it), so another chat opened meanwhile keeps its own controls.
   let routeHold = null;
-  const scroll = createConversationScroll(messages, {visible: () => mode === 'chat' && panel.classList.contains('open'), rendering: () => rendering});
+  const scroll = createConversationScroll(messages, {visible: () => mode === 'chat', rendering: () => rendering});
   const fullText = createConversationText({api, onError:() => showToast(t('agent.history_load_error'), 'error'), visible: () => mode === 'chat' && panel.classList.contains('open'), changed(target) {
     const row = rows.get(target.closest('[data-turn]')?.dataset.turn);
     if (!row) return;
@@ -138,6 +234,10 @@ export function initConversationPanel() {
       drafts.delete(id); rejectedDrafts.delete(id);
       attachments.forget(id); messageQueue.forget(id); routeChoices.forget(id);
       reasoning.forget(id);
+      observedRunning.delete(id);
+      if (viewed.seen[id] !== undefined || viewed.unread[id] !== undefined) {
+        delete viewed.seen[id]; delete viewed.unread[id]; saveViewedState();
+      }
     },
     onSubmissionResolved({sessionID, request, outcome}) {
       if (outcome === 'rejected') {
@@ -168,10 +268,17 @@ export function initConversationPanel() {
     }});
   const historyMore = document.createElement('button'); historyMore.type='button'; historyMore.id='agentHistoryMore'; historyMore.className='btn btn--sm agent-history-more';
   historyMore.addEventListener('click',()=>{ void controller.loadMore(); });
+  const historyFilter = el('agentHistoryFilter');
+  historyFilter?.addEventListener('click', () => {
+    ignoreHistory = !ignoreHistory;
+    el('agentHistoryList').scrollTop = 0;
+    syncHistoryHeader(controller.state);
+    renderHistory(controller.state, true);
+  });
   let historyMorePending = false;
   const moreHistory = () => {
     const list = el('agentHistoryList'), state = controller.state;
-    const eligible = mode==='history' && panel.classList.contains('open') && !!state.nextCursor && !state.moreError && !state.clearing && list.scrollHeight-list.clientHeight-list.scrollTop < 480;
+    const eligible = !ignoreHistory && mode==='history' && panel.classList.contains('open') && !!state.nextCursor && !state.moreError && !state.clearing && list.scrollHeight-list.clientHeight-list.scrollTop < 480;
     historyMorePending = eligible && state.listing;
     if (eligible && !state.listing) void controller.loadMore();
   };
@@ -319,7 +426,7 @@ export function initConversationPanel() {
   async function queueNativeSend(text, route, fileIDs = []) {
     const owner = selected;
     if (queuedNatives.has(owner)) return;
-    const queue = {id: ++nativeQueueSeq, text, attachments: fileIDs, route: {...route}, variant: nativeVariant(route), session: owner, prepared: false, flushing: false, cancelled: false, bubble: null};
+    const queue = {id: ++nativeQueueSeq, text, attachments: fileIDs, route: {...route}, variant: nativeVariant(route), session: owner, prepared: false, flushing: false, cancelled: false, bubble: null, queuedAt: Date.now()};
     queuedNatives.set(owner, queue); syncBuiltinWatch(); setDraft(''); render(controller.state);
     try {
       const accepted = await providers.prepareBuiltin(queue.route, {isCancelled: () => !isQueuedActive(queue)});
@@ -359,6 +466,7 @@ export function initConversationPanel() {
     historyMorePending = false;
     if (mode !== next) scroll.invalidate();
     mode = next; clearInterval(historyClock); historyClock = 0;
+    if (mode === 'chat') reconcileViewed(controller.state);
     historyMenu.close();
     controller.historyVisible(mode === 'history'); applyMode();
     if (mode === 'history') {
@@ -370,9 +478,30 @@ export function initConversationPanel() {
     } else { historyFocus = false; if (focus && panel.classList.contains('open')) input.focus(); }
   }
   function modeChat(focus = false) { setMode('chat', focus); }
+  function syncHistoryHeader(state) {
+    if (historyFilter) {
+      historyFilter.classList.toggle('active', ignoreHistory);
+      historyFilter.setAttribute('aria-pressed', String(ignoreHistory));
+      const filterTitle = t(ignoreHistory ? 'agent.history_filter_active' : 'agent.history_filter_ignore');
+      historyFilter.title = filterTitle;
+      historyFilter.setAttribute('aria-label', filterTitle);
+    }
+    const deletingCount = !ignoreHistory && state.deleting?.length
+      ? [...new Set(state.deleting)].filter(id =>
+          (state.sessions || []).some(s => s.id === id) ||
+          (state.activeOverflow || []).some(s => s.id === id)
+        ).length
+      : 0;
+    const count = ignoreHistory
+      ? activeFilteredItems(state).length
+      : Math.max(0, (state.listTotal ?? state.sessions.length) - deletingCount) + (state.creating || state.createError ? 1 : 0);
+    setText(el('agentHistoryCount'), String(count));
+    el('agentHistoryCount').setAttribute('aria-label', `${count} ${t(ignoreHistory ? 'agent.history_active_conversations' : 'agent.history_conversations')}`);
+  }
   function applyMode() {
+    const activeCount = ignoreHistory ? activeFilteredItems(controller.state).length : -1;
     const signature = [mode, panel.classList.contains('open'), document.documentElement?.lang, renderRows.languageEpoch,
-      controller.state.listTotal ?? controller.state.sessions.length, !!controller.state.creating, !!controller.state.createError, !!controller.state.listing, !!controller.state.clearing];
+      controller.state.listTotal ?? controller.state.sessions.length, !!controller.state.creating, !!controller.state.createError, !!controller.state.listing, !!controller.state.clearing, ignoreHistory, activeCount];
     if (applyMode.last?.every((value, index) => value === signature[index])) return;
     applyMode.last = signature;
     rows.forEach(row => { row.reasoning.visibilityChanged(); row.steps.forEach(view => { view.worker.visibilityChanged(); view.context.visibilityChanged(); view.commentary.visibilityChanged(); }); });
@@ -396,9 +525,7 @@ export function initConversationPanel() {
     toggle.title = historyLabel; toggle.setAttribute('aria-label', historyLabel);
     setText(el('agentHistoryTitle'), historyLabel);
     setText(el('agentHistory').querySelector('header p'), t('chat.history_hint'));
-    const count = (controller.state.listTotal ?? controller.state.sessions.length) + (controller.state.creating || controller.state.createError ? 1 : 0);
-    setText(el('agentHistoryCount'), String(count));
-    el('agentHistoryCount').setAttribute('aria-label', `${count} ${t('agent.history_conversations')}`);
+    syncHistoryHeader(controller.state);
     el('agentHistoryList').setAttribute('aria-busy', String(!!controller.state.listing));
     historyMenu.refresh();
   }
@@ -711,8 +838,8 @@ export function initConversationPanel() {
       if (row.answer.title !== answerTitle) row.answer.title = answerTitle;
       const hasText = !!row.content._sourceText?.trim() || (!!turn[field + '_truncated'] && !complete.has(row.content.dataset.textKey));
       row.hasText = hasText;
-      row.toolLayout.finish(row.answer, toolTail);
       row.reasoning.update(selected, turn, activeTurn ? state.snapshot.live || {} : null, row.steps, new Map([...row.steering.reasoningTargets(), ...row.loopRecovery.reasoningTargets(), ...row.fallback.reasoningTargets()]));
+      row.toolLayout.finish(row.answer, toolTail);
       const durableRev = state.snapshot?.durable_revision || 0;
       const lastStep = Array.isArray(turn.steps) && turn.steps.length ? turn.steps[turn.steps.length - 1] : null;
       const endedOnProjectPlan = !!(lastStep && lastStep.request?.tool === 'projects.plan' && lastStep.state === 'completed' &&
@@ -828,22 +955,29 @@ export function initConversationPanel() {
     return { item, card, relative, deleteButton };
   }
   function renderHistory(state, force = false) {
-    const signature = [state.sessions, selected, state.listing, state.listError, state.moreError, state.nextCursor, state.creating, state.createError, state.deleting,state.clearing];
+    reconcileViewed(state);
+    const unreadKey = unreadSignature();
+    const signature = [state.sessions, state.activeOverflow, selected, state.listing, state.listError, state.moreError, state.nextCursor, state.creating, state.createError, state.deleting, state.clearing, ignoreHistory, unreadKey];
     if (!force && historyCache?.every((value, i) => value === signature[i])) return;
     historyCache = signature;
+    syncHistoryHeader(state);
     const list = el('agentHistoryList'), top = list.scrollTop;
     const focused = [...list.querySelectorAll('.agent-history-card')].find(card => card.contains(document.activeElement))?.dataset.sessionId;
     const node = (tag, className, parent, text = '') => { const item = document.createElement(tag); item.className = className; item.textContent = text; parent?.appendChild(item); return item; };
     const options = [...(el('agentProviderSelect')?.querySelectorAll('option') || [])];
-    const items = state.creating || state.createError ? [{ id: '', creation: true, title: t('agent.history_new'), state: state.creating ? 'creating' : 'failed', error: state.createError, ...providers.getSelection() }, ...state.sessions] : state.sessions;
+    const allItems = historyAllItems(state);
+    const latestID = allItems[0]?.id;
+    const items = ignoreHistory ? allItems.filter(isSessionActiveOrUnviewed) : allItems;
     if (!items.length) {
       historyCards.clear(); list.textContent = '';
       if (state.listing && !state.listLoaded) {
         for (let i = 0; i < 3; i++) node('div', 'agent-history-placeholder', list).setAttribute('aria-hidden', 'true');
       } else {
         const empty = node('div', 'agent-history-empty', list), body = node('div', '', empty);
-        node('strong', '', body, t(state.listError ? 'agent.history_load_error' : 'agent.history_empty'));
-        node('span', '', body, state.listError || t('agent.history_empty_hint'));
+        const emptyTitle = state.listError ? 'agent.history_load_error' : ignoreHistory ? 'agent.history_active_empty' : 'agent.history_empty';
+        const emptyHint = ignoreHistory ? t('agent.history_active_empty_hint') : t('agent.history_empty_hint');
+        node('strong', '', body, t(emptyTitle));
+        node('span', '', body, state.listError || emptyHint);
         if (state.listError) { const retry = node('button', 'btn btn--sm', body, t('modal.retry')); retry.type = 'button'; retry.addEventListener('click', () => { historyFocus = true; void controller.list(); }); }
       }
     } else {
@@ -851,8 +985,8 @@ export function initConversationPanel() {
       for (const [key, entry] of historyCards) if (!keys.has(key)) { entry.item.remove(); historyCards.delete(key); }
       for (const child of [...list.children]) if (!child.classList.contains('agent-history-item')) child.remove();
       let previous = null;
-      items.forEach((session, index) => {
-        const key = historyKey(session), view = historyView(session, index, options), sig = JSON.stringify({ ...view, live: null });
+      items.forEach((session) => {
+        const key = historyKey(session), view = historyView(session, session.id === latestID ? 0 : 1, options), sig = JSON.stringify({ ...view, live: null });
         let entry = historyCards.get(key);
         if (!entry || entry.sig !== sig) {
           entry?.item.remove();
@@ -867,7 +1001,7 @@ export function initConversationPanel() {
         previous = place(list, entry.item, previous);
       });
     }
-    if (state.nextCursor) {
+    if (!ignoreHistory && state.nextCursor) {
       historyMore.textContent=t(state.loadingMore ? 'home.loading' : state.moreError ? 'modal.retry' : 'agent.history_more');
       historyMore.disabled=state.listing || state.clearing; historyMore.title=state.moreError || '';
       list.appendChild(historyMore);
@@ -918,6 +1052,7 @@ export function initConversationPanel() {
     nativeHistory.update(snapshot);
     routeChoices.update(state);
     renderEditTarget(snapshot);
+    reconcileViewed(state);
     empty.classList.toggle('hidden', !!selected && !snapshot || state.turns.length > 0 || legacy || imported || !!snapshot?.edit_target);
     setText(olderLabel, t('chat.older')); older.classList.toggle('hidden', !state.nextBefore);
     const warning = snapshot?.storage_error || state.createError || state.error || contextWindowWarning(state.turns.at(-1)?.error, t) || (legacy ? t('chat.legacy_hint') : '');
@@ -1110,6 +1245,9 @@ export function initConversationPanel() {
   return instance;
 }
 
+function readLocalJSON(key, fallback) {
+  try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : fallback; } catch (_) { return fallback; }
+}
 function readStorage(key, fallback) {
   try { const raw = sessionStorage.getItem(key); return raw ? JSON.parse(raw) : fallback; } catch (_) { return fallback; }
 }

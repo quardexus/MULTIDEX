@@ -808,7 +808,7 @@
   "agent.temperature_ab_results": "완료된 암",
   "agent.temperature_ab_arm_completed": "암 완료",
   "agent.temperature_ab_seed_completed": "시드 완료",
-  "agent.history": "대화 기록",
+  "agent.history": "대화",
   "agent.history_delete": "대화 삭제",
   "agent.history_delete_confirm": "이 대화를 기록에서 삭제할까요?",
   "agent.history_app": "앱",
@@ -898,7 +898,7 @@
   "chat.placeholder": "메시지 입력…",
   "chat.incomplete": "미완료",
   "chat.interrupted": "중단됨",
-  "chat.history_hint": "대화를 다시 열거나 이전 기록을 확인하세요.",
+  "chat.history_hint": "활성 대화를 전환하거나 이전 아카이브를 확인하세요.",
   "chat.legacy": "기록",
   "chat.legacy_hint": "이 기록은 읽기 전용입니다. 계속하려면 새 대화를 시작하세요.",
   "chat.native_connected": "세션이 연결되었습니다. 이전 메시지는 제공업체에 보관됩니다.",
@@ -1363,5 +1363,10 @@
   "agent.stopping_engine": "중지 중…",
   "agent.stop_download_hint": "클릭하여 다운로드와 내장 엔진을 중지합니다",
   "agent.stop_engine_hint": "클릭하여 내장 엔진을 중지합니다",
-  "agent.unload_stop_engine": "내장 엔진도 중지"
+  "agent.unload_stop_engine": "내장 엔진도 중지",
+  "agent.history_filter_ignore": "이전 아카이브 숨기기",
+  "agent.history_filter_active": "이전 아카이브 표시",
+  "agent.history_active_conversations": "개의 활성 대화",
+  "agent.history_active_empty": "활성 대화가 없습니다",
+  "agent.history_active_empty_hint": "진행 중이거나 확인하지 않은 응답이 여기에 표시됩니다."
 }

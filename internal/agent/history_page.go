@@ -11,6 +11,7 @@ import (
 
 type HistoryPage struct {
 	Sessions   []SessionSummary `json:"sessions"`
+	Active     []SessionSummary `json:"active,omitempty"`
 	Total      int              `json:"total"`
 	NextCursor string           `json:"next_cursor,omitempty"`
 }
@@ -50,6 +51,13 @@ func (s *Service) ListOwnerPage(owner AgentOwner, limit int, cursor string) (His
 		last := all[end-1]
 		raw, _ := json.Marshal(sessionHistoryCursor{Time: last.LastActive, ID: last.ID})
 		page.NextCursor = base64.RawURLEncoding.EncodeToString(raw)
+		if cursor == "" {
+			for _, item := range all[end:] {
+				if item.State == "running" || item.State == "stopping" {
+					page.Active = append(page.Active, item)
+				}
+			}
+		}
 	}
 	return page, nil
 }

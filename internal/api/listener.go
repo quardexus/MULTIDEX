@@ -355,12 +355,13 @@ func (s *Server) replaceListener(addr string) rebindResult {
 	return rebindResult{changed: true}
 }
 
-func (s *Server) rebindForSettings(ctx context.Context, debugPort int) error {
+func (s *Server) rebindForSettings(ctx context.Context, debugPort, mcpPort int) error {
 	s.mu.Lock()
 	current := s.listenAddr
 	s.mu.Unlock()
 	s.cfgMu.RLock()
 	onlyLocalhost := s.cfg.OnlyLocalhost
+	oldDebugPort := s.cfg.DebugPort
 	s.cfgMu.RUnlock()
 	if current != "" {
 		_, port, err := net.SplitHostPort(current)
@@ -393,6 +394,24 @@ func (s *Server) rebindForSettings(ctx context.Context, debugPort int) error {
 			}
 		}
 		return fmt.Errorf("debug listener: %w", err)
+	}
+	if mcpPort > 0 || s.mcpPort != 0 {
+		if err := s.ApplyMCPPort(mcpPort); err != nil {
+			s.cfgMu.Lock()
+			s.cfg.OnlyLocalhost = !onlyLocalhost
+			s.cfgMu.Unlock()
+			_ = s.ApplyDebugPort(oldDebugPort)
+			if current != "" {
+				rollbackCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				restoreErr := s.Rebind(rollbackCtx, current)
+				cancel()
+				if restoreErr != nil {
+					_, _ = s.StopAcceptingHTTP()
+					return fmt.Errorf("MCP listener: %w; restore network listener: %v; HTTP listener stopped", err, restoreErr)
+				}
+			}
+			return fmt.Errorf("MCP listener: %w", err)
+		}
 	}
 	return nil
 }

@@ -13,36 +13,64 @@ import (
 	"strings"
 )
 
-// ApplyMCPPort controls only the explicit, loopback-only MCP transport.
-// Rebinding is transactional: a busy new port leaves the previous listener and
-// its sessions intact. Disabling closes connections and revokes MCP sessions.
+// ApplyMCPPort controls the optional dedicated MCP development listener.
+// It binds 127.0.0.1 when OnlyLocalhost is enabled (or on managed test
+// installations) and 0.0.0.0 otherwise. Rebinding is transactional when moving
+// to a different port: a busy new port leaves the previous listener and its
+// sessions intact. Disabling closes connections and revokes MCP sessions.
 func (s *Server) ApplyMCPPort(port int) error {
 	if port < 0 || port > 65535 {
 		return fmt.Errorf("MCP port %d is out of range", port)
 	}
 	s.mcpListenerMu.Lock()
 	defer s.mcpListenerMu.Unlock()
-	if port == s.mcpPort && (port == 0 || s.mcpListener != nil) {
+	s.cfgMu.RLock()
+	enabled := s.cfg != nil && s.cfg.MCPEnabled()
+	host := "127.0.0.1"
+	if s.cfg != nil && !s.cfg.OnlyLocalhost && s.cfg.DebugIdentity() == "" {
+		host = "0.0.0.0"
+	}
+	s.cfgMu.RUnlock()
+	if port == s.mcpPort && (port == 0 || s.mcpListener != nil && s.mcpHost == host) {
 		return nil
 	}
 	if port == 0 {
 		s.stopMCPLocked()
 		return nil
 	}
-	s.cfgMu.RLock()
-	enabled := s.cfg != nil && s.cfg.MCPEnabled()
-	s.cfgMu.RUnlock()
 	if !enabled || s.appBus == nil {
 		return fmt.Errorf("MCP requires enabled MCP and application bus features")
 	}
-	ln, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
-	if err != nil {
-		return fmt.Errorf("open MCP port %d: %w", port, err)
+	var ln net.Listener
+	var err error
+	if port == s.mcpPort && s.mcpListener != nil && s.mcpHost != host {
+		// Same port across overlapping addresses (127.0.0.1 <-> 0.0.0.0) on Windows:
+		// release the old acceptor first and best-effort restore it on failure.
+		prevHost := s.mcpHost
+		s.stopMCPLocked()
+		ln, err = net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+		if err != nil {
+			if restoreLn, restoreErr := net.Listen("tcp", net.JoinHostPort(prevHost, strconv.Itoa(port))); restoreErr == nil {
+				restoreSrv := newBoundedHTTPServer(s.newMCPListenerHandler())
+				s.mcpListener, s.mcpHTTPServer, s.mcpPort, s.mcpHost = restoreLn, restoreSrv, port, prevHost
+				go func() {
+					if serveErr := restoreSrv.Serve(restoreLn); serveErr != nil && !isListenerClosedError(serveErr) {
+						log.Printf("MCP listener stopped: %v", serveErr)
+					}
+				}()
+			}
+			return fmt.Errorf("open MCP port %d on %s: %w", port, host, err)
+		}
+	} else {
+		ln, err = net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+		if err != nil {
+			return fmt.Errorf("open MCP port %d: %w", port, err)
+		}
+		s.stopMCPLocked()
 	}
-	s.stopMCPLocked()
 	srv := newBoundedHTTPServer(s.newMCPListenerHandler())
-	s.mcpListener, s.mcpHTTPServer, s.mcpPort = ln, srv, port
-	log.Printf("MCP listener opened on 127.0.0.1:%d", port)
+	s.mcpListener, s.mcpHTTPServer, s.mcpPort, s.mcpHost = ln, srv, port, host
+	log.Printf("MCP listener opened on %s:%d", host, port)
 	go func() {
 		if serveErr := srv.Serve(ln); serveErr != nil && !isListenerClosedError(serveErr) {
 			log.Printf("MCP listener stopped: %v", serveErr)
@@ -61,9 +89,14 @@ func (s *Server) stopMCPLocked() {
 		s.mcpHTTPServer = nil
 	}
 	if s.mcpPort != 0 {
-		log.Printf("MCP listener on 127.0.0.1:%d closed", s.mcpPort)
+		host := s.mcpHost
+		if host == "" {
+			host = "127.0.0.1"
+		}
+		log.Printf("MCP listener on %s:%d closed", host, s.mcpPort)
 	}
 	s.mcpPort = 0
+	s.mcpHost = ""
 	s.closeMCPSessions()
 }
 
@@ -97,9 +130,9 @@ func (s *Server) newMCPListenerHandler() http.Handler {
 			http.Error(w, "invalid Origin", http.StatusForbidden)
 			return
 		}
-		// Loopback is local-user access only with a local Host and no forwarding.
-		// Deliberately do not inherit anonymous LAN mode or ambient cookie auth.
-		if !requestTrustedLocal(r) && !s.validAdminToken(r) {
+		// Follow the global OnlyLocalhost / admin-token policy without accepting
+		// ambient cookie auth or relayed/DNS-rebinding requests.
+		if s.clientNeedsAdminToken(r) && !s.validAdminToken(r) {
 			w.Header().Set("WWW-Authenticate", `Bearer realm="multidex-mcp"`)
 			jsonErr(w, "MCP requires a direct local connection or an admin Bearer token", http.StatusUnauthorized)
 			return

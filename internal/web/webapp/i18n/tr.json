@@ -808,7 +808,7 @@
   "agent.temperature_ab_results": "Tamamlanan kollar",
   "agent.temperature_ab_arm_completed": "Kol tamamlandı",
   "agent.temperature_ab_seed_completed": "Tohum tamamlandı",
-  "agent.history": "Konuşma geçmişi",
+  "agent.history": "Sohbetler",
   "agent.history_delete": "Konuşmayı sil",
   "agent.history_delete_confirm": "Bu konuşma geçmişten silinsin mi?",
   "agent.history_app": "UYGULAMA",
@@ -898,7 +898,7 @@
   "chat.placeholder": "Bir mesaj yazın…",
   "chat.incomplete": "Tamamlanmadı",
   "chat.interrupted": "Kesildi",
-  "chat.history_hint": "Konuşmaları yeniden açın veya önceki arşivleri görüntüleyin.",
+  "chat.history_hint": "Aktif sohbetler arasında geçin veya önceki arşivleri görüntüleyin.",
   "chat.legacy": "Arşiv",
   "chat.legacy_hint": "Bu arşiv salt okunurdur. Devam etmek için yeni bir konuşma başlatın.",
   "chat.native_connected": "Oturuma bağlanıldı. Önceki mesajlar sağlayıcıda kalır.",
@@ -1363,5 +1363,10 @@
   "agent.stopping_engine": "Durduruluyor…",
   "agent.stop_download_hint": "İndirmeyi durdurmak ve yerleşik motoru kapatmak için tıklayın",
   "agent.stop_engine_hint": "Yerleşik motoru durdurmak için tıklayın",
-  "agent.unload_stop_engine": "Yerleşik motoru da durdur"
+  "agent.unload_stop_engine": "Yerleşik motoru da durdur",
+  "agent.history_filter_ignore": "Önceki arşivleri gizle",
+  "agent.history_filter_active": "Önceki arşivleri göster",
+  "agent.history_active_conversations": "aktif sohbet",
+  "agent.history_active_empty": "Aktif sohbet yok",
+  "agent.history_active_empty_hint": "Devam eden veya okunmamış yanıtlar burada görünür."
 }
