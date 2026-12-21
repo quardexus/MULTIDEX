@@ -297,11 +297,15 @@ func (c *moduleCron) runDue(now time.Time) {
 	due := []cronJob{}
 	for id, j := range c.jobs {
 		if j.Enabled && !j.NextRun.After(now) {
-			due = append(due, j)
+			tick := j
 			if next, err := nextSchedule(j.Schedule, now); err == nil {
 				j.NextRun = next
-				c.jobs[id] = j
+			} else {
+				j.Enabled, j.LastError = false, err.Error()
+				tick.Enabled = false // this last run belongs to the disabled job
 			}
+			c.jobs[id] = j
+			due = append(due, tick)
 		}
 	}
 	_ = c.saveLocked()
@@ -427,7 +431,7 @@ func (c *moduleCron) checkDispatch(ctx context.Context, job cronJob) appbus.Call
 
 func (c *moduleCron) currentJobLocked(job cronJob) bool {
 	current, exists := c.jobs[job.ID]
-	return exists && current.Enabled && current.Owner == job.Owner &&
+	return exists && current.Enabled == job.Enabled && current.Owner == job.Owner &&
 		current.To == job.To && current.Tool == job.Tool && current.Schedule == job.Schedule &&
 		reflect.DeepEqual(current.Args, job.Args)
 }
@@ -480,10 +484,14 @@ func (c *moduleCron) record(job cronJob, success bool, lastError string) {
 	}
 	current.LastRun = time.Now()
 	current.LastOK = success
-	current.LastError = lastError
+	if current.Enabled || lastError != "" { // a disabled job keeps the reason it stopped
+		current.LastError = lastError
+	}
 	c.jobs[job.ID] = current
 	_ = c.saveLocked()
 }
+
+var errNoScheduledRun = errors.New("schedule has no occurrence within one year")
 
 // nextSchedule accepts @every 15m and ordinary five-field cron expressions.
 // The bounded minute scan keeps the parser dependency-free and deterministic.
@@ -517,7 +525,7 @@ func nextSchedule(spec string, after time.Time) (time.Time, error) {
 		}
 		candidate = candidate.Add(time.Minute)
 	}
-	return time.Time{}, fmt.Errorf("schedule has no occurrence within one year")
+	return time.Time{}, errNoScheduledRun
 }
 
 func parseCronField(raw string, min, max int) (map[int]bool, error) {

@@ -145,7 +145,11 @@ func loadAgentSchedules(path string, service *agent.Service) (*agentSchedules, e
 		return nil, fmt.Errorf("decode agent schedules: %w", err)
 	}
 	for _, job := range jobs {
-		if err := validateAgentSchedule(job.agentScheduleSpec); err != nil {
+		checked := job.agentScheduleSpec
+		if _, err := nextSchedule(checked.Schedule, time.Now().UTC()); errors.Is(err, errNoScheduledRun) {
+			checked.Schedule = "@every 1m" // runOccurrence disables the job after its saved run
+		}
+		if err := validateAgentSchedule(checked); err != nil {
 			return nil, err
 		}
 		if job.SessionID == "" || job.Generation == "" || job.NextRun.IsZero() {
