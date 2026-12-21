@@ -644,6 +644,8 @@ func (s *Service) runTools(ctx context.Context, conv *conversation, run *activeT
 		if hasAutomaticMemory(turn.Mode) {
 			if readNotice := reads.observe(step); readNotice != "" {
 				progressNotice = readNotice
+			} else if response.OK {
+				readRetries = 0
 			}
 		}
 		if hint := s.lessonCandidateNotice(conv, step); hint != "" {
