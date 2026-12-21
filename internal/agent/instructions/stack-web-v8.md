@@ -17,7 +17,5 @@ initial theme/language and keep onContextChange subscribed; app-popups has
 the exact rules. Static Web has no assigned PORT, module /health or /api listener;
 build/server applies only to backend profiles.
 
-Optional declared frame API methods use module API ("1.0" or "1.1") and mdx.registerTool.
-Read app-api/app-tools when useful features should be callable by the main
-agent or other modules. A visible button is not a declared API. Included sources
+By default, every new static Web app embeds a baseline frame API (module API "1.0" or "1.1", transport:"frame", start_on_call:true) using mdx.registerTool (read app-api/app-tools) to expose current state and primary controls so the main agent or other modules can inspect and control the app via apps.describe and apps.call. A visible button is not a declared API. Included sources
 are the default; explicit omission never removes JS/CSS/images needed at runtime.

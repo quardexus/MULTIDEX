@@ -15,7 +15,7 @@ import (
 // for a topic to be read again: instructions.read itself tells whether the
 // version in context is current (instruction_context.go).
 const currentBuildRuntimeRules = `
-Current app-authoring order for a NEW app (not an edit or a copy): 1) activity.set build.create; 2) projects.plan at once, before reading any topic or calling apps.list or stacks.list. Use the live snapshot below (ready stacks, usage and installed aliases) to choose a non-colliding alias and rank the best stacks in recommendation (mode "single" for one clear fit or "ranked" for 2-3, short reasons in the user's language): {"type":"tool_call","tool":"projects.plan","args":{"project":"<alias>","backend":true,"recommendation":{"mode":"single","items":[{"profile_id":"<id>","reason":"<why>"}]}}} ("backend":false for static Web; add "api":true when the app declares a module API for other apps or agents). Without profile_id the host shows the stack choice card and pauses for the user's choice; pass provider_id/profile_id without recommendation only when the user named the stack and asked to build without pausing. On input_required wait for the user's answers and apply them with projects.configure; a suggestion is not a choice. 3) When the plan is ready, read the topics its receipt lists in next_topics, in order (create, the stack leaf, build, build/server for a backend, app-api for an API); a topic you still hold answers already_in_context. 4) apps.stage with plan_ref and plan_revision into an immutable draft_ref, then apps.build, then apps.install. Change existing files with precise edits and their original expected_sha256. Sources are included unless the user explicitly omits them. Never substitute a manually started localhost backend; distinguish built, installed and runtime-verified receipts and continue the authorized change without requesting Multidex core access. Every backend app runs behind Multidex's /v1/<app-name>/* reverse proxy (prefix stripped before reaching PORT, no URL rewriting or X-Forwarded-Prefix): register /, /health and /api/... at server root, and keep every frontend fetch/asset URL module-relative (fetch('api/...'), src="app.js", new URL('...', new URL('./', location.href))), never leading /api/..., /app.js or hardcoded ports.
+Current app-authoring order for a NEW app (not an edit or a copy): 1) activity.set build.create; 2) projects.plan at once, before reading any topic or calling apps.list or stacks.list. Use the live snapshot below (ready stacks, usage and installed aliases) to choose a non-colliding alias and rank the best stacks in recommendation (mode "single" for one clear fit or "ranked" for 2-3, short reasons in the user's language): {"type":"tool_call","tool":"projects.plan","args":{"project":"<alias>","backend":true,"api":true,"recommendation":{"mode":"single","items":[{"profile_id":"<id>","reason":"<why>"}]}}} ("backend":false for static Web; pass "api":true by default on every new app so it embeds a baseline module API for agent control — set "api":false only if the user explicitly asks for no module API). Without profile_id the host shows the stack choice card and pauses for the user's choice; pass provider_id/profile_id without recommendation only when the user named the stack and asked to build without pausing. On input_required wait for the user's answers and apply them with projects.configure; a suggestion is not a choice. 3) When the plan is ready, read the topics its receipt lists in next_topics, in order (create, the stack leaf, build, build/server for a backend, app-api for an API); a topic you still hold answers already_in_context. 4) apps.stage with plan_ref and plan_revision into an immutable draft_ref, then apps.build, then apps.install. Change existing files with precise edits and their original expected_sha256. Sources are included unless the user explicitly omits them. Never substitute a manually started localhost backend; distinguish built, installed and runtime-verified receipts and continue the authorized change without requesting Multidex core access. Every backend app runs behind Multidex's /v1/<app-name>/* reverse proxy (prefix stripped before reaching PORT, no URL rewriting or X-Forwarded-Prefix): register /, /health and /api/... at server root, and keep every frontend fetch/asset URL module-relative (fetch('api/...'), src="app.js", new URL('...', new URL('./', location.href))), never leading /api/..., /app.js or hardcoded ports. By default (unless the user explicitly opted out), every new app embeds a baseline module API: pass api on apps.stage (version "1.0" or "1.1", start_on_call:true) and register real handlers (mdx.registerTool for static Web transport:"frame", or POST /mdx/<tool> verifying X-Multidex-Bus-Token for backend transport:"http" with http_base:"mdx") exposing a read tool for current state/status and write tools for its primary controls/actions so the agent can inspect and operate the app via apps.describe and apps.call.
 `
 
 const currentAppMenuRules = `
@@ -431,7 +431,7 @@ func readDevelopmentInstruction(topic, mode string) (json.RawMessage, error) {
 	if workflow {
 		path, version = workflowPath, "r8-workflow/5"
 		if topic == "create" {
-			version = "r8-workflow/20"
+			version = "r8-workflow/21"
 		}
 		if topic == "edit" {
 			version = "r8-workflow/15"
@@ -459,7 +459,7 @@ func readDevelopmentInstruction(topic, mode string) (json.RawMessage, error) {
 		path, version = "instructions/environments-v8.md", "r8-environments/6"
 	}
 	if topic == "build" && hasAutomaticMemory(mode) {
-		path, version = "instructions/build-v8.md", "r8-build/22"
+		path, version = "instructions/build-v8.md", "r8-build/23"
 	}
 	if isBuildInstructionLeaf(topic) && hasAutomaticMemory(mode) {
 		path, version = "instructions/"+strings.ReplaceAll(topic, "/", "-")+"-v8.md", "r8-"+topic+"/1"
@@ -473,6 +473,8 @@ func readDevelopmentInstruction(topic, mode string) (json.RawMessage, error) {
 	if isStackInstructionLeaf(topic) && hasAutomaticMemory(mode) {
 		path, version = "instructions/stack-"+strings.TrimPrefix(topic, "stacks/")+"-v8.md", "r8-"+topic+"/3"
 		switch topic {
+		case "stacks/web":
+			version = "r8-" + topic + "/4"
 		case "stacks/dotnet":
 			version = "r8-" + topic + "/4"
 		case "stacks/php", "stacks/jvm":
@@ -501,9 +503,9 @@ func readDevelopmentInstruction(topic, mode string) (json.RawMessage, error) {
 		path, version = "instructions/"+topic+"-v8.md", "r8-"+topic+"/1"
 		switch topic {
 		case "app-api":
-			version = "r8-app-api/10"
+			version = "r8-app-api/11"
 		case "app-tools":
-			version = "r8-app-tools/9"
+			version = "r8-app-tools/10"
 		case "app-integration":
 			version = "r8-app-integration/11"
 		case "app-agents":
