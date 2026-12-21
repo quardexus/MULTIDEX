@@ -22,6 +22,8 @@ func scanMixedToolControl(text string, visit func(start, end int)) bool {
 	found := false
 	fenceLength, inlineLength := 0, 0
 	inBlockquote := false
+	// Quotes and fences opened inside a longer plain container still count.
+	containerEnd := 0
 	for rest := text; rest != ""; {
 		line, next, _ := strings.Cut(rest, "\n")
 		body := strings.TrimLeft(line, " ")
@@ -50,8 +52,9 @@ func scanMixedToolControl(text string, visit func(start, end int)) bool {
 			rest = next
 			continue
 		}
-		quotedLine := inBlockquote || indent > 3 || strings.HasPrefix(line, "\t")
-		for i := 0; i < len(line); {
+		i := max(containerEnd-(len(text)-len(rest)), 0)
+		quotedLine := inBlockquote || i == 0 && (indent > 3 || strings.HasPrefix(line, "\t"))
+		for i < len(line) {
 			if line[i] == '`' {
 				run := repeatedToolDelimiter(line[i:])
 				if inlineLength == 0 {
@@ -114,6 +117,9 @@ func scanMixedToolControl(text string, visit func(start, end int)) bool {
 				}
 				offset := len(text) - len(rest)
 				visit(offset+i, offset+end)
+			} else if end > len(line) {
+				containerEnd = len(text) - len(rest) + end
+				break
 			}
 			// Consume whole containers, even with duplicate keys or invalid JSON,
 			// so their nested values never become independent control candidates.
