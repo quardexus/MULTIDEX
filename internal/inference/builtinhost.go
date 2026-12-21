@@ -3720,6 +3720,7 @@ func (h *BuiltinHost) abandonAdapterRecovery(flow *hostedAdapterRecoveryFlow, ow
 
 // advancePrecisionFallback advances exactly one rung and starts a fresh engine
 // process. Forced debug modes are terminal so each rung can be tested alone.
+// With an error it returns the epoch on which the caller may record it.
 func (h *BuiltinHost) advancePrecisionFallback(
 	variantID string,
 	epoch uint64,
@@ -3758,28 +3759,30 @@ func (h *BuiltinHost) advancePrecisionFallback(
 	h.engineFallbackMode.Store(nextMode)
 	h.debugForceF32.Store(true)
 	_, err := h.restartEngineWindowForEpochOwned(epoch, reservation)
+	newEpoch, ownedEpoch := h.engineEpoch.Load(), epoch
 	h.loadMu.Lock()
 	if h.restartResumeVariant == variantID {
 		// The restart failed before normalizing; do not leak the claim into
 		// an unrelated later restart.
 		h.restartResumeVariant = ""
+	} else if newEpoch == epoch+1 && !h.busy[variantID] {
+		ownedEpoch = newEpoch
 	}
 	h.loadMu.Unlock()
-	newEpoch := h.engineEpoch.Load()
 	if err != nil {
-		return newEpoch, true, err
+		return ownedEpoch, true, err
 	}
 	if newEpoch != epoch+1 || !h.readyForEpoch(newEpoch) {
-		return newEpoch, true, errors.New("precision fallback engine did not settle on the expected fresh epoch")
+		return ownedEpoch, true, errors.New("precision fallback engine did not settle on the expected fresh epoch")
 	}
 	h.loadMu.Lock()
 	defer h.loadMu.Unlock()
 	if h.probeEpoch != newEpoch || !h.epochCurrent(newEpoch) {
-		return newEpoch, true, errors.New("precision fallback engine epoch was superseded")
+		return ownedEpoch, true, errors.New("precision fallback engine epoch was superseded")
 	}
 	vs = h.vstate[variantID]
 	if vs == nil {
-		return newEpoch, true, errors.New("precision fallback lost its model variant")
+		return ownedEpoch, true, errors.New("precision fallback lost its model variant")
 	}
 	h.busy[variantID] = true
 	h.active = variantID
@@ -4132,6 +4135,7 @@ func (h *BuiltinHost) runVariantFlow(v hostedVariant, needDownload, cacheOnly bo
 			}
 			if fallbackErr != nil {
 				err = fmt.Errorf("WaveCut FP32 fallback reinitialization failed: %w", fallbackErr)
+				requestEpoch = fallbackEpoch
 			}
 			category, _ := hostedLoadFailureInfo(err)
 			if recovery != nil {
