@@ -280,10 +280,7 @@ func New(deps Deps) (*Service, error) {
 		cancel()
 		return nil, err
 	}
-	if err := s.restoreContextCheckpoints(); err != nil {
-		cancel()
-		return nil, err
-	}
+	s.restoreContextCheckpoints()
 	// Every directory keeps its call archives maintained, unopened ones too.
 	archiveSessions := make([]string, 0, len(names))
 	for _, name := range names {

@@ -1180,7 +1180,7 @@ func (s *Service) refreshContextAfterOptimization(conv *conversation, run *activ
 	return working, nil
 }
 
-func (s *Service) restoreContextCheckpoints() error {
+func (s *Service) restoreContextCheckpoints() {
 	s.mu.RLock()
 	parents := make([]*conversation, 0, len(s.sessions))
 	for _, conv := range s.sessions {
@@ -1195,11 +1195,19 @@ func (s *Service) restoreContextCheckpoints() error {
 		if internal || !loaded {
 			continue
 		}
-		if err := s.restoreContextCheckpoint(parent); err != nil {
-			return err
-		}
+		s.recoverContextCheckpoint(parent)
 	}
-	return nil
+}
+
+// recoverContextCheckpoint keeps a failed proof inside its own conversation.
+func (s *Service) recoverContextCheckpoint(parent *conversation) {
+	err := s.restoreContextCheckpoint(parent)
+	parent.mu.Lock()
+	defer parent.mu.Unlock()
+	parent.checkpointRecoveryPending = false
+	if err != nil && parent.storageError == "" {
+		parent.storageError = "context checkpoint recovery: " + err.Error()
+	}
 }
 
 // Opening or admitting one owner proves its frozen checkpoint before it can
@@ -1232,13 +1240,7 @@ func (s *Service) ensureConversationRecovery(id string) {
 	if !ready {
 		return
 	}
-	err = s.restoreContextCheckpoint(parent)
-	parent.mu.Lock()
-	parent.checkpointRecoveryPending = false
-	if err != nil && parent.storageError == "" {
-		parent.storageError = "context checkpoint recovery: " + err.Error()
-	}
-	parent.mu.Unlock()
+	s.recoverContextCheckpoint(parent)
 }
 
 func (s *Service) restoreContextCheckpoint(parent *conversation) error {
