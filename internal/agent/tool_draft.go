@@ -18,18 +18,49 @@ func visibleToolDraft(text string) string {
 	if possibleToolReply(text) {
 		return ""
 	}
+	inlineTick := 0
 	for offset := 0; offset < len(text); {
-		brace := strings.IndexByte(text[offset:], '{')
-		if brace < 0 {
-			break
+		if text[offset] == '`' {
+			run := 1
+			for offset+run < len(text) && text[offset+run] == '`' {
+				run++
+			}
+			if inlineTick == 0 {
+				inlineTick = run
+			} else if inlineTick == run {
+				inlineTick = 0
+			}
+			offset += run
+			continue
 		}
-		offset += brace
-		if inlineToolJSONPrefix(text[offset:]) {
-			return strings.TrimRightFunc(text[:offset], unicode.IsSpace)
+		if inlineTick == 0 && text[offset] == '{' && inlineToolJSONPrefix(text[offset:]) {
+			return strings.TrimRightFunc(trimTrailingToolCallPrefix(text[:offset]), unicode.IsSpace)
 		}
 		offset++
 	}
+	if lastNL := strings.LastIndexAny(text, "\r\n"); lastNL >= 0 {
+		tail := strings.TrimLeft(text[lastNL+1:], " \t")
+		if tail != "" && (possiblePrefixedToolJSON(tail) || possibleXMLToolReply(tail)) {
+			return strings.TrimRightFunc(text[:lastNL], unicode.IsSpace)
+		}
+	}
 	return text
+}
+
+func trimTrailingToolCallPrefix(prefix string) string {
+	trimmed := strings.TrimRightFunc(prefix, unicode.IsSpace)
+	trimmed = strings.TrimSuffix(trimmed, ":")
+	if !strings.HasSuffix(trimmed, "tool_call") {
+		return prefix
+	}
+	start := len(trimmed) - len("tool_call")
+	if start > 0 {
+		r := rune(trimmed[start-1])
+		if !unicode.IsSpace(r) {
+			return prefix
+		}
+	}
+	return trimmed[:start]
 }
 
 func inlineToolJSONPrefix(text string) bool {

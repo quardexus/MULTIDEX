@@ -122,14 +122,26 @@ func hasFencedToolControl(text string) bool {
 }
 
 func fencedToolEnvelope(text string) bool {
+	body, prefixed := stripToolCallJSONPrefix(text)
+	if prefixed {
+		text = body
+	}
 	decoder := json.NewDecoder(strings.NewReader(text))
 	decoder.UseNumber()
 	value, err := uniqueValue(decoder, 0)
 	object, ok := value.(map[string]interface{})
-	if err != nil || !ok || len(object) != 3 || object["type"] != "tool_call" {
+	if err != nil || !ok {
 		return false
 	}
 	if _, err := decoder.Token(); err != io.EOF {
+		return false
+	}
+	if prefixed && implicitToolEnvelope(object, memoryAutoToolsMode) {
+		key := toolArgumentKey(object)
+		_, ok = object[key].(map[string]interface{})
+		return key != "" && len(object) == 2 && ok
+	}
+	if len(object) != 3 || object["type"] != "tool_call" {
 		return false
 	}
 	name, ok := object["tool"].(string)

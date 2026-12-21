@@ -195,7 +195,7 @@ func VerifySignatureFile(file *os.File) (SigResult, error) {
 }
 
 func verifySignatureArchive(r *zip.Reader) (SigResult, error) {
-	return verifySignatureArchiveCapturing(r, nil)
+	return verifySignatureArchiveCapturingManifest(r, nil, nil)
 }
 
 // verifySignatureArchiveCapturing is verifySignatureArchive that also keeps
@@ -203,6 +203,10 @@ func verifySignatureArchive(r *zip.Reader) (SigResult, error) {
 // is not nil. The kept bytes are exactly the ones hashed for the files map, so
 // a valid result proves the signature covers them.
 func verifySignatureArchiveCapturing(r *zip.Reader, carrier *[]byte) (SigResult, error) {
+	return verifySignatureArchiveCapturingManifest(r, carrier, nil)
+}
+
+func verifySignatureArchiveCapturingManifest(r *zip.Reader, carrier, manifest *[]byte) (SigResult, error) {
 	if err := validateArchiveExpansion(r.File); err != nil {
 		return SigResult{}, err
 	}
@@ -247,6 +251,15 @@ func verifySignatureArchiveCapturing(r *zip.Reader, carrier *[]byte) (SigResult,
 				return SigResult{}, err
 			}
 			*carrier = raw
+			actual[name] = digest
+			continue
+		}
+		if manifest != nil && name == "manifest.json" && f.UncompressedSize64 <= uint64(MaxManifestBytes) {
+			raw, digest, err := readZipEntryBounded(f, MaxManifestBytes)
+			if err != nil {
+				return SigResult{}, err
+			}
+			*manifest = raw
 			actual[name] = digest
 			continue
 		}

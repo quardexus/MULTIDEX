@@ -39,6 +39,10 @@ import (
 // AttestationName is the reserved package entry carrying the attestation.
 const AttestationName = "publisher-attestation.json"
 
+// QBOX2AttestationExtension is the namespaced package.extensions entry carrying
+// the Quardexus ID attestation inside a QBOX 2.0 manifest.json.
+const QBOX2AttestationExtension = "multidex.publisher-attestation"
+
 const (
 	attestationFileVersion = 1
 	// maxAttestationFileBytes bounds the carrier; a token is under 1 KiB.
@@ -50,6 +54,18 @@ const (
 type attestationFile struct {
 	Version     int    `json:"version"`
 	Attestation string `json:"attestation"`
+}
+
+// EncodeAttestationExtension returns compact JSON for package.extensions in QBOX 2.0.
+func EncodeAttestationExtension(token string) (json.RawMessage, error) {
+	if err := checkAttestationTokenShape(token); err != nil {
+		return nil, err
+	}
+	raw, err := json.Marshal(attestationFile{Version: attestationFileVersion, Attestation: token})
+	if err != nil {
+		return nil, err
+	}
+	return json.RawMessage(raw), nil
 }
 
 // EncodeAttestationFile returns the bytes of the carrier for one compact JWS.
@@ -105,29 +121,152 @@ func checkAttestationTokenShape(token string) error {
 	return nil
 }
 
-// AttachesAttestation reports whether a package built from dir can carry the
-// attestation without making any released verifier refuse it: QBOX1 (format
-// 1.0 or unset) yes, QBOX2 no.
-func AttachesAttestation(dir string) (bool, error) {
-	raw, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
-	if err != nil {
-		return false, err
-	}
+func manifestFormatKind(raw []byte) (isV1, isV2 bool, err error) {
 	var manifest struct {
 		FormatVersion string          `json:"format_version"`
 		Package       json.RawMessage `json:"package"`
 	}
 	if err := json.Unmarshal(raw, &manifest); err != nil {
-		return false, fmt.Errorf("parse manifest.json: %w", err)
+		return false, false, fmt.Errorf("parse manifest.json: %w", err)
 	}
 	pkg := strings.TrimSpace(string(manifest.Package))
-	return (manifest.FormatVersion == "" || manifest.FormatVersion == "1.0") && (pkg == "" || pkg == "null"), nil
+	if (manifest.FormatVersion == "" || manifest.FormatVersion == "1.0") && (pkg == "" || pkg == "null") {
+		return true, false, nil
+	}
+	if manifest.FormatVersion == "2.0" && strings.HasPrefix(pkg, "{") {
+		var pkgObj map[string]json.RawMessage
+		if err := json.Unmarshal(manifest.Package, &pkgObj); err == nil && pkgObj != nil {
+			return false, true, nil
+		}
+	}
+	return false, false, nil
+}
+
+func decodeManifestAttestationExtension(manifestRaw []byte) string {
+	if len(manifestRaw) == 0 {
+		return ""
+	}
+	var manifest struct {
+		FormatVersion string `json:"format_version"`
+		Package       *struct {
+			Extensions map[string]json.RawMessage `json:"extensions"`
+		} `json:"package"`
+	}
+	if json.Unmarshal(manifestRaw, &manifest) != nil || manifest.FormatVersion != "2.0" || manifest.Package == nil {
+		return ""
+	}
+	ext, ok := manifest.Package.Extensions[QBOX2AttestationExtension]
+	if !ok || len(ext) == 0 {
+		return ""
+	}
+	token, err := DecodeAttestationFile(ext)
+	if err != nil {
+		return ""
+	}
+	return token
+}
+
+// settleQBOX2ManifestAttestation writes or removes package.extensions[QBOX2AttestationExtension]
+// in manifestPath without dropping unrelated manifest fields. It returns whether
+// the file already held or now holds the requested token, and the original bytes
+// if the file was rewritten (so signing failure can restore it).
+func settleQBOX2ManifestAttestation(manifestPath, token string) (attached bool, changed bool, original []byte, err error) {
+	raw, err := os.ReadFile(manifestPath)
+	if err != nil {
+		return false, false, nil, err
+	}
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return false, false, nil, fmt.Errorf("parse manifest.json: %w", err)
+	}
+	pkgRaw, hasPkg := doc["package"]
+	if !hasPkg {
+		return false, false, nil, nil
+	}
+	var pkg map[string]json.RawMessage
+	if err := json.Unmarshal(pkgRaw, &pkg); err != nil || pkg == nil {
+		return false, false, nil, nil
+	}
+	var exts map[string]json.RawMessage
+	if extRaw, hasExt := pkg["extensions"]; hasExt && strings.TrimSpace(string(extRaw)) != "" && strings.TrimSpace(string(extRaw)) != "null" {
+		if err := json.Unmarshal(extRaw, &exts); err != nil || exts == nil {
+			return false, false, nil, fmt.Errorf("parse manifest package.extensions: %w", err)
+		}
+	}
+	existingToken := ""
+	existingRaw, hadEntry := exts[QBOX2AttestationExtension]
+	if hadEntry {
+		if decoded, decErr := DecodeAttestationFile(existingRaw); decErr == nil {
+			existingToken = decoded
+		}
+	}
+	if token == "" {
+		if !hadEntry {
+			return false, false, nil, nil
+		}
+		delete(exts, QBOX2AttestationExtension)
+		if len(exts) == 0 {
+			delete(pkg, "extensions")
+		} else {
+			extBytes, err := json.Marshal(exts)
+			if err != nil {
+				return false, false, nil, err
+			}
+			pkg["extensions"] = extBytes
+		}
+	} else {
+		if hadEntry && existingToken == token {
+			return true, false, nil, nil
+		}
+		extBytes, err := EncodeAttestationExtension(token)
+		if err != nil {
+			return false, false, nil, err
+		}
+		if exts == nil {
+			exts = make(map[string]json.RawMessage, 1)
+		}
+		exts[QBOX2AttestationExtension] = extBytes
+		encodedExts, err := json.Marshal(exts)
+		if err != nil {
+			return false, false, nil, err
+		}
+		pkg["extensions"] = encodedExts
+	}
+	encodedPkg, err := json.Marshal(pkg)
+	if err != nil {
+		return false, false, nil, err
+	}
+	doc["package"] = encodedPkg
+	updated, err := json.Marshal(doc)
+	if err != nil {
+		return false, false, nil, err
+	}
+	if err := os.WriteFile(manifestPath, updated, 0o644); err != nil {
+		return false, false, nil, fmt.Errorf("update manifest.json attestation: %w", err)
+	}
+	return token != "", true, raw, nil
+}
+
+// AttachesAttestation reports whether a package built from dir can carry the
+// attestation: QBOX1 (format 1.0 or unset, via publisher-attestation.json) and
+// QBOX2 (format 2.0 with a package object, via package.extensions).
+func AttachesAttestation(dir string) (bool, error) {
+	raw, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
+	if err != nil {
+		return false, err
+	}
+	isV1, isV2, err := manifestFormatKind(raw)
+	if err != nil {
+		return false, err
+	}
+	return isV1 || isV2, nil
 }
 
 // SignDirWithAttestation signs dir like SignDir after settling the reserved
 // carrier: a carrier already in dir (an edited package of another publisher,
-// a planted file) is removed, and the given token is written when the package
-// format can carry it. attached reports whether the package carries it.
+// a planted file) is removed, and the given token is written as
+// publisher-attestation.json for QBOX1 or as package.extensions for QBOX2.
+// attached reports whether the package carries it.
 func SignDirWithAttestation(dir, authorName string, priv ed25519.PrivateKey, token string) (attached bool, err error) {
 	if len(priv) == 0 {
 		return false, errors.New("signing key is unavailable")
@@ -143,25 +282,52 @@ func SignDirWithAttestation(dir, authorName string, priv ed25519.PrivateKey, tok
 	} else if !errors.Is(statErr, os.ErrNotExist) {
 		return false, statErr
 	}
-	if token != "" {
-		supported, err := AttachesAttestation(dir)
+	manifestPath := filepath.Join(dir, "manifest.json")
+	manifestRaw, readErr := os.ReadFile(manifestPath)
+	if readErr != nil {
+		if token != "" {
+			return false, readErr
+		}
+		if err := SignDir(dir, authorName, priv); err != nil {
+			return false, err
+		}
+		return false, nil
+	}
+	isV1, isV2, fmtErr := manifestFormatKind(manifestRaw)
+	if fmtErr != nil {
+		if token != "" {
+			return false, fmtErr
+		}
+		if err := SignDir(dir, authorName, priv); err != nil {
+			return false, err
+		}
+		return false, nil
+	}
+	var originalManifest []byte
+	manifestChanged := false
+	wroteCarrier := false
+	if isV2 {
+		attached, manifestChanged, originalManifest, err = settleQBOX2ManifestAttestation(manifestPath, token)
 		if err != nil {
 			return false, err
 		}
-		if supported {
-			raw, err := EncodeAttestationFile(token)
-			if err != nil {
-				return false, err
-			}
-			if err := os.WriteFile(carrier, raw, 0o644); err != nil {
-				return false, fmt.Errorf("write %s: %w", AttestationName, err)
-			}
-			attached = true
+	} else if token != "" && isV1 {
+		raw, err := EncodeAttestationFile(token)
+		if err != nil {
+			return false, err
 		}
+		if err := os.WriteFile(carrier, raw, 0o644); err != nil {
+			return false, fmt.Errorf("write %s: %w", AttestationName, err)
+		}
+		attached = true
+		wroteCarrier = true
 	}
 	if err := SignDir(dir, authorName, priv); err != nil {
-		if attached {
+		if wroteCarrier {
 			_ = os.Remove(carrier)
+		}
+		if manifestChanged {
+			_ = os.WriteFile(manifestPath, originalManifest, 0o644)
 		}
 		return false, err
 	}
@@ -206,16 +372,19 @@ func VerifySignatureAndAttestation(dexPath string) (SigResult, string, error) {
 		return SigResult{}, "", fmt.Errorf("open .qbox: %w", err)
 	}
 	defer r.Close()
-	var carrier []byte
-	res, err := verifySignatureArchiveCapturing(&r.Reader, &carrier)
-	if err != nil || !res.Present || !res.Valid || carrier == nil {
+	var carrier, manifestBytes []byte
+	res, err := verifySignatureArchiveCapturingManifest(&r.Reader, &carrier, &manifestBytes)
+	if err != nil || !res.Present || !res.Valid {
 		return res, "", err
 	}
-	token, decodeErr := DecodeAttestationFile(carrier)
-	if decodeErr != nil {
-		return res, "", nil
+	if carrier != nil {
+		token, decodeErr := DecodeAttestationFile(carrier)
+		if decodeErr != nil {
+			return res, "", nil
+		}
+		return res, token, nil
 	}
-	return res, token, nil
+	return res, decodeManifestAttestationExtension(manifestBytes), nil
 }
 
 // ReadPackageAttestation returns the attestation token a package carries,
@@ -238,7 +407,7 @@ func ReadPackageAttestation(dexPath, expectedAuthorKey string) (string, error) {
 	if err := validateArchiveExpansion(reader.File); err != nil {
 		return "", err
 	}
-	var signatureEntry, carrierEntry *zip.File
+	var signatureEntry, carrierEntry, manifestEntry *zip.File
 	for _, file := range reader.File {
 		switch {
 		case file.Name == SignatureName:
@@ -251,13 +420,21 @@ func ReadPackageAttestation(dexPath, expectedAuthorKey string) (string, error) {
 				return "", fmt.Errorf("ambiguous %s entries", AttestationName)
 			}
 			carrierEntry = file
+		case file.Name == "manifest.json":
+			if manifestEntry != nil {
+				return "", errors.New("duplicate manifest.json")
+			}
+			manifestEntry = file
 		}
 	}
-	if carrierEntry == nil {
+	if carrierEntry == nil && manifestEntry == nil {
 		return "", nil
 	}
 	if signatureEntry == nil {
-		return "", fmt.Errorf("%s is not covered by a package signature", AttestationName)
+		if carrierEntry != nil {
+			return "", fmt.Errorf("%s is not covered by a package signature", AttestationName)
+		}
+		return "", nil
 	}
 	sig, err := readSignatureEntry(signatureEntry)
 	if err != nil {
@@ -271,6 +448,20 @@ func ReadPackageAttestation(dexPath, expectedAuthorKey string) (string, error) {
 	}
 	if !qsign.Verify(sig.AuthorKey, canonicalPackageMessage(sig.AuthorName, sig.CreatedAt, sig.Files), sig.Signature) {
 		return "", errors.New("package author signature does not verify")
+	}
+	if carrierEntry == nil {
+		want, carried := sig.Files["manifest.json"]
+		if !carried || manifestEntry.UncompressedSize64 > uint64(MaxManifestBytes) {
+			return "", nil
+		}
+		raw, digest, err := readZipEntryBounded(manifestEntry, MaxManifestBytes)
+		if err != nil {
+			return "", err
+		}
+		if !strings.EqualFold(digest, want) {
+			return "", errors.New("manifest.json does not match the package signature")
+		}
+		return decodeManifestAttestationExtension(raw), nil
 	}
 	want, carried := sig.Files[AttestationName]
 	if !carried {
@@ -335,7 +526,19 @@ func ReadInstalledAttestation(installDir string, expectedSignatureDigest [sha256
 	}
 	want, carried := sig.Files[AttestationName]
 	if !carried {
-		return "", nil
+		wantManifest, hasManifest := sig.Files["manifest.json"]
+		if !hasManifest {
+			return "", nil
+		}
+		manifestRaw, err := readRootRegularFileBounded(root, "manifest.json", MaxManifestBytes)
+		if err != nil {
+			return "", nil
+		}
+		digest := sha256.Sum256(manifestRaw)
+		if !strings.EqualFold(hex.EncodeToString(digest[:]), wantManifest) {
+			return "", errors.New("installed manifest.json does not match the supplier signature")
+		}
+		return decodeManifestAttestationExtension(manifestRaw), nil
 	}
 	raw, err := readRootRegularFileBounded(root, AttestationName, maxAttestationFileBytes)
 	if err != nil {

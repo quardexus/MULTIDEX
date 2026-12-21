@@ -4,7 +4,7 @@ Read this for every app with a server: a planned backend profile (Node, Go, Pyth
 
 ## Listener, reverse proxy and URLs
 
-Multidex launches the server, assigns PORT and reverse-proxies `/v1/<app-name>/*` to its loopback listener (`http://127.0.0.1:<PORT>/*`), **stripping the `/v1/<app-name>` prefix** before the request reaches your backend. On desktop the iframe loads at `http://a-<hash>.localhost:<host-port>/v1/<app-name>/`; over LAN/tunnel it loads inside an opaque sandbox at `/_multidex/frame/<key>/v1/<app-name>/`. The proxy does **not** rewrite HTML, CSS, JS, JSON URLs or `Location` headers, and does **not** send `X-Forwarded-Prefix`.
+Multidex launches the server, assigns PORT and reverse-proxies `/v1/<app-name>/*` to its loopback listener (`http://127.0.0.1:<PORT>/*`), **stripping the `/v1/<app-name>` prefix** before the request reaches your backend. On desktop the iframe loads at `http://a-<hash>.localhost:<host-port>/v1/<app-name>/`; over LAN/tunnel it loads inside an opaque sandbox at `/_multidex/frame/<key>/v1/<app-name>/`. The proxy never rewrites root-leading URLs (`/api/...`, `/app.js`), JS/JSON payloads or `Location` headers, and does **not** send `X-Forwarded-Prefix`.
 
 Serve both the frontend and its API on this one assigned PORT. Never ask the user to start another backend, substitute a manually started localhost backend or hardcode a port. Container servers bind `0.0.0.0` on the assigned PORT.
 

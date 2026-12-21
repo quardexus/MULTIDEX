@@ -106,7 +106,7 @@ func instructionLinks(topic, mode string) []InstructionLink {
 		if topic != "stacks/web" {
 			links = append(links, InstructionLink{"build/server", "Shared HTTP server contract: PORT, /health, URLs, init and data."})
 		}
-		links = append(links, InstructionLink{"app-api", "Declare useful callable capabilities without changing module API 1.0."})
+		links = append(links, InstructionLink{"app-api", "Declare useful callable capabilities using module API 1.0 or 1.1."})
 	}
 	if topic == "features" {
 		for _, area := range featureInstructionTopics[1:] {

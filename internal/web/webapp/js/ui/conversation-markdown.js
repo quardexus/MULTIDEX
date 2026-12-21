@@ -133,16 +133,19 @@ function reconcileChildren(parent, desired, offset = 0) {
 // Only the last open block can change when text is appended. Parse that tail,
 // reconcile its nodes, and leave every earlier block untouched. On a rewrite,
 // reconcile the complete answer so Markdown structure can change correctly.
-export function renderMarkdownInto(root, text, {streaming = false} = {}) {
-  renderMarkdown(root, text, !!streaming);
+export function renderMarkdownInto(root, text, {streaming = false, onFlush = null} = {}) {
+  renderMarkdown(root, text, !!streaming, false, onFlush);
 }
 
-function renderMarkdown(root, text, streaming, force = false) {
+function renderMarkdown(root, text, streaming, force = false, onFlush = null) {
   const source = String(text).replace(/\r\n?/g, '\n');
   const old = markdownState.get(root);
   const expiredPending = old?.candidate && (old.candidate.expired || Date.now() >= old.candidate.deadline) &&
     old.blocks.at(-1)?.node.classList?.contains('md-table-pending');
-  if (!force && !expiredPending && old?.source === source && old.streaming === streaming) return;
+  if (!force && !expiredPending && old?.source === source && old.streaming === streaming) {
+    if (old) old.onFlush = onFlush || old.onFlush || null;
+    return;
+  }
   clearTimeout(old?.timer);
   const append = old && source.startsWith(old.source) && old.blocks.length;
   // An incomplete list marker initially forms a paragraph after a list. Once
@@ -162,14 +165,17 @@ function renderMarkdown(root, text, streaming, force = false) {
   const tail = parseBlocks(source.slice(start), start, streaming, hold);
   const nodes = reconcileChildren(root, tail.map(block => block.node), keep.length);
   tail.forEach((block, index) => { block.node = nodes[index]; });
-  const state = {source, streaming, blocks: [...keep, ...tail], candidate, timer: null};
+  const state = {source, streaming, blocks: [...keep, ...tail], candidate, timer: null, onFlush: onFlush || old?.onFlush || null};
   markdownState.set(root, state);
   if (candidate && !candidate.expired && Date.now() < candidate.deadline) {
     state.timer = setTimeout(() => {
       if (markdownState.get(root) !== state) return;
       candidate.expired = true; state.timer = null;
       // A removed chat must not be resurrected by its presentation timer.
-      if (root.isConnected) renderMarkdown(root, source, streaming, true);
+      if (root.isConnected) {
+        renderMarkdown(root, source, streaming, true, state.onFlush);
+        state.onFlush?.();
+      }
     }, Math.max(0, candidate.deadline - Date.now()));
   }
   root.classList.add('agent-md');
@@ -214,7 +220,7 @@ function parseBlocks(text, offset, streaming, hold) {
     }
     const remaining = text.length - (starts[index] - offset);
     if (streaming && remaining <= tablePendingLimit && header.cells.length <= tableColumnLimit &&
-        header.pipes > 0 &&
+        header.pipes > 0 && /^\s*\|(?!\|)/.test(lines[index]) &&
         (index === lines.length - 1 || index === lines.length - 2 && /^\s*[:|\-\s]*$/.test(lines[index + 1])) && hold(starts[index])) {
       return {pending: true};
     }

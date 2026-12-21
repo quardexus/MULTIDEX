@@ -410,6 +410,7 @@ async function installOnePackage(file, providerOnly = false) {
       const trusted = await api('POST', '/api/v1/p2p/authors', {
         name: author?.name || '',
         pubkey: author?.pubkey || '',
+        attestation: author?.attestation || '',
       });
       if (trusted?.fingerprint !== author?.fingerprint) {
         throw new Error('trusted author identity did not match the verified package');

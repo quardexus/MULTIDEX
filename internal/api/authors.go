@@ -19,12 +19,21 @@ import (
 	"github.com/quardexus/multidex/internal/qsign"
 )
 
+// trustedAuthorAccount pins trust to a verified Quardexus ID account identity
+// (issuer, sub) so all unrevoked keys of that account are trusted together.
+type trustedAuthorAccount struct {
+	Issuer   string `json:"issuer"`
+	Sub      string `json:"sub"`
+	Username string `json:"username,omitempty"`
+}
+
 // trustedAuthor is one publisher whose signing key we accept.
 type trustedAuthor struct {
-	Name        string    `json:"name,omitempty"`
-	Pubkey      string    `json:"pubkey"`
-	Fingerprint string    `json:"fingerprint"`
-	AddedAt     time.Time `json:"added_at"`
+	Name        string                `json:"name,omitempty"`
+	Pubkey      string                `json:"pubkey"`
+	Fingerprint string                `json:"fingerprint"`
+	Account     *trustedAuthorAccount `json:"account,omitempty"`
+	AddedAt     time.Time             `json:"added_at"`
 	// Builtin marks the publisher compiled into this binary. It is reported to
 	// the UI but never written to trusted_authors.json.
 	Builtin bool `json:"builtin,omitempty"`
@@ -129,6 +138,17 @@ func validateTrustedAuthors(authors []trustedAuthor) error {
 		if author.Builtin {
 			return errors.New("the built-in author is never stored")
 		}
+		if author.Account != nil {
+			if !attestationIssuerRe.MatchString(author.Account.Issuer) || !attestationSubRe.MatchString(author.Account.Sub) {
+				return errors.New("trusted author account identity is invalid")
+			}
+			if len(author.Account.Username) > 256 {
+				return errors.New("trusted author account username is longer than 256 bytes")
+			}
+			if author.Account.Username != "" && checkAttestationUsername(author.Account.Username) != nil {
+				return errors.New("trusted author account username is invalid")
+			}
+		}
 	}
 	return nil
 }
@@ -171,6 +191,20 @@ func (r *authorRegistry) trusted(fingerprint, pubkey string) bool {
 	defer r.mu.Unlock()
 	for _, a := range r.load() {
 		if a.Fingerprint == fingerprint && a.Pubkey == pubkey {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *authorRegistry) trustedAccount(issuer, sub string) bool {
+	if issuer == "" || sub == "" {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, a := range r.load() {
+		if a.Account != nil && a.Account.Issuer == issuer && a.Account.Sub == sub {
 			return true
 		}
 	}
@@ -228,10 +262,11 @@ func (s *Server) handleListAuthors(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleAddAuthor(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Name   string `json:"name"`
-		Pubkey string `json:"pubkey"`
+		Name        string `json:"name"`
+		Pubkey      string `json:"pubkey"`
+		Attestation string `json:"attestation,omitempty"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10)).Decode(&body); err != nil {
 		jsonErr(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -245,6 +280,29 @@ func (s *Server) handleAddAuthor(w http.ResponseWriter, r *http.Request) {
 		Pubkey:      body.Pubkey,
 		Fingerprint: qsign.Fingerprint(pk),
 		AddedAt:     time.Now().UTC(),
+	}
+	if s.publisherAttestation != nil {
+		if _, revoked := s.publisherAttestation.keyRevokedAcrossKnownIssuers(body.Pubkey); revoked {
+			jsonErr(w, "publisher key was revoked in Quardexus ID", http.StatusBadRequest)
+			return
+		}
+		if token := strings.TrimSpace(body.Attestation); token != "" {
+			s.publisherAttestation.refreshRevocations(r.Context(), revocationRefreshAge)
+			verified, verifyErr := s.publisherAttestation.verifyForKey(token, body.Pubkey)
+			if verifyErr != nil {
+				jsonErr(w, "invalid publisher attestation: "+verifyErr.Error(), http.StatusBadRequest)
+				return
+			}
+			if verified.Revoked {
+				jsonErr(w, "publisher key was revoked in Quardexus ID", http.StatusBadRequest)
+				return
+			}
+			author.Account = &trustedAuthorAccount{
+				Issuer:   verified.Issuer,
+				Sub:      verified.Sub,
+				Username: verified.Username,
+			}
+		}
 	}
 	if err := s.authors.add(author); err != nil {
 		jsonErr(w, err.Error(), http.StatusInternalServerError)

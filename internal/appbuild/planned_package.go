@@ -28,6 +28,7 @@ type PlanExecution struct {
 	Environment          stackmanager.Environment
 	Docker               *dockerclient.Environment
 	PreserveBase         *Artifact // host-resolved verified base QBOX 2 artifact when Spec.PreserveTargets is non-empty
+	PublisherAttestation string    // verified Quardexus ID attestation written into package.extensions
 	cacheRoot            string    // owned, ephemeral compiler cache; never a tool argument
 	containerJournalRoot string    // durable host-only receipt store; never packaged
 }
@@ -316,6 +317,16 @@ func buildPlannedManifest(manifest installer.Manifest, execution PlanExecution, 
 		if err := bindPlannedProviderExtension(&pkg, *outputs.ProviderPackage); err != nil {
 			return manifest, nil, err
 		}
+	}
+	if execution.PublisherAttestation != "" {
+		ext, err := installer.EncodeAttestationExtension(execution.PublisherAttestation)
+		if err != nil {
+			return manifest, nil, fmt.Errorf("encode publisher attestation extension: %w", err)
+		}
+		if pkg.Extensions == nil {
+			pkg.Extensions = map[string]json.RawMessage{}
+		}
+		pkg.Extensions[installer.QBOX2AttestationExtension] = ext
 	}
 	compat := qdex.Compatibility{Targets: append([]string{}, spec.Targets...), MinHostVersion: qbox2MinimumHost, RequiredFeatures: []string{}}
 	if err := qdex.ValidatePackageV2(&pkg, &compat); err != nil {

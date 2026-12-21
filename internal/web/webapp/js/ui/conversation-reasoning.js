@@ -45,6 +45,33 @@ export function createConversationReasoning({api, t, visible, preserveLayout}) {
     const entries = new Map();
     let disposed = false, session = '', targets = new Map(), lastVisible = false;
     const current = entry => !disposed && entries.get(entry.id) === entry;
+    const bodyMeasurable = entry => !disposed && !!entry.details?.open && visible() && entry.body?.clientHeight > 0;
+    const bodyAtBottom = body => body.scrollHeight - body.clientHeight - body.scrollTop <= 6;
+    function captureBody(entry) {
+      if (!bodyMeasurable(entry) || entry.syncingScroll) return;
+      const body = entry.body, top = body.scrollTop;
+      const maxTop = Math.max(0, body.scrollHeight - body.clientHeight);
+      if (!entry.following) {
+        entry.following = bodyAtBottom(body);
+      } else if (top < entry.lastTop - 1 && (entry.userInput || maxTop >= entry.lastMaxTop - 1)) {
+        entry.following = bodyAtBottom(body);
+      }
+      entry.userInput = false;
+      entry.lastTop = top;
+      entry.lastMaxTop = maxTop;
+    }
+    function followBody(entry) {
+      if (!bodyMeasurable(entry)) return;
+      entry.syncingScroll = true;
+      try {
+        if (entry.following) entry.body.scrollTop = entry.body.scrollHeight;
+        entry.lastTop = entry.body.scrollTop;
+        entry.lastMaxTop = Math.max(0, entry.body.scrollHeight - entry.body.clientHeight);
+        entry.userInput = false;
+      } finally {
+        entry.syncingScroll = false;
+      }
+    }
     function mount(entry) {
       if (!entry.details) return;
       const step = targets.get(entry.id);
@@ -69,9 +96,16 @@ export function createConversationReasoning({api, t, visible, preserveLayout}) {
       }
       if (entry.details.parentNode !== host || anchor && entry.details.nextSibling !== anchor) {
         const top = entry.body.scrollTop;
-        if (anchor) host.insertBefore(entry.details, anchor);
-        else host.prepend(entry.details);
-        entry.body.scrollTop = top;
+        entry.syncingScroll = true;
+        try {
+          if (anchor) host.insertBefore(entry.details, anchor);
+          else host.prepend(entry.details);
+          entry.body.scrollTop = entry.following ? entry.body.scrollHeight : top;
+          entry.lastTop = entry.body.scrollTop;
+          entry.lastMaxTop = Math.max(0, entry.body.scrollHeight - entry.body.clientHeight);
+        } finally {
+          entry.syncingScroll = false;
+        }
       }
       if (!step || step.response) entry.bubble?.remove();
     }
@@ -81,13 +115,19 @@ export function createConversationReasoning({api, t, visible, preserveLayout}) {
       details.open = !entry.finished;
       const summary = document.createElement('summary'); details.appendChild(summary);
       const body = document.createElement('div'); body.className = 'agent-think-body'; details.appendChild(body);
-      Object.assign(entry, {details, summary, body});
+      Object.assign(entry, {details, summary, body, following: entry.following ?? true, lastTop: 0, lastMaxTop: 0, userInput: false, syncingScroll: false});
+      body.addEventListener('scroll', () => captureBody(entry), {passive: true});
+      for (const name of ['wheel', 'touchstart', 'keydown', 'mousedown']) {
+        body.addEventListener(name, () => { entry.userInput = true; }, {capture: true, passive: true});
+      }
+      entry.observer = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { captureBody(entry); followBody(entry); }) : null;
+      entry.observer?.observe(body);
       let restore = null;
       summary.addEventListener('click', () => { restore = preserveLayout(summary); });
       details.addEventListener('toggle', () => {
         restore?.(); restore = null;
         clearTimeout(entry.timer); entry.timer = null;
-        if (details.open) { entry.retryAt = 0; void sync(entry); }
+        if (details.open) { followBody(entry); entry.retryAt = 0; void sync(entry); }
       });
       mount(entry);
     }
@@ -102,15 +142,14 @@ export function createConversationReasoning({api, t, visible, preserveLayout}) {
         entry.details.open = false;
       }
       text(entry.summary, reasoningLabel(t, entry.finished, entry.durationMS));
-      const body = entry.body, top = body.scrollTop;
-      const following = body.scrollHeight - top - body.clientHeight <= 6;
+      captureBody(entry);
+      const body = entry.body, savedTop = body.scrollTop;
       // The incremental renderer retains completed blocks and text nodes, so
       // code fences can be readable before the model finishes this call.
       const streaming = !entry.finished && !entry.error;
       if (entry.paintedText !== entry.text || entry.paintedStreaming !== streaming) {
-        renderMarkdownInto(body, entry.text, {streaming});
+        renderMarkdownInto(body, entry.text, {streaming, onFlush: () => { followBody(entry); changed(); }});
         entry.paintedText = entry.text; entry.paintedStreaming = streaming;
-        if (entry.details.open) body.scrollTop = following ? body.scrollHeight : top;
       }
       if (entry.error && !entry.notice) {
         entry.notice = document.createElement('small'); entry.notice.className = 'settings-desc';
@@ -121,6 +160,19 @@ export function createConversationReasoning({api, t, visible, preserveLayout}) {
         entry.notice.classList.toggle('hidden', !entry.error);
       }
       mount(entry); changed();
+      if (entry.details.open) {
+        if (entry.following) followBody(entry);
+        else {
+          entry.syncingScroll = true;
+          try {
+            body.scrollTop = savedTop;
+            entry.lastTop = body.scrollTop;
+            entry.lastMaxTop = Math.max(0, body.scrollHeight - body.clientHeight);
+          } finally {
+            entry.syncingScroll = false;
+          }
+        }
+      }
     }
     const followingArchive = entry => !!entry.finished || entry.liveTruncated && !!entry.details?.open;
     function later(entry, delay) {
@@ -180,12 +232,13 @@ export function createConversationReasoning({api, t, visible, preserveLayout}) {
           }
         }
         if (!valid()) return;
-        entry.error = null; entry.failures = 0; entry.retryAt = 0; paint(entry);
+        entry.error = null; entry.failures = 0; entry.retryAt = 0;
+        { const restore = preserveLayout(entry.summary, true); paint(entry); restore(); }
       } catch (error) {
         if (valid()) {
           entry.error = error; entry.checked = false;
           entry.retryAt = Date.now() + Math.min(15000, 1000 * 2 ** Math.min(entry.failures++, 4));
-          paint(entry);
+          const restore = preserveLayout(entry.summary, true); paint(entry); restore();
         }
       } finally {
         entry.loading = false;
@@ -234,17 +287,19 @@ export function createConversationReasoning({api, t, visible, preserveLayout}) {
     }
     return {
       update,
+      syncScroll() { for (const entry of entries.values()) followBody(entry); },
       hasAnswer: () => [...entries.values()].some(entry => entry.details?.parentNode === answer),
       visibilityChanged() {
         const now = visible();
         if (!now) for (const entry of entries.values()) { clearTimeout(entry.timer); entry.timer = null; }
         if (now && !lastVisible) for (const entry of entries.values()) {
+          followBody(entry);
           if (entry.error) { entry.checked = false; entry.retryAt = 0; }
           void sync(entry);
         }
         lastVisible = now;
       },
-      dispose() { disposed = true; entries.forEach(entry => { clearTimeout(entry.timer); entry.details?.remove(); entry.bubble?.remove(); }); entries.clear(); },
+      dispose() { disposed = true; entries.forEach(entry => { clearTimeout(entry.timer); entry.observer?.disconnect(); entry.details?.remove(); entry.bubble?.remove(); }); entries.clear(); },
     };
   }
   return {createRow, forget};

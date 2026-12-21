@@ -246,11 +246,145 @@ func (workspace *consoleWorkspace) ModuleManagement(ctx context.Context, name st
 			return consoleui.ModuleManagement{}, err
 		}
 	}
+	consents.Consents = append(consents.Consents, workspace.busGrantConsents(name)...)
 	consents.Consents = append(consents.Consents, workspace.providerGrantConsents(name)...)
 	return consoleui.ModuleManagement{
 		Config: config, GroupID: configResponse.GroupID, Groups: configResponse.Groups,
 		Versions: versions.Versions, Consents: consents.Consents, PolicyMode: consents.PolicyMode,
 	}, nil
+}
+
+func (workspace *consoleWorkspace) busGrantConsents(name string) []consoleui.ModuleConsent {
+	server := workspace.server
+	if server == nil || server.appBus == nil {
+		return nil
+	}
+	type grantKey struct{ principal, app, tool string }
+	index := map[grantKey]int{}
+	out := make([]consoleui.ModuleConsent, 0)
+	addOrUpdate := func(entry consoleui.ModuleConsent) {
+		key := grantKey{entry.GrantPrincipal, entry.GrantTarget, entry.Tool}
+		if pos, exists := index[key]; exists {
+			existing := &out[pos]
+			if entry.RequestID != "" {
+				existing.RequestID = entry.RequestID
+			}
+			if entry.Why != "" && existing.Why == "" {
+				existing.Why = entry.Why
+			}
+			if entry.Effects != "" && existing.Effects == "" {
+				existing.Effects = entry.Effects
+			}
+			if entry.Decided {
+				existing.Allowed = entry.Allowed
+				existing.Decided = true
+				existing.Pending = false
+				if entry.UpdatedAt != "" {
+					existing.UpdatedAt = entry.UpdatedAt
+				}
+			}
+			return
+		}
+		index[key] = len(out)
+		out = append(out, entry)
+	}
+	policyMode := server.appBus.PolicyMode()
+	ownPrincipal := server.appBus.GrantPrincipal(name)
+	// 1. Declared app-to-app capabilities requiring explicit grant.
+	if server.appRegistry != nil {
+		if callerDesc, ok := server.appRegistry.Describe(name); ok && callerDesc.API != nil {
+			for _, use := range callerDesc.API.Uses {
+				if use.App == "providers" || use.App == name {
+					continue
+				}
+				targetDesc, exists := server.appRegistry.Describe(use.App)
+				if !exists || targetDesc.API == nil {
+					continue
+				}
+				for _, tool := range targetDesc.API.Tools {
+					if !server.appRegistry.AllowedByDeclaration(name, use.App, tool.Name) {
+						continue
+					}
+					if policyMode != "grants" && !tool.RequireGrant {
+						continue
+					}
+					addOrUpdate(consoleui.ModuleConsent{
+						Caller:         name,
+						App:            use.App,
+						Tool:           tool.Name,
+						GrantPrincipal: ownPrincipal,
+						GrantTarget:    use.App,
+						Effects:        tool.SideEffects,
+						Why:            tool.Description,
+						Pending:        true,
+					})
+				}
+			}
+		}
+	}
+	// 2. Saved grants belonging to this module (outbound app:<name>@... or inbound peer:*).
+	for _, grant := range server.appBus.Grants().List() {
+		if strings.HasPrefix(grant.App, "providers:") {
+			continue
+		}
+		if appbus.PermissionModule(grant.Principal, grant.App) != name {
+			continue
+		}
+		effects := ""
+		if server.appRegistry != nil {
+			if capView, ok := server.appRegistry.Capability(grant.App, grant.Tool); ok {
+				effects = capView.Tool.SideEffects
+			}
+		}
+		caller := grant.Principal
+		if strings.HasPrefix(caller, "app:") {
+			caller = name
+		}
+		addOrUpdate(consoleui.ModuleConsent{
+			Caller:         caller,
+			App:            grant.App,
+			Tool:           grant.Tool,
+			GrantPrincipal: grant.Principal,
+			GrantTarget:    grant.App,
+			Effects:        effects,
+			Allowed:        grant.Allowed,
+			Decided:        true,
+			Pending:        false,
+			UpdatedAt:      grant.UpdatedAt.UTC().Format(time.RFC3339),
+		})
+	}
+	// 3. Active unexpired grant requests belonging to this module.
+	now := time.Now()
+	for _, req := range server.appBus.GrantRequests() {
+		if !now.Before(req.ExpiresAt) || strings.HasPrefix(req.App, "providers:") {
+			continue
+		}
+		if appbus.PermissionModule(req.Principal, req.App) != name {
+			continue
+		}
+		caller := req.Principal
+		if strings.HasPrefix(caller, "app:") {
+			caller = name
+		}
+		why := req.Title
+		if desc, ok := req.Details["description"].(string); ok && desc != "" {
+			why = desc
+		}
+		addOrUpdate(consoleui.ModuleConsent{
+			Caller:         caller,
+			App:            req.App,
+			Tool:           req.Tool,
+			GrantPrincipal: req.Principal,
+			GrantTarget:    req.App,
+			RequestID:      req.RequestID,
+			Effects:        req.SideEffects,
+			Why:            why,
+			Allowed:        false,
+			Decided:        false,
+			Pending:        true,
+		})
+	}
+	return out
 }
 
 func (workspace *consoleWorkspace) providerGrantConsents(name string) []consoleui.ModuleConsent {
@@ -453,10 +587,22 @@ func (workspace *consoleWorkspace) ExportModuleVersionChannel(ctx context.Contex
 }
 
 func (workspace *consoleWorkspace) DecideModuleConsent(ctx context.Context, consent consoleui.ModuleConsent, allow bool) error {
-	if consent.GrantTarget != "" {
-		return invokeConsoleHandler(ctx, http.MethodPut, "/api/v1/bus/grants", map[string]interface{}{
-			"principal": workspace.server.appBus.GrantPrincipal(consent.Caller), "app": consent.GrantTarget, "tool": consent.Tool, "allowed": allow,
-		}, nil, workspace.server.handleBusPutGrant)
+	if consent.GrantTarget != "" || consent.GrantPrincipal != "" {
+		principal := consent.GrantPrincipal
+		if principal == "" {
+			principal = workspace.server.appBus.GrantPrincipal(consent.Caller)
+		}
+		target := consent.GrantTarget
+		if target == "" {
+			target = consent.App
+		}
+		body := map[string]interface{}{
+			"principal": principal, "app": target, "tool": consent.Tool, "allowed": allow,
+		}
+		if consent.RequestID != "" {
+			body["request_id"] = consent.RequestID
+		}
+		return invokeConsoleHandler(ctx, http.MethodPut, "/api/v1/bus/grants", body, nil, workspace.server.handleBusPutGrant)
 	}
 	return invokeConsoleHandler(ctx, http.MethodPut, "/api/v1/bus/consents", map[string]interface{}{
 		"caller": consent.Caller, "app": consent.App, "tool": consent.Tool, "allow": allow,
@@ -720,14 +866,26 @@ func (workspace *consoleWorkspace) TrustAndInstallPackage(ctx context.Context, p
 	if err != nil {
 		return err
 	}
+	account, revErr := workspace.server.checkPublisherKeyNotRevoked(path, verified)
+	if revErr != nil {
+		return revErr
+	}
 	if approval.AuthorName != verified.AuthorName || approval.PublicKey != verified.AuthorKey ||
 		approval.Fingerprint != verified.Fingerprint {
 		return fmt.Errorf("package author identity changed after approval")
 	}
-	if err := workspace.server.authors.add(trustedAuthor{
+	author := trustedAuthor{
 		Name: verified.AuthorName, Pubkey: verified.AuthorKey,
 		Fingerprint: verified.Fingerprint, AddedAt: time.Now().UTC(),
-	}); err != nil {
+	}
+	if account != nil && !account.Revoked {
+		author.Account = &trustedAuthorAccount{
+			Issuer:   account.Issuer,
+			Sub:      account.Sub,
+			Username: account.Username,
+		}
+	}
+	if err := workspace.server.authors.add(author); err != nil {
 		return fmt.Errorf("trust package author: %w", err)
 	}
 	out, err := workspace.server.installDexPackageContext(ctx, path)

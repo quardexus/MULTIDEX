@@ -52,6 +52,11 @@ func reasoningToolCall(reasoning, mode string) string {
 			if at+mixedJSONSpan(text[at:]) == len(text) {
 				return reasoningCallName(text[at:], mode)
 			}
+		} else if body, ok := stripToolCallJSONPrefix(line); ok {
+			braceAt := end - len(body)
+			if braceAt+mixedJSONSpan(text[braceAt:]) == len(text) {
+				return reasoningCallName(text[end-len(line):], mode)
+			}
 		}
 		end = start - 1
 	}

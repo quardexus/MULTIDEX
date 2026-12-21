@@ -110,6 +110,9 @@ func (s *Server) agentAppsPrepare(ctx context.Context, workspace *appbuild.Works
 		if resolveErr != nil {
 			return agentBuildPlanFailure(resolveErr)
 		}
+		if !stage {
+			resolved.PublisherAttestation = signer.Attestation
+		}
 		execution = &resolved
 	}
 	if scope.Mode != "tools/8" {
@@ -405,6 +408,7 @@ func (s *Server) agentAppsPrepare(ctx context.Context, workspace *appbuild.Works
 			return receipt
 		}
 		resolved.PreserveBase = preserveAnchor
+		resolved.PublisherAttestation = signer.Attestation
 		execution = &resolved
 	}
 	request := appbuild.BuildRequest{Ref: ref, Owner: scope.SessionID, BaseRef: input.BaseRef, ForkRef: input.ForkRef, Binding: binding, Manifest: manifest, ExplicitVersion: input.Version != nil, Changes: input.Changes, Execution: execution}

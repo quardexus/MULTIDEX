@@ -17,6 +17,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"fmt"
 	"log"
 	"path/filepath"
 
@@ -26,23 +27,51 @@ import (
 // packageAccount is the account a package's attestation names for its author
 // key, or nil. The revocation list is refreshed first when it is stale.
 func (s *Server) packageAccount(path string, sig installer.SigResult) *publisherAccount {
+	account, _ := s.packageAccountWithToken(path, sig)
+	return account
+}
+
+// packageAccountWithToken returns the verified publisher account and raw compact
+// JWS attestation carried by the package (if any).
+func (s *Server) packageAccountWithToken(path string, sig installer.SigResult) (*publisherAccount, string) {
 	if s == nil || s.publisherAttestation == nil || !sig.Valid || sig.AuthorKey == "" || s.publisherAttestation.keyring.empty() {
-		return nil
+		return nil, ""
 	}
 	token, err := installer.ReadPackageAttestation(path, sig.AuthorKey)
 	if err != nil || token == "" {
 		if err != nil {
 			log.Printf("Publisher attestation: ignoring the attestation of %s: %v", filepath.Base(path), err)
 		}
-		return nil
+		return nil, ""
 	}
 	s.publisherAttestation.refreshRevocations(context.Background(), revocationRefreshAge)
 	account, err := s.publisherAttestation.verifyForKey(token, sig.AuthorKey)
 	if err != nil {
 		log.Printf("Publisher attestation: the package %s carries an attestation that does not verify: %v", filepath.Base(path), err)
-		return nil
+		return nil, ""
 	}
-	return account
+	return account, token
+}
+
+// checkPublisherKeyNotRevoked verifies the package's signing key against IAM's
+// revocation lists across all trusted issuers, even when the attestation was
+// stripped or the key was previously stored in trusted_authors.json.
+func (s *Server) checkPublisherKeyNotRevoked(path string, sig installer.SigResult) (*publisherAccount, error) {
+	account, _, err := s.checkPublisherKeyNotRevokedWithToken(path, sig)
+	return account, err
+}
+
+func (s *Server) checkPublisherKeyNotRevokedWithToken(path string, sig installer.SigResult) (*publisherAccount, string, error) {
+	account, token := s.packageAccountWithToken(path, sig)
+	if account != nil && account.Revoked {
+		return account, "", fmt.Errorf("package signing key %s was revoked by %s in Quardexus ID", sig.Fingerprint, publisherAccountLabel(account))
+	}
+	if s != nil && s.publisherAttestation != nil {
+		if _, revoked := s.publisherAttestation.keyRevokedAcrossKnownIssuers(sig.AuthorKey); revoked {
+			return account, "", fmt.Errorf("package signing key %s was revoked in Quardexus ID", sig.Fingerprint)
+		}
+	}
+	return account, token, nil
 }
 
 // installedAccount is the account an installed alias is pinned to: the
@@ -151,9 +180,16 @@ func accountView(account *publisherAccount) *publisherAccountView {
 // signature's name and key, and the account when the package carries a valid
 // attestation of an unrevoked key.
 func authorTrustDetails(sig installer.SigResult, account *publisherAccount) map[string]interface{} {
+	return authorTrustDetailsWithToken(sig, account, "")
+}
+
+func authorTrustDetailsWithToken(sig installer.SigResult, account *publisherAccount, token string) map[string]interface{} {
 	details := map[string]interface{}{"name": sig.AuthorName, "pubkey": sig.AuthorKey, "fingerprint": sig.Fingerprint}
 	if view := accountView(account); view != nil {
 		details["account"] = view
+		if token != "" {
+			details["attestation"] = token
+		}
 	}
 	return details
 }

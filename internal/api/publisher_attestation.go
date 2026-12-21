@@ -747,6 +747,22 @@ func (m *publisherAttestationManager) revokedAt(issuer, pubkey string) (int64, b
 	return m.revocations[issuer].revokedAt(pubkey)
 }
 
+func (m *publisherAttestationManager) keyRevokedAcrossKnownIssuers(pubkey string) (string, bool) {
+	if m == nil || pubkey == "" || m.keyring.empty() {
+		return "", false
+	}
+	m.refreshRevocations(context.Background(), revocationRefreshAge)
+	m.revMu.Lock()
+	defer m.revMu.Unlock()
+	m.loadRevocationsLocked()
+	for issuer := range m.keyring.issuers {
+		if _, revoked := m.revocations[issuer].revokedAt(pubkey); revoked {
+			return issuer, true
+		}
+	}
+	return "", false
+}
+
 // acceptRevocationList keeps the newest list per deployment: a verified list
 // older than the one kept is refused, so an old list cannot be replayed to
 // hide a revocation.

@@ -74,20 +74,27 @@ func parseToolReplyForMode(reply, mode string) (*ToolRequest, error) {
 			fenced = true
 		}
 	}
-	if hasLineToolMarker(text) {
+	prefixedControl := false
+	if body, ok := stripToolCallJSONPrefix(text); ok {
+		if fenced {
+			return nil, fmt.Errorf("tool control must not be fenced")
+		}
+		text = body
+		prefixedControl = true
+	} else if hasLineToolMarker(text) {
 		if fenced {
 			return nil, fmt.Errorf("tool control must not be fenced")
 		}
 		return parseLineToolReply(text, mode)
-	}
-	if !fenced && hasXMLToolMarker(text) {
+	} else if !fenced && hasXMLToolMarker(text) {
 		return nil, fmt.Errorf("unsupported XML tool-call format; nothing was executed. %s", toolReplyFormatHint)
 	}
 	if !strings.HasPrefix(text, "{") {
 		if hasAutomaticMemory(mode) && (strings.HasPrefix(text, "USER:\n") || strings.HasPrefix(text, "ASSISTANT:\n")) {
 			if index := strings.LastIndex(text, "ASSISTANT:\n"); index >= 0 {
 				body := strings.TrimSpace(text[index+len("ASSISTANT:\n"):])
-				if strings.HasPrefix(body, "{") || strings.HasPrefix(body, "```") || hasLineToolMarker(body) || hasXMLToolMarker(body) {
+				_, prefixed := stripToolCallJSONPrefix(body)
+				if strings.HasPrefix(body, "{") || prefixed || strings.HasPrefix(body, "```") || hasLineToolMarker(body) || hasXMLToolMarker(body) {
 					request, err := parseToolReplyForMode(body, mode)
 					if request != nil || err != nil {
 						return nil, fmt.Errorf("tool control must be one JSON object without transcript role labels or invented user messages")
@@ -118,7 +125,17 @@ func parseToolReplyForMode(reply, mode string) (*ToolRequest, error) {
 		// the unique parse, EOF and object arguments below. Quoted alias examples
 		// remain ordinary text; the original args-fence rejection is unchanged.
 		if !implicit || (fenced && (argumentKey != "args" || toolNameKey(object) != "tool")) {
-			return nil, nil
+			if !prefixedControl {
+				return nil, nil
+			}
+			if err != nil {
+				return nil, err
+			}
+			if ok && len(object) == 2 && toolNameKey(object) != "" && argumentKey != "" {
+				implicit = true
+			} else {
+				return nil, fmt.Errorf("invalid tool_call envelope; nothing was executed. %s", toolReplyFormatHint)
+			}
 		}
 	}
 	if err != nil {
@@ -236,10 +253,43 @@ func implicitToolReplyMarker(text string, object map[string]interface{}, parseEr
 	return dec.Decode(&marker) == nil && implicitToolEnvelope(marker, mode)
 }
 
+func stripToolCallJSONPrefix(text string) (string, bool) {
+	if !strings.HasPrefix(text, "tool_call") {
+		return "", false
+	}
+	rest := text[len("tool_call"):]
+	if strings.HasPrefix(rest, ":") {
+		rest = rest[1:]
+	}
+	rest = strings.TrimLeft(rest, " \t\r\n")
+	if !strings.HasPrefix(rest, "{") {
+		return "", false
+	}
+	return rest, true
+}
+
+func possiblePrefixedToolJSON(trimmed string) bool {
+	if trimmed == "" {
+		return false
+	}
+	if strings.HasPrefix("tool_call", trimmed) {
+		return true
+	}
+	if !strings.HasPrefix(trimmed, "tool_call") {
+		return false
+	}
+	rest := trimmed[len("tool_call"):]
+	if strings.HasPrefix(rest, ":") {
+		rest = rest[1:]
+	}
+	rest = strings.TrimLeft(rest, " \t\r\n")
+	return rest == "" || strings.HasPrefix(rest, "{")
+}
+
 func possibleToolReply(text string) bool {
 	trimmed := strings.TrimSpace(text)
 	// Hold an incomplete marker while streaming, just as we hold an opening
 	// JSON brace. The final parser still requires a complete standalone call.
 	return strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "```") || trimmed == "`" || trimmed == "``" ||
-		hasLineToolMarker(trimmed) || (trimmed != "" && strings.HasPrefix("tool_call", trimmed)) || possibleXMLToolReply(trimmed)
+		hasLineToolMarker(trimmed) || possiblePrefixedToolJSON(trimmed) || possibleXMLToolReply(trimmed)
 }

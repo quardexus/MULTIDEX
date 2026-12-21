@@ -109,7 +109,7 @@ func (s *Server) respondProviderPackageImport(w http.ResponseWriter, r *http.Req
 		var trust *authorTrustRequiredError
 		if errors.As(err, &trust) {
 			sig := trust.Signature
-			jsonStatus(w, 428, map[string]any{"error": "This provider publisher is not trusted on this device", "code": "author_trust_required", "author": authorTrustDetails(sig, trust.Account), "actions": []string{"cancel", "trust_and_install"}})
+			jsonStatus(w, 428, map[string]any{"error": "This provider publisher is not trusted on this device", "code": "author_trust_required", "author": authorTrustDetailsWithToken(sig, trust.Account, trust.Attestation), "actions": []string{"cancel", "trust_and_install"}})
 			return
 		}
 		stackError(w, err)

@@ -63,7 +63,7 @@ export function initConversationPanel() {
   // hold belongs to the send's chat (the new-chat composer until the send
   // creates it), so another chat opened meanwhile keeps its own controls.
   let routeHold = null;
-  const scroll = createConversationScroll(messages, {visible: () => mode === 'chat', rendering: () => rendering});
+  const scroll = createConversationScroll(messages, {visible: () => mode === 'chat' && panel.classList.contains('open'), rendering: () => rendering});
   const fullText = createConversationText({api, onError:() => showToast(t('agent.history_load_error'), 'error'), visible: () => mode === 'chat' && panel.classList.contains('open'), changed(target) {
     const row = rows.get(target.closest('[data-turn]')?.dataset.turn);
     if (!row) return;
@@ -435,6 +435,7 @@ export function initConversationPanel() {
         }
       });
       resizeComposer();
+      scroll.followBottom();
       if (focus && mode === 'chat') input.focus();
     }
   }
@@ -480,7 +481,7 @@ export function initConversationPanel() {
     const streaming = formatted && field === 'draft' && source.state === 'running' && !source.error &&
       controller.state.snapshot?.active?.id === source.id;
     if (target._sourceText !== value || target._formatted !== formatted || target._sourceStreaming !== streaming) {
-      if (formatted) renderMarkdownInto(target, value, {streaming});
+      if (formatted) renderMarkdownInto(target, value, {streaming, onFlush: () => scroll.followBottom()});
       else renderPlainTextInto(target, value);
       target._sourceText = value; target._formatted = formatted; target._sourceStreaming = streaming;
     }
@@ -710,8 +711,8 @@ export function initConversationPanel() {
       if (row.answer.title !== answerTitle) row.answer.title = answerTitle;
       const hasText = !!row.content._sourceText?.trim() || (!!turn[field + '_truncated'] && !complete.has(row.content.dataset.textKey));
       row.hasText = hasText;
-      row.reasoning.update(selected, turn, activeTurn ? state.snapshot.live || {} : null, row.steps, new Map([...row.steering.reasoningTargets(), ...row.loopRecovery.reasoningTargets(), ...row.fallback.reasoningTargets()]));
       row.toolLayout.finish(row.answer, toolTail);
+      row.reasoning.update(selected, turn, activeTurn ? state.snapshot.live || {} : null, row.steps, new Map([...row.steering.reasoningTargets(), ...row.loopRecovery.reasoningTargets(), ...row.fallback.reasoningTargets()]));
       const durableRev = state.snapshot?.durable_revision || 0;
       const lastStep = Array.isArray(turn.steps) && turn.steps.length ? turn.steps[turn.steps.length - 1] : null;
       const endedOnProjectPlan = !!(lastStep && lastStep.request?.tool === 'projects.plan' && lastStep.state === 'completed' &&
@@ -730,6 +731,7 @@ export function initConversationPanel() {
         setText(row.emptyChip, t('agent.empty_reply'));
       } else { row.emptyReply?.remove(); row.emptyReply = row.emptyChip = null; }
       row.answer.classList.toggle('hidden', !hasText && !row.reasoning.hasAnswer() && !emptyReply);
+      row.reasoning.syncScroll();
       // Some providers repeat their entire streamed error inside a diagnostic wrapper.
       // Compare the full body at a wrapper boundary; partial/truncated text is not a duplicate.
       const body = row.content._sourceText;

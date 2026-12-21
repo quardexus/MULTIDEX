@@ -52,6 +52,25 @@ func scanMixedToolControl(text string, visit func(start, end int)) bool {
 				i += run
 				continue
 			}
+			if inlineLength == 0 && i == indent && indent <= 3 {
+				if braceOff, ok := prefixedToolJSONBraceOffset(rest[i:]); ok {
+					end := i + braceOff + mixedJSONSpan(rest[i+braceOff:])
+					found = true
+					if visit == nil {
+						return true
+					}
+					offset := len(text) - len(rest)
+					visit(offset+i, offset+end)
+					rest = rest[end:]
+					if end <= len(line) {
+						line = line[end:]
+					} else {
+						line, next, _ = strings.Cut(rest, "\n")
+					}
+					i, indent = 0, -1
+					continue
+				}
+			}
 			if inlineLength != 0 || (line[i] != '{' && line[i] != '[') {
 				i++
 				continue
@@ -214,6 +233,31 @@ func mixedJSONSpan(text string) int {
 		}
 	}
 	return len(text)
+}
+
+func prefixedToolJSONBraceOffset(s string) (int, bool) {
+	if !strings.HasPrefix(s, "tool_call") {
+		return 0, false
+	}
+	i := len("tool_call")
+	if i < len(s) && s[i] == ':' {
+		i++
+	}
+	for i < len(s) && (s[i] == ' ' || s[i] == '\t' || s[i] == '\r') {
+		i++
+	}
+	if i < len(s) && s[i] == '\n' {
+		i++
+		spaces := 0
+		for i < len(s) && s[i] == ' ' && spaces < 3 {
+			i++
+			spaces++
+		}
+	}
+	if i < len(s) && s[i] == '{' {
+		return i, true
+	}
+	return 0, false
 }
 
 // Look only at top-level fields. Stop at the reserved marker, so an unfinished

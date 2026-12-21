@@ -68,8 +68,53 @@ func authorKeys() []keySource {
 	return sources
 }
 
-func findKey(publicKey string) (ed25519.PrivateKey, string, error) {
+func findAccountSignerKey(dir, publicKey string) (ed25519.PrivateKey, string) {
+	if dir == "" {
+		return nil, ""
+	}
+	raw, _, err := securematerial.ReadSecretFile(filepath.Join(dir, "publisher-account-signers.json"), "publisher-account-signers", 2<<20)
+	if err != nil {
+		return nil, ""
+	}
+	var doc struct {
+		Version int `json:"version"`
+		Records map[string]struct {
+			Key         string `json:"key"`
+			Attestation string `json:"attestation"`
+			Revoked     bool   `json:"revoked"`
+		} `json:"records"`
+	}
+	if json.Unmarshal(raw, &doc) != nil || doc.Version != 1 {
+		clear(raw)
+		return nil, ""
+	}
+	clear(raw)
+	for _, record := range doc.Records {
+		if record.Revoked || record.Key == "" {
+			continue
+		}
+		key, err := installer.ParseAuthorKey([]byte(record.Key))
+		if err != nil {
+			continue
+		}
+		if installer.AuthorPublicBase64(key) == publicKey {
+			return key, record.Attestation
+		}
+		clear(key)
+	}
+	return nil, ""
+}
+
+func findKey(publicKey string) (ed25519.PrivateKey, string, string, error) {
 	for _, source := range authorKeys() {
+		if source.dir != "" {
+			if key, att := findAccountSignerKey(source.dir, publicKey); key != nil {
+				if att == "" {
+					att = keyAttestation(source.dir, publicKey)
+				}
+				return key, source.dir, att, nil
+			}
+		}
 		plain, err := source.read()
 		if err != nil {
 			continue
@@ -80,11 +125,11 @@ func findKey(publicKey string) (ed25519.PrivateKey, string, error) {
 			continue
 		}
 		if installer.AuthorPublicBase64(key) == publicKey {
-			return key, source.dir, nil
+			return key, source.dir, keyAttestation(source.dir, publicKey), nil
 		}
 		clear(key)
 	}
-	return nil, "", fmt.Errorf("no local author key matches the previous package")
+	return nil, "", "", fmt.Errorf("no local author key matches the previous package")
 }
 
 // keyAttestation returns the attestation the installation that keeps the key
@@ -168,14 +213,14 @@ func run(stage, output, like string) error {
 	if err != nil || !previous.Valid || previous.AuthorKey == "" {
 		return fmt.Errorf("previous package signature is invalid")
 	}
-	key, keyDir, err := findKey(previous.AuthorKey)
+	key, _, att, err := findKey(previous.AuthorKey)
 	if err != nil {
 		return err
 	}
 	defer clear(key)
 	// The package carries the key's attestation when the installation that
-	// keeps the key has one (QBOX1 only; installer.AttachesAttestation).
-	attested, err := installer.SignDirWithAttestation(stage, previous.AuthorName, key, keyAttestation(keyDir, previous.AuthorKey))
+	// keeps the key has one (QBOX1 and QBOX2; installer.AttachesAttestation).
+	attested, err := installer.SignDirWithAttestation(stage, previous.AuthorName, key, att)
 	if err != nil {
 		return err
 	}

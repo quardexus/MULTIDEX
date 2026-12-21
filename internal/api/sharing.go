@@ -98,6 +98,16 @@ func (s *Server) handleGetSharing(w http.ResponseWriter, r *http.Request) {
 		// The row/checkbox describes the offered archive; the private download
 		// button exports the installed revision, which can be a different version.
 		item["installed_version"] = installedVersions[product.Name]
+		if account, key := s.installedAccount(product.Name); account != nil && key != "" {
+			if view := accountView(account); view != nil {
+				item["author_account"] = view
+			}
+		}
+		if s.moduleLineages != nil {
+			if receipt, ok := s.moduleLineages.entry(product.Name); ok && !receipt.Tombstoned && receipt.Publisher != "" {
+				item["author_fingerprint"] = receipt.Publisher
+			}
+		}
 		counts[groupID]++
 		grouped = append(grouped, item)
 	}
@@ -887,8 +897,13 @@ func (s *Server) downloadVerifiedRemotePackage(w http.ResponseWriter, r *http.Re
 		return verifiedRemotePackage{}, false
 	}
 	digest := strings.ToLower(strings.TrimSpace(expectedSha256))
+	account, revErr := s.checkPublisherKeyNotRevoked(tmp, sigResult)
+	if revErr != nil {
+		jsonErr(w, revErr.Error(), http.StatusBadRequest)
+		return verifiedRemotePackage{}, false
+	}
 	candidate := sourceCandidateFromSignature(digest, sigResult)
-	candidate.AuthorAccount = accountView(s.packageAccount(tmp, sigResult))
+	candidate.AuthorAccount = accountView(account)
 	source, ok := s.authorizeResolvedSourceInstall(w, sourceIdentity, candidate, decision)
 	if !ok {
 		return verifiedRemotePackage{}, false

@@ -451,6 +451,8 @@ type authorTrustRequiredError struct {
 	// Account is the Quardexus ID account the package's attestation names
 	// (verified, possibly revoked); nil for a publisher known by key only.
 	Account *publisherAccount
+	// Attestation is the raw compact JWS verified for Signature.AuthorKey.
+	Attestation string
 }
 
 func (e *authorTrustRequiredError) Error() string {
@@ -469,17 +471,26 @@ func (s *Server) enforcePackagePolicy(path string) (installer.SigResult, error) 
 	// only this machine holds its private half, so a package carrying that
 	// signature was built here (agent panel or local QBOX packager) and
 	// enforcement must not lock a user out of their own work.
-	if !s.authors.trusted(res.Fingerprint, res.AuthorKey) && !s.isInstanceAuthor(res) {
-		// An update of an app pinned to a Quardexus ID account, signed by
-		// another key the account holds unrevoked, needs no registry entry:
-		// the user admitted this publisher for this app.
-		account := s.packageAccount(path, res)
-		if s.accountUpdateAdmitted(path, res, account) {
-			return res, nil
-		}
-		return res, &authorTrustRequiredError{Signature: res, Account: account}
+	if s.isInstanceAuthor(res) {
+		return res, nil
 	}
-	return res, nil
+	account, token, revErr := s.checkPublisherKeyNotRevokedWithToken(path, res)
+	if revErr != nil {
+		return res, revErr
+	}
+	if s.authors.trusted(res.Fingerprint, res.AuthorKey) {
+		return res, nil
+	}
+	if account != nil && !account.Revoked && s.authors.trustedAccount(account.Issuer, account.Sub) {
+		return res, nil
+	}
+	// An update of an app pinned to a Quardexus ID account, signed by
+	// another key the account holds unrevoked, needs no registry entry:
+	// the user admitted this publisher for this app.
+	if s.accountUpdateAdmitted(path, res, account) {
+		return res, nil
+	}
+	return res, &authorTrustRequiredError{Signature: res, Account: account, Attestation: token}
 }
 
 func verifyRequiredPackageSignature(path string) (installer.SigResult, error) {
@@ -513,6 +524,9 @@ func (s *Server) enforcePackageFromApprovedSource(path, expectedSHA256 string, e
 		actual.Fingerprint != expected.Fingerprint ||
 		actual.AuthorName != expected.AuthorName {
 		return actual, fmt.Errorf("package author identity changed after source approval")
+	}
+	if _, revErr := s.checkPublisherKeyNotRevoked(path, actual); revErr != nil {
+		return actual, revErr
 	}
 	return actual, nil
 }
@@ -785,7 +799,8 @@ func (s *Server) installVerifiedDexPackageLockedContext(ctx context.Context, pat
 	// alias is pinned to and the one this package names. Decided
 	// once; moduleOps holds the alias until the install settles.
 	evidence := s.publisherEvidence(path, manifest.Name, sigResult)
-	if expectation.accountAdmitted && !evidence.continuity(sigResult.AuthorKey) {
+	trustedByAccountRegistry := evidence.incoming != nil && !evidence.incoming.Revoked && s.authors.trustedAccount(evidence.incoming.Issuer, evidence.incoming.Sub)
+	if expectation.accountAdmitted && !trustedByAccountRegistry && !evidence.continuity(sigResult.AuthorKey) {
 		return installOutcome{}, &authorTrustRequiredError{Signature: sigResult, Account: evidence.incoming}
 	}
 	// Early ownership check so a rejected package never stops the running
@@ -2648,7 +2663,7 @@ func (s *Server) handleInstallModule(w http.ResponseWriter, r *http.Request) {
 			jsonStatus(w, http.StatusPreconditionRequired, map[string]interface{}{
 				"error":   "this package author is not trusted on this device",
 				"code":    "author_trust_required",
-				"author":  authorTrustDetails(sig, trustErr.Account),
+				"author":  authorTrustDetailsWithToken(sig, trustErr.Account, trustErr.Attestation),
 				"actions": []string{"cancel", "trust_and_install"},
 			})
 			return

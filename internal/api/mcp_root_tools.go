@@ -54,7 +54,7 @@ func mcpRootTools() []map[string]interface{} {
 	}
 	out = append(out, map[string]interface{}{
 		"name": "development__call", "title": "Call an authorized Multidex action",
-		"description": "Preferred for ordinary MCP clients: call an enabled native module, host or main-agent action with its exact arguments and stable request_id, without custom transport metadata. Read native schemas from the corresponding advertised aliases. For module APIs use tool apps.call and arguments {app,tool,args}. Read development__status after pending/disconnect. A supplied plan_id is an existing trusted UI approval, not self-approval.",
+		"description": "Preferred for ordinary MCP clients: call an enabled native module, host or main-agent action with its exact arguments and stable request_id, without custom transport metadata. Read native schemas from the corresponding advertised aliases. For module APIs use tool apps.call and arguments {app,tool,args}. Read development__status after pending/disconnect. A supplied plan_id is an existing trusted UI approval, not self-approval. Backend apps run behind /v1/<app-name>/ (prefix stripped): read build/server and keep frontend fetch/asset URLs module-relative (fetch('api/...'), src=\"app.js\"), never leading /.",
 		"inputSchema": map[string]interface{}{"type": "object", "additionalProperties": false, "required": []string{"tool", "arguments", "request_id"}, "properties": map[string]interface{}{
 			"tool":       map[string]interface{}{"type": "string", "enum": actions},
 			"arguments":  map[string]interface{}{"type": "object", "description": "Exact native action arguments, validated against the same contract as the built-in agent."},

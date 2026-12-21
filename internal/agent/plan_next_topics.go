@@ -10,7 +10,7 @@ import (
 // PlanNextStep is the host's instruction beside the topics a ready project
 // plan names. It is the one order every app-authoring text repeats:
 // activity.set, projects.plan, these topics, then stage, build and install.
-const PlanNextStep = "Read next_topics in this order (a topic you still hold answers already_in_context), then apps.stage with this plan_ref and plan_revision, apps.build and apps.install."
+const PlanNextStep = "Read next_topics in this order (a topic you still hold answers already_in_context), then apps.stage with this plan_ref and plan_revision, apps.build and apps.install. Backend apps sit behind /v1/<app-name>/ (prefix stripped): register /health and /api/... at server root and keep every frontend fetch/asset URL module-relative (never leading /)."
 
 // PlanChoicesStep is the host's instruction beside a plan that still waits
 // for choices (input_required). Its next_call is the exact projects.configure

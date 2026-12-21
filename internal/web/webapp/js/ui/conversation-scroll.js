@@ -5,22 +5,35 @@
 export function createConversationScroll(messages, {visible, rendering}) {
   let following = true, heldAnchor = null, epoch = 0, disposed = false;
   let lastTop = messages.scrollTop;
+  let lastMaxTop = Math.max(0, messages.scrollHeight - messages.clientHeight);
+  let userMoved = false;
   const measurable = () => !disposed && visible() && messages.clientHeight > 0;
   const atBottom = () => messages.scrollHeight - messages.clientHeight - messages.scrollTop <= 6;
   const invalidate = () => { epoch++; heldAnchor = null; };
+  const onUserInput = () => { userMoved = true; invalidate(); };
   const capture = () => {
     if (!measurable()) return;
     const top = messages.scrollTop;
+    const maxTop = Math.max(0, messages.scrollHeight - messages.clientHeight);
     // A plan, question or late font can create a gap before ResizeObserver
-    // runs. Keep following until the position actually moves upward; native
-    // scroll anchoring may also move it forward as content grows above it.
-    if (!following || top < lastTop - 1) following = atBottom();
+    // runs. Keep following until the position actually moves upward due to
+    // user input or without a matching shrink; native scroll anchoring may
+    // also move it forward as content grows above it.
+    if (!following) {
+      following = atBottom();
+    } else if (top < lastTop - 1 && (userMoved || maxTop >= lastMaxTop - 1)) {
+      following = atBottom();
+    }
+    userMoved = false;
     lastTop = top;
+    lastMaxTop = maxTop;
   };
   const followBottom = () => {
     if (!measurable()) return;
     if (following) messages.scrollTop = messages.scrollHeight;
     lastTop = messages.scrollTop;
+    lastMaxTop = Math.max(0, messages.scrollHeight - messages.clientHeight);
+    userMoved = false;
   };
   const onScroll = capture;
   const onResize = () => { capture(); followBottom(); };
@@ -29,7 +42,7 @@ export function createConversationScroll(messages, {visible, rendering}) {
   observer?.observe(messages);
   messages.addEventListener('scroll', onScroll, {passive: true});
   messages.addEventListener('load', followBottom, true);
-  for (const name of inputs) messages.addEventListener(name, invalidate, {capture: true, passive: true});
+  for (const name of inputs) messages.addEventListener(name, onUserInput, {capture: true, passive: true});
 
   function preserve(anchor = null, fill = false) {
     // render() captures before resizing status/composer; measuring midway
@@ -72,7 +85,7 @@ export function createConversationScroll(messages, {visible, rendering}) {
 
   return {
     capture, followBottom, preserve, preservePrepend, invalidate,
-    reset() { invalidate(); following = true; lastTop = messages.scrollTop; },
+    reset() { invalidate(); following = true; lastTop = messages.scrollTop; lastMaxTop = Math.max(0, messages.scrollHeight - messages.clientHeight); userMoved = false; },
     toBottom() { invalidate(); following = true; followBottom(); },
     observe(node) { observer?.observe(node); },
     unobserve(node) { observer?.unobserve(node); },
@@ -80,7 +93,7 @@ export function createConversationScroll(messages, {visible, rendering}) {
       disposed = true; invalidate(); observer?.disconnect();
       messages.removeEventListener('scroll', onScroll);
       messages.removeEventListener('load', followBottom, true);
-      for (const name of inputs) messages.removeEventListener(name, invalidate, true);
+      for (const name of inputs) messages.removeEventListener(name, onUserInput, true);
     },
   };
 }

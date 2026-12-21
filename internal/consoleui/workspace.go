@@ -255,11 +255,13 @@ type ModuleVersion struct {
 }
 
 type ModuleConsent struct {
-	Caller       string `json:"caller"`
-	App          string `json:"app"`
-	Tool         string `json:"tool"`
-	GrantTarget  string `json:"grant_target,omitempty"`
-	Effects      string `json:"side_effects"`
+	Caller         string `json:"caller"`
+	App            string `json:"app"`
+	Tool           string `json:"tool"`
+	GrantPrincipal string `json:"grant_principal,omitempty"`
+	GrantTarget    string `json:"grant_target,omitempty"`
+	RequestID      string `json:"request_id,omitempty"`
+	Effects        string `json:"side_effects"`
 	Why          string `json:"why,omitempty"`
 	ProviderID   string `json:"provider_id,omitempty"`
 	ProviderName string `json:"provider_name,omitempty"`

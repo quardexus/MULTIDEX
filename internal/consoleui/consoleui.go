@@ -2827,7 +2827,7 @@ func (state model) modulePermissionsView(module server.ModuleInfo, width, height
 		if index == state.consentSelected && consent.Why != "" {
 			lines = append(lines, dim.Render(consoletext.Line("    "+consent.Why, width)))
 		}
-		if index == state.consentSelected && consent.GrantTarget != "" {
+		if index == state.consentSelected && consent.ProviderID != "" {
 			lines = append(lines,
 				dim.Render(consoletext.Line(fmt.Sprintf("    Provider: %s (%s) · %s", emptyAs(consent.ProviderName, consent.ProviderID), consent.ProviderID, consent.ProviderType), width)),
 				dim.Render(consoletext.Line("    Destination: "+consent.Destination, width)),
@@ -2838,7 +2838,7 @@ func (state model) modulePermissionsView(module server.ModuleInfo, width, height
 		}
 	}
 	if len(snapshot.Consents) == 0 {
-		lines = append(lines, dim.Render("No declared write capabilities require a decision."))
+		lines = append(lines, dim.Render("No module API or provider permissions require a decision."))
 	}
 	lines = append(lines, "", cyan.Render("↑↓ select · Y allow · D deny · Enter toggle · R reload"))
 	return fill(lines, height)

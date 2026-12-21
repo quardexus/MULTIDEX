@@ -30,7 +30,7 @@ func stageContractFromBuild(raw json.RawMessage) json.RawMessage {
 	var descriptor map[string]interface{}
 	_ = json.Unmarshal(raw, &descriptor)
 	descriptor["tool"] = "apps.stage"
-	descriptor["description"] = "Accumulate file and metadata changes into an immutable draft_ref (staged:true,built:false) without compiling, signing or installing. Use it as the next base_ref; finalize with apps.build app/base_ref:draft_ref/changes:[], then apps.install."
+	descriptor["description"] = "Accumulate file and metadata changes into an immutable draft_ref (staged:true,built:false) without compiling, signing or installing. Use it as the next base_ref; finalize with apps.build app/base_ref:draft_ref/changes:[], then apps.install. Backend apps run behind /v1/<app-name>/ (prefix stripped): keep frontend fetch/asset URLs module-relative (fetch('api/...'), src=\"app.js\"), never leading /."
 	properties := descriptor["input"].(map[string]interface{})["properties"].(map[string]interface{})
 	properties["changes"].(map[string]interface{})["description"] = "One operation per path, at most 64; all arguments at most 256 KiB. Existing files need their observed expected_sha256. A new package needs index.html and its own icon.svg before the final apps.build."
 	encoded, _ := json.Marshal(descriptor)
