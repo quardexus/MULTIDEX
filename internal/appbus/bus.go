@@ -784,11 +784,19 @@ func (b *Bus) PolicyMode() string {
 	return b.policyMode
 }
 
+// CheckPolicyMode lets a caller refuse a mode before it changes anything else.
+func CheckPolicyMode(mode string) error {
+	if mode != "open" && mode != "declared" && mode != "grants" {
+		return fmt.Errorf("unknown policy mode %q", mode)
+	}
+	return nil
+}
+
 func (b *Bus) SetPolicyMode(mode string) error {
 	b.identityGate.RLock()
 	defer b.identityGate.RUnlock()
-	if mode != "open" && mode != "declared" && mode != "grants" {
-		return fmt.Errorf("unknown policy mode %q", mode)
+	if err := CheckPolicyMode(mode); err != nil {
+		return err
 	}
 	b.policyMu.RLock()
 	previous := b.policyMode

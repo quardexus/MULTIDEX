@@ -1721,10 +1721,23 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	busMode, busModePresent := body["bus_policy_mode"].(string)
+	busMode = strings.TrimSpace(busMode)
+	if busModePresent {
+		if s.appBus == nil {
+			jsonErr(w, "app bus is disabled", http.StatusConflict)
+			return
+		}
+		if err := appbus.CheckPolicyMode(busMode); err != nil {
+			jsonErr(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+	}
 	s.cfgMu.RLock()
 	oldOnlyLocalhost := s.cfg.OnlyLocalhost
+	oldDebugPort := s.cfg.DebugPort
 	if !debugPresent {
-		desiredDebugPort = s.cfg.DebugPort
+		desiredDebugPort = oldDebugPort
 	}
 	desiredMCPPort := s.cfg.MCPPort
 	s.cfgMu.RUnlock()
@@ -1761,6 +1774,9 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if mcpPortPresent {
 			if err := s.ApplyMCPPort(desiredMCPPort); err != nil {
+				if debugPresent {
+					_ = s.ApplyDebugPort(oldDebugPort)
+				}
 				jsonErr(w, "apply MCP port: "+err.Error(), http.StatusConflict)
 				return
 			}
@@ -1771,18 +1787,13 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		s.cfg.DebugPort = desiredDebugPort
 		s.cfgMu.Unlock()
 	}
-	if rawMode, ok := body["bus_policy_mode"].(string); ok {
-		mode := strings.TrimSpace(rawMode)
-		if s.appBus == nil {
-			jsonErr(w, "app bus is disabled", http.StatusConflict)
-			return
-		}
-		if err := s.appBus.SetPolicyMode(mode); err != nil {
+	if busModePresent {
+		if err := s.appBus.SetPolicyMode(busMode); err != nil {
 			jsonErr(w, err.Error(), http.StatusBadRequest)
 			return
 		}
 		s.cfgMu.Lock()
-		s.cfg.Bus.PolicyMode = mode
+		s.cfg.Bus.PolicyMode = busMode
 		s.cfgMu.Unlock()
 	}
 	if mcpPortPresent {
