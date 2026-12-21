@@ -18,7 +18,10 @@ import (
 	"github.com/quardexus/multidex/internal/securematerial"
 )
 
-const maxSeedStoreBytes int64 = 2 << 20
+const (
+	maxSeedStoreBytes int64 = 2 << 20
+	maxSeedEntries          = 4096
+)
 
 type Seed struct {
 	Caller    string    `json:"caller"`
@@ -64,9 +67,6 @@ func NewSeedStore(path string) (*SeedStore, error) {
 	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("seed store must contain one JSON array")
 	}
-	if len(entries) > 4096 {
-		return nil, fmt.Errorf("seed store has too many entries")
-	}
 	for _, entry := range entries {
 		if strings.TrimSpace(entry.Caller) == "" || strings.TrimSpace(entry.App) == "" || strings.TrimSpace(entry.Tool) == "" {
 			return nil, fmt.Errorf("seed store contains an empty caller, app, or tool")
@@ -77,6 +77,8 @@ func NewSeedStore(path string) (*SeedStore, error) {
 		}
 		store.entries[key] = entry
 	}
+	// Versions up to 0.8.8 could save more than they would load.
+	dropOldestSeeds(store.entries)
 	return store, nil
 }
 
@@ -91,6 +93,7 @@ func (s *SeedStore) Record(caller, app, tool string) error {
 	}
 	entry.LastSeen = now
 	next[seedKey(caller, app, tool)] = entry
+	dropOldestSeeds(next)
 	if err := s.save(next); err != nil {
 		return err
 	}
@@ -145,6 +148,18 @@ func (s *SeedStore) save(snapshot map[string]Seed) error {
 		return err
 	}
 	return securematerial.AtomicWrite(s.path, raw, maxSeedStoreBytes)
+}
+
+func dropOldestSeeds(entries map[string]Seed) {
+	for len(entries) > maxSeedEntries {
+		oldest := ""
+		for key, entry := range entries {
+			if oldest == "" || entry.LastSeen.Before(entries[oldest].LastSeen) {
+				oldest = key
+			}
+		}
+		delete(entries, oldest)
+	}
 }
 
 func cloneSeeds(source map[string]Seed) map[string]Seed {
