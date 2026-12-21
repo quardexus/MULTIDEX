@@ -218,6 +218,8 @@ func plannedBuildEnvironment(execution PlanExecution, root string) ([]string, er
 	values["DOTNET_SKIP_FIRST_TIME_EXPERIENCE"] = "1"
 	values["DOTNET_GENERATE_ASPNET_CERTIFICATE"] = "false"
 	values["DOTNET_NOLOGO"] = "1"
+	// Otherwise the SDK writes this temporary home into the user's PATH in the registry.
+	values["DOTNET_ADD_GLOBAL_TOOLS_TO_PATH"] = "0"
 	values["GOCACHE"] = filepath.Join(root, "go-build")
 	values["GOMODCACHE"] = filepath.Join(root, "go-mod")
 	values["GOPATH"] = filepath.Join(root, "gopath")
