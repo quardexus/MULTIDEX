@@ -53,17 +53,17 @@ const effectiveLdflags = [ldflags, target.appLdflags, securityLdflags].filter(Bo
 const releaseGoWork = resolveReleaseGoWork(appRoot, process.env, { requirePrepared });
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'multidex-app-build-'));
 const tempOutput = path.join(tempDir, path.basename(output));
-const engine = prepareBuiltinEngine({
-  appRoot,
-  disabled: process.argv.includes('--no-builtin-engine'),
-  required: process.argv.includes('--require-builtin-engine'),
-  releaseDependencies,
-});
-const webAssets = prepareWebAssets(appRoot, releaseGoWork);
-const tags = [requestedTags, engine.tag, webAssets.tag].filter(Boolean).join(',');
-
-clearWindowsAppResources(appRoot);
+let engine, failure;
 try {
+  engine = prepareBuiltinEngine({
+    appRoot,
+    disabled: process.argv.includes('--no-builtin-engine'),
+    required: process.argv.includes('--require-builtin-engine'),
+    releaseDependencies,
+  });
+  const webAssets = prepareWebAssets(appRoot, releaseGoWork);
+  const tags = [requestedTags, engine.tag, webAssets.tag].filter(Boolean).join(',');
+  clearWindowsAppResources(appRoot);
   if (engine.embedded) {
     console.log(`Built-in engine payload: ${(engine.bytes / 1024 / 1024).toFixed(1)} MiB`);
   } else {
@@ -89,8 +89,15 @@ try {
   fs.mkdirSync(path.dirname(output), { recursive: true });
   fs.copyFileSync(tempOutput, output);
   console.log(`Built: ${output}`);
-} finally {
-  engine.cleanup();
-  clearWindowsAppResources(appRoot);
-  fs.rmSync(tempDir, { recursive: true, force: true });
+} catch (error) {
+  failure = error;
 }
+// Every step runs; the first error is the one reported.
+for (const clean of [
+  () => engine?.cleanup(),
+  () => clearWindowsAppResources(appRoot),
+  () => fs.rmSync(tempDir, { recursive: true, force: true }),
+]) {
+  try { clean(); } catch (error) { failure ??= error; }
+}
+if (failure) throw failure;
