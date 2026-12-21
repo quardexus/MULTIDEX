@@ -146,7 +146,7 @@ export function createConversationNativeHistory({container, api, t, place, prese
     }
     if (thought) {
       let restore;
-      trigger.addEventListener('click', () => { restore = preserveLayout(trigger); queueMicrotask(() => { restore?.(); restore = null; }); });
+      trigger.addEventListener('click', () => { restore = preserveLayout(trigger); });
       element.addEventListener('toggle', () => { open = element.open; restore?.(); restore = null; if (open) void read(); });
     } else if (trigger) trigger.addEventListener('click', () => {
       const restore = preserveLayout(trigger); open = !open;

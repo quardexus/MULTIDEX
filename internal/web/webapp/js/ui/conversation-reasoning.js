@@ -123,7 +123,7 @@ export function createConversationReasoning({api, t, visible, preserveLayout}) {
       entry.observer = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { captureBody(entry); followBody(entry); }) : null;
       entry.observer?.observe(body);
       let restore = null;
-      summary.addEventListener('click', () => { restore = preserveLayout(summary); queueMicrotask(() => { restore?.(); restore = null; }); });
+      summary.addEventListener('click', () => { restore = preserveLayout(summary); });
       details.addEventListener('toggle', () => {
         restore?.(); restore = null;
         clearTimeout(entry.timer); entry.timer = null;

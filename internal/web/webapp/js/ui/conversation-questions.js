@@ -120,7 +120,7 @@ export function createConversationQuestions({container,api,t,place,current=()=>t
     const row={root,summary,heading,status,form,items:[],id:record.question_id,session,turn:turnID,record,busy:false,errorText:'',finalized:false};
     root.open=!final(record)||record.durable!==true;
     let restore;
-    summary.addEventListener('click',()=>{restore=preserveLayout(summary);queueMicrotask(()=>{restore?.();restore=null;});});
+    summary.addEventListener('click',()=>{restore=preserveLayout(summary);});
     root.addEventListener('toggle',()=>{restore?.();restore=null;});
     for(const spec of record.questions||[]) {
       const fieldset=node('fieldset','agent-question',form),legend=node('legend','',fieldset),prompt=node('p','agent-question-prompt',fieldset);

@@ -26,7 +26,7 @@ export function createConversationBuildCards(host, chip, { api, t, current, pres
     const body = node(bodyTag, 'agent-file-body', element);
     name.textContent = title;
     let restore, owner;
-    summary.addEventListener('click', () => { owner = record; if (valid(owner)) { restore = preserveLayout(summary); queueMicrotask(() => { if (valid(owner)) restore?.(); restore = null; }); } });
+    summary.addEventListener('click', () => { owner = record; if (valid(owner)) restore = preserveLayout(summary); });
     element.addEventListener('toggle', () => { if (valid(owner)) restore?.(); restore = null; });
     return { element, summary, name, size, body };
   }

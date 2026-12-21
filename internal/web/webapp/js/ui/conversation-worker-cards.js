@@ -155,7 +155,7 @@ export function createConversationWorkerCards(host, chip, { api, t, current, vis
       summary = node('summary', '', details); node('span', 'agent-file-name', summary); size = node('span', 'agent-file-size', summary); body = node('pre', 'agent-file-body', details);
       const header = summary, disclosure = details;
       let restore = null;
-      header.addEventListener('click', () => { restore = preserveLayout(header); queueMicrotask(() => { restore?.(); restore = null; }); });
+      header.addEventListener('click', () => { restore = preserveLayout(header); });
       disclosure.addEventListener('toggle', () => { restore?.(); restore = null; progress?.visibilityChanged(); if (disclosure.open) { readError = ''; void readContent(); } });
     }
     paint(); void refresh();
