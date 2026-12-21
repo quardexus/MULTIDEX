@@ -341,12 +341,12 @@ func runUpdateDownload(ctx context.Context, runID uint64, restart func(), publis
 	lockTransferred := false
 	terminalStage, terminalError := "", ""
 	defer func() {
-		finishUpdateDownload(runID)
 		if !lockTransferred {
 			if err := updateLock.Close(); err != nil {
 				log.Printf("Unable to release update lock: %v", err)
 			}
 		}
+		finishUpdateDownload(runID)
 		// Only now can an orchestrator treat failure/cancellation as proof
 		// that no downloader or deferred apply remains behind this operation.
 		if observe != nil && terminalStage != "" {
