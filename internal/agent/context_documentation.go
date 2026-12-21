@@ -32,6 +32,16 @@ type ContextCompactedStep struct {
 }
 
 func contextLocalReadStep(turn Turn, step ToolStep, name string) bool {
+	if !contextSavedLocalRead(turn, step, name) {
+		return false
+	}
+	contract, supported := ToolContractForMode(name, turn.Mode)
+	return supported && sameContextJSON(contract, step.Intent.Contract)
+}
+
+// contextSavedLocalRead checks a local read against the contract saved with
+// it, which an app update may have replaced since.
+func contextSavedLocalRead(turn Turn, step ToolStep, name string) bool {
 	if turn.State == "running" || turn.Number == 0 || turn.ID == "" || turn.Revision == 0 ||
 		step.State != "completed" || step.FinishedAt == nil || step.FinishedAt.IsZero() || step.ID == "" || step.Revision == 0 || step.Revision > turn.Revision ||
 		step.Request == nil || step.Intent == nil || step.Receipt == nil || !step.Receipt.OK || step.Receipt.Error != nil ||
@@ -45,15 +55,11 @@ func contextLocalReadStep(turn Turn, step ToolStep, name string) bool {
 	if step.Intent.Capability != name || step.Intent.CallID != "local:"+turn.ID+":"+step.ID || step.Receipt.CallID != step.Intent.CallID {
 		return false
 	}
-	contract, supported := ToolContractForMode(name, turn.Mode)
-	if !supported || !sameContextJSON(contract, step.Intent.Contract) {
-		return false
-	}
 	var definition struct {
 		Input map[string]interface{} `json:"input"`
 	}
 	var args interface{}
-	if json.Unmarshal(contract, &definition) != nil {
+	if json.Unmarshal(step.Intent.Contract, &definition) != nil {
 		return false
 	}
 	decoder := json.NewDecoder(bytes.NewReader(step.Request.Args))
@@ -119,7 +125,9 @@ func compactedStepIdentity(turn Turn, step ToolStep) ContextCompactedStep {
 }
 
 func compactedStepMatches(turn Turn, step ToolStep, selected ContextCompactedStep) bool {
-	if !contextDocumentationStep(turn, step) && !(selected.Source != nil && contextLocalReadStep(turn, step, "results.read")) {
+	// StepSHA256 pins the contract the read was saved with.
+	if !contextSavedLocalRead(turn, step, "instructions.read") && !contextSavedLocalRead(turn, step, "apps.describe") &&
+		!(selected.Source != nil && contextSavedLocalRead(turn, step, "results.read")) {
 		return false
 	}
 	want := compactedStepIdentity(turn, step)
@@ -261,9 +269,9 @@ func validCompactedSteps(session string, turns []Turn, view ContextCheckpointVie
 		for _, step := range turn.Steps {
 			if step.ID == selected.StepID {
 				found = compactedStepMatches(turn, step, selected)
-				if found {
-					pin, ok := contextCompactionRead(turns, turn, step)
-					found = ok && reflect.DeepEqual(pin, selected.Source)
+				if found && selected.Source != nil {
+					pin, ok := contextReadSourcePin(turns, turn, step)
+					found = ok && pin == *selected.Source
 				}
 				break
 			}

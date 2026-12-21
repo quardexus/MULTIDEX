@@ -57,10 +57,15 @@ func contextReadInt(v interface{}) (int, bool) {
 }
 
 func contextSavedReadSource(turns []Turn, turn Turn, step ToolStep) (ContextReadSourcePin, bool) {
-	var empty ContextReadSourcePin
 	if !contextLocalReadStep(turn, step, "results.read") {
-		return empty, false
+		return ContextReadSourcePin{}, false
 	}
+	return contextReadSourcePin(turns, turn, step)
+}
+
+// contextReadSourcePin pins the source of a proven results.read.
+func contextReadSourcePin(turns []Turn, turn Turn, step ToolStep) (ContextReadSourcePin, bool) {
+	var empty ContextReadSourcePin
 	args, ok := contextReadObject(step.Intent.Args)
 	if !ok {
 		return empty, false
