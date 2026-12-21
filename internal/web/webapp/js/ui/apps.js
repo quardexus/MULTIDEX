@@ -390,7 +390,7 @@ async function installOnePackage(file, providerOnly = false) {
       break;
     } catch (error) {
 	  if (error?.status === 428 && error?.code === 'provider_update_required' && !expectedProviderVersion) {
-		if (!await confirmDialog({title:t('development.update_provider','Update stack provider'), message:`${error.details.provider_id}: ${error.details.current_version} → ${error.details.version}`, confirmLabel:t('common.update','Update'), cancelLabel:t('common.cancel','Cancel'), destructive:false, icon:'update'})) { dismissInstalling(true); return false; }
+		if (!await confirmDialog({title:t('development.update_provider','Update stack provider'), message:`${error.details.provider_id}: ${error.details.current_version} → ${error.details.version}`, confirmLabel:t('update.update','Update'), cancelLabel:t('modal.cancel','Cancel'), destructive:false, icon:'update'})) { dismissInstalling(true); return false; }
 		expectedProviderVersion = error.details.current_version; continue;
 	  }
       if (error?.status === 428 && error?.code === 'execution_target_required' && !execution) {

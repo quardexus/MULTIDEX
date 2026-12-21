@@ -2966,7 +2966,7 @@ function renderDialog() {
     el('button', {
       type: 'button',
       className: 'mdx-profile-close',
-      'aria-label': t('common.close', 'Close'),
+      'aria-label': t('modal.close', 'Close'),
       innerHTML: CLOSE_SVG,
       onClick: closeProfileDialog,
     }),
