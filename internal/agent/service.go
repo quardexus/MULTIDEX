@@ -1480,6 +1480,10 @@ func (s *Service) run(ctx context.Context, conv *conversation, run *activeTurn, 
 func (s *Service) retryPendingWrite(conv *conversation) {
 	conv.mu.Lock()
 	pending := conv.pendingWrite
+	if pending != nil && pending.Revision <= conv.durable {
+		// A newer snapshot of this turn is already on disk.
+		conv.pendingWrite, conv.storageError, pending = nil, "", nil
+	}
 	conv.mu.Unlock()
 	if pending == nil {
 		return
@@ -1532,6 +1536,9 @@ func (s *Service) Stop(id, turnID string) (TurnReceipt, error) {
 					conv.storageError, conv.pendingWrite = saveErr.Error(), &saved
 				} else {
 					conv.durable = saved.Revision
+					if conv.pendingWrite != nil { // an error found while loading stays
+						conv.storageError, conv.pendingWrite = "", nil
+					}
 				}
 				result := receipt(id, saved, true, conv.durable)
 				conv.mu.Unlock()
@@ -1580,6 +1587,7 @@ func (s *Service) Stop(id, turnID string) (TurnReceipt, error) {
 			conv.pendingWrite = &saved
 		} else {
 			conv.durable = saved.Revision
+			conv.storageError, conv.pendingWrite = "", nil
 		}
 		durable := conv.durable
 		conv.mu.Unlock()
