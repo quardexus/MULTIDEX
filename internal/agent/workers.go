@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log"
 	"reflect"
 	"sort"
 	"strings"
@@ -153,6 +154,15 @@ func (s *Service) saveWorkerLocked(entry *workerEntry) error {
 	}
 	entry.marked = !workerTerminal(entry.record.View.State)
 	return nil
+}
+
+// saveWorkerOrLogLocked is for a job whose course no longer depends on this
+// save. Refused, it leaves the job not durable until its next save or a restart.
+func (s *Service) saveWorkerOrLogLocked(entry *workerEntry) {
+	if err := s.saveWorkerLocked(entry); err != nil {
+		view := entry.record.View
+		log.Printf("Worker job %q in session %q was not saved as %s: %v", view.ID, view.ParentSessionID, view.State, err)
+	}
 }
 
 func (s *Service) validateWorkerMaterials(parentID string, turn Turn, request WorkerRequest) error {
@@ -501,7 +511,10 @@ func (s *Service) startJob(ctx context.Context, scope CallScope, request WorkerR
 			finished := time.Now().UTC()
 			entry.record.View.State, entry.record.View.Cause, entry.record.View.Error = "failed", "storage_error", err.Error()
 			entry.record.View.FinishedAt = &finished
-			_ = s.saveWorkerLocked(entry)
+			if saveErr := s.saveWorkerLocked(entry); saveErr != nil {
+				err = fmt.Errorf("%w; the failed job was not recorded either: %v", err, saveErr)
+				entry.record.View.Error = err.Error()
+			}
 			entry.finish()
 			return cloneWorkerView(entry.record.View), false, &Error{Code: "storage", Detail: err.Error()}
 		}
@@ -614,7 +627,7 @@ func (s *Service) runWorker(jobID string) {
 	entry = s.workers.jobs[jobID]
 	if admitErr == nil {
 		entry.record.View.Child.TurnID = receipt.TurnID
-		_ = s.saveWorkerLocked(entry)
+		s.saveWorkerOrLogLocked(entry)
 	}
 	s.workers.mu.Unlock()
 	parent.writes.Unlock()
@@ -644,7 +657,7 @@ func (s *Service) failWorkerBeforeAdmission(jobID, cause string, failure error) 
 		entry.record.View.State, entry.record.View.Cause, entry.record.View.Error = "failed", cause, failure.Error()
 		entry.record.View.FinishedAt = &now
 		entry.record.View.Result = WorkerResult{State: "failed", Cause: cause}
-		_ = s.saveWorkerLocked(entry)
+		s.saveWorkerOrLogLocked(entry)
 		entry.finish()
 	}
 	var view WorkerView
@@ -958,11 +971,11 @@ func (s *Service) stopWorkerRequestsOwnedLocked(parentSessionID, parentTurnID st
 		if view.State == "queued" {
 			view.State, view.Cause, view.FinishedAt = "interrupted", cause, &now
 			view.Result = WorkerResult{State: "interrupted", Cause: cause, Durable: true}
-			_ = s.saveWorkerLocked(entry)
+			s.saveWorkerOrLogLocked(entry)
 			entry.finish()
 		} else {
 			view.State, view.Cause = "stopping", cause
-			_ = s.saveWorkerLocked(entry)
+			s.saveWorkerOrLogLocked(entry)
 			cancel = append(cancel, view.Child)
 		}
 		events = append(events, cloneWorkerView(*view))
