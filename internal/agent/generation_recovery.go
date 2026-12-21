@@ -72,6 +72,7 @@ type generationLoopGuard struct {
 	done               bool
 	cancel             context.CancelFunc
 	quarantine         func()
+	quarantined        sync.Once
 }
 
 func (g *generationLoopGuard) reject(channel string, loop *modelLoop) {
@@ -80,14 +81,25 @@ func (g *generationLoopGuard) reject(channel string, loop *modelLoop) {
 	}
 	g.trip = &generationLoopTrip{channel: channel, period: loop.PeriodTokens}
 	g.cancel()
-	g.quarantine()
+}
+
+// settle writes to disk, so mu is not held. It also waits for a running write.
+func (g *generationLoopGuard) settle(trip *generationLoopTrip) {
+	if trip != nil {
+		g.quarantined.Do(g.quarantine)
+	}
 }
 
 func (g *generationLoopGuard) observe(channel, text string, sink func(string)) {
+	g.settle(g.accept(channel, text, sink))
+}
+
+// accept shows text, or returns the loop that text completed.
+func (g *generationLoopGuard) accept(channel, text string, sink func(string)) *generationLoopTrip {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.done || g.trip != nil {
-		return
+		return nil
 	}
 	if channel == "reasoning" {
 		g.reject(channel, g.reasoning.Write(text))
@@ -97,6 +109,7 @@ func (g *generationLoopGuard) observe(channel, text string, sink func(string)) {
 	if g.trip == nil && sink != nil {
 		sink(text)
 	}
+	return g.trip
 }
 
 func (g *generationLoopGuard) progress(sink func()) {
@@ -108,6 +121,12 @@ func (g *generationLoopGuard) progress(sink func()) {
 }
 
 func (g *generationLoopGuard) finish(result inference.Result) *generationLoopTrip {
+	trip := g.inspect(result)
+	g.settle(trip)
+	return trip
+}
+
+func (g *generationLoopGuard) inspect(result inference.Result) *generationLoopTrip {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.done = true
