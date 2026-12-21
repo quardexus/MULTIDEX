@@ -795,6 +795,9 @@ func (s *Server) installVerifiedDexPackageLockedContext(ctx context.Context, pat
 	if err != nil {
 		return installOutcome{}, err
 	}
+	if err := s.restoreInterruptedInstall(manifest.Name); err != nil {
+		return installOutcome{}, err
+	}
 	// What the publisher attestations say about this install: the account the
 	// alias is pinned to and the one this package names. Decided
 	// once; moduleOps holds the alias until the install settles.

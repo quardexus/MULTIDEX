@@ -6,12 +6,14 @@ package installer
 import (
 	"archive/zip"
 	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -469,6 +471,9 @@ func (tx *InstallTransaction) Activate() error {
 		}
 		tx.backupDir = backup
 		tx.backupBase = backupBase
+		// A rename keeps the old times, and the sweep must see a fresh backup.
+		now := time.Now()
+		_ = tx.modulesRoot.Chtimes(backupBase, now, now)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("inspect existing app: %w", err)
 	}
@@ -578,43 +583,92 @@ func (tx *InstallTransaction) sweepOrphanedWorkingDirs() {
 	if tx.modulesRoot == nil || tx.Result == nil {
 		return
 	}
-	dir, err := tx.modulesRoot.Open(".")
+	name := tx.Result.Manifest.Name
+	prefixes := []string{"." + name + stageDirInfix}
+	// While the app itself is missing, a backup is the only copy of its data.
+	if _, err := tx.modulesRoot.Lstat(name); err == nil {
+		prefixes = append(prefixes, "."+name+backupDirInfix)
+	}
+	dirs, err := installWorkingDirs(tx.modulesRoot, prefixes...)
 	if err != nil {
-		log.Printf("Warning: could not open %s to reclaim leftover install directories: %v", tx.modulesDir, err)
+		log.Printf("Warning: could not list %s to reclaim leftover install directories: %v", tx.modulesDir, err)
 		return
+	}
+	swept := 0
+	for _, dir := range dirs {
+		if swept >= orphanSweepLimit {
+			return
+		}
+		// This transaction's own trees are handled by Commit/Rollback, which
+		// report their failures with the outcome that produced them.
+		if dir.Name() == tx.stageBase || dir.Name() == tx.backupBase || time.Since(dir.ModTime()) < orphanMinAge {
+			continue
+		}
+		swept++
+		tx.removeWorkingDir(dir.Name(), "leftover install directory")
+	}
+}
+
+// installWorkingDirs lists the installer's private trees, newest first. It
+// looks at a bounded part of the modules directory.
+func installWorkingDirs(root *os.Root, prefixes ...string) ([]os.FileInfo, error) {
+	dir, err := root.Open(".")
+	if err != nil {
+		return nil, err
 	}
 	defer dir.Close()
 	entries, err := dir.ReadDir(orphanScanEntries)
 	if err != nil && !errors.Is(err, io.EOF) {
-		log.Printf("Warning: could not list %s to reclaim leftover install directories: %v", tx.modulesDir, err)
-		return
+		return nil, err
 	}
-	prefixes := []string{
-		"." + tx.Result.Manifest.Name + stageDirInfix,
-		"." + tx.Result.Manifest.Name + backupDirInfix,
-	}
-	swept := 0
+	var found []os.FileInfo
 	for _, entry := range entries {
-		if swept >= orphanSweepLimit {
-			return
-		}
-		name := entry.Name()
-		// This transaction's own trees are handled by Commit/Rollback, which
-		// report their failures with the outcome that produced them. Anything
-		// that is not a plain directory is not a tree this installer created.
-		if name == tx.stageBase || name == tx.backupBase || !entry.IsDir() {
+		// Anything that is not a plain directory is not a tree this installer
+		// created.
+		if !entry.IsDir() || !isInstallWorkingDir(entry.Name(), prefixes) {
 			continue
 		}
-		if !isInstallWorkingDir(name, prefixes) {
-			continue
+		if info, err := entry.Info(); err == nil {
+			found = append(found, info)
 		}
-		info, err := entry.Info()
-		if err != nil || time.Since(info.ModTime()) < orphanMinAge {
-			continue
-		}
-		swept++
-		tx.removeWorkingDir(name, "leftover install directory")
 	}
+	slices.SortFunc(found, func(a, b os.FileInfo) int { return b.ModTime().Compare(a.ModTime()) })
+	return found, nil
+}
+
+// RestoreInterruptedInstall puts back the app that an interrupted install moved
+// aside, when its signature is the one the host has on record. It reports
+// whether it did.
+func RestoreInterruptedInstall(modulesDir, name, authorKey string, revision [sha256.Size]byte) (bool, error) {
+	root, err := openExistingRootNoFollow(modulesDir)
+	if err != nil {
+		return false, err
+	}
+	defer root.Close()
+	if _, err := root.Lstat(name); !errors.Is(err, os.ErrNotExist) {
+		return false, err
+	}
+	backups, err := installWorkingDirs(root, "."+name+backupDirInfix)
+	if err != nil {
+		return false, err
+	}
+	expected := &installedFileExpectation{authorKey: authorKey, signatureDigest: revision}
+	for _, backup := range backups {
+		source, err := openPinnedChildRoot(root, backup.Name())
+		if err != nil {
+			continue
+		}
+		_, err = readVerifiedInstalledFileRoot(source, "manifest.json", MaxManifestBytes, expected)
+		_ = source.Close()
+		if err != nil {
+			continue
+		}
+		if err := renameInstallPath(filepath.Join(modulesDir, backup.Name()), filepath.Join(modulesDir, name)); err != nil {
+			return false, err
+		}
+		return true, nil
+	}
+	return false, nil
 }
 
 func isInstallWorkingDir(name string, prefixes []string) bool {

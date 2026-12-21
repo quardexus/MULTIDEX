@@ -759,6 +759,11 @@ func NewServer(cfg *config.Config, webFS fs.FS, options ...ServerOption) (*Serve
 		// directory name prevent the whole service from starting.
 		log.Printf("Warning: could not fully restore interrupted module removals: %v", err)
 	}
+	for _, module := range s.dexus.ListModules() {
+		if err := s.restoreInterruptedInstall(module.Name); err != nil {
+			log.Printf("Warning: could not %v", err)
+		}
+	}
 	s.appRegistry = appbus.NewRegistry(func(app, transport string) (bool, string) {
 		if app == "providers" || app == "cron" || app == "mdx" {
 			return true, ""
