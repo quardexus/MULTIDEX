@@ -468,7 +468,7 @@ function nativeOutcome(state) {
 async function downloadTarget() {
   if (typeof window.nativeQuit !== 'function') return 'browser';
   let platform = '';
-  try { platform = String((await api('GET', '/api/version'))?.platform || ''); } catch { /* not known: as before */ }
+  try { platform = String((await api('GET', '/api/v1/version'))?.platform || ''); } catch { /* not known: as before */ }
   if (platform.startsWith('linux-')) return 'downloads';
   return platform.startsWith('darwin-') ? 'unavailable' : 'browser';
 }

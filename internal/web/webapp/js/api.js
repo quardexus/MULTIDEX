@@ -93,10 +93,12 @@ function ensureEventSource() {
 
   SSE_EVENTS.forEach(name => {
     _es.addEventListener(name, (e) => {
-      try {
-        const payload = JSON.parse(e.data);
-        (_handlers[name] || []).forEach(h => h({ payload }));
-      } catch (_) {}
+      let payload;
+      try { payload = JSON.parse(e.data); } catch (_) { return; }
+      // A listener may fail or unsubscribe itself; the others still hear.
+      for (const handler of [...(_handlers[name] || [])]) {
+        try { handler({ payload }); } catch (error) { console.error(error); }
+      }
     });
   });
 
