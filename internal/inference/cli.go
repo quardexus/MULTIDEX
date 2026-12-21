@@ -1745,24 +1745,28 @@ func streamAgyEventsWatched(r io.Reader, onDelta func(string), compaction *compa
 	defer compaction.set(false)
 	var streamed strings.Builder
 	var result string
-	var resultErr error
+	var resultErr, watchErr error
 	resultSeen := false
 
-	scanner := bufio.NewScanner(r)
-	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
-readEvents:
-	for scanner.Scan() {
-		line := bytes.TrimSpace(scanner.Bytes())
+	readErr := forEachStreamLine(r, cliStreamLineLimit, func(line []byte, oversized bool) bool {
 		if len(line) == 0 {
-			continue
+			return true
 		}
 		if watch != nil {
-			if err := watch(line); err != nil {
-				return "", err
+			if watchErr = watch(line); watchErr != nil {
+				return false
 			}
 		}
+		if oversized {
+			// Only the final result decides the turn; a huge step is skipped.
+			if bytes.Contains(line, []byte(`"event":"result"`)) {
+				resultErr = fmt.Errorf("Antigravity final result exceeded the %d MiB stream line limit", cliStreamLineLimit>>20)
+				return false
+			}
+			return true
+		}
 		if line[0] != '{' {
-			continue
+			return true
 		}
 		var ev struct {
 			Event      string `json:"event"`
@@ -1778,7 +1782,7 @@ readEvents:
 			} `json:"result"`
 		}
 		if json.Unmarshal(line, &ev) != nil {
-			continue
+			return true
 		}
 		switch ev.Event {
 		case "step_update":
@@ -1787,7 +1791,7 @@ readEvents:
 				compaction.finished()
 			}
 			if ev.StepUpdate.StepType != "agent_response" || ev.StepUpdate.TextDelta == "" {
-				continue
+				return true
 			}
 			streamed.WriteString(ev.StepUpdate.TextDelta)
 			if onDelta != nil {
@@ -1801,11 +1805,15 @@ readEvents:
 			}
 			// This invocation sends exactly one user event. Its result, not
 			// EOF or a response-shaped partial, is the authoritative boundary.
-			break readEvents
+			return false
 		}
+		return true
+	})
+	if watchErr != nil {
+		return "", watchErr
 	}
-	if scanErr := scanner.Err(); scanErr != nil && resultErr == nil {
-		resultErr = fmt.Errorf("read stream: %w", scanErr)
+	if readErr != nil && resultErr == nil {
+		resultErr = fmt.Errorf("read stream: %w", readErr)
 	}
 	if !resultSeen && resultErr == nil {
 		resultErr = fmt.Errorf("Antigravity stream ended without a result event")

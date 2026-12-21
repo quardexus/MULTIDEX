@@ -3,7 +3,6 @@
 package inference
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
 	"fmt"
@@ -463,30 +462,34 @@ func agyResponseResult(raw json.RawMessage, onDelta func(string)) (string, error
 
 func streamClaudeStructuredEvents(r io.Reader, onDelta func(string), compaction *compactionProgress) (string, error) {
 	defer compaction.set(false)
-	scanner := bufio.NewScanner(r)
-	scanner.Buffer(make([]byte, 64<<10), 4<<20)
 	var result json.RawMessage
 	var resultErr error
 	seen := false
-	for scanner.Scan() {
+	readErr := forEachStreamLine(r, cliStreamLineLimit, func(line []byte, oversized bool) bool {
+		if oversized {
+			if bytes.Contains(line, []byte(`"type":"result"`)) {
+				resultErr = fmt.Errorf("Claude structured result exceeded the %d MiB stream line limit", cliStreamLineLimit>>20)
+			}
+			return true
+		}
 		var event struct {
 			Type string `json:"type"`
 			claudeResult
 			Status     json.RawMessage `json:"status"`
 			Structured json.RawMessage `json:"structured_output"`
 		}
-		if json.Unmarshal(scanner.Bytes(), &event) != nil {
-			continue
+		if json.Unmarshal(line, &event) != nil {
+			return true
 		}
 		switch {
 		case event.Type == "system" && event.Subtype == "status":
 			compaction.set(jsonString(event.Status) == "compacting")
-			continue
+			return true
 		case event.Type == "system" && event.Subtype == "compact_boundary", event.Type == "stream_event":
 			compaction.set(false)
-			continue
+			return true
 		case event.Type != "result":
-			continue
+			return true
 		}
 		if seen || event.IsError == nil {
 			resultErr = fmt.Errorf("Claude structured memory job did not complete successfully")
@@ -496,9 +499,10 @@ func streamClaudeStructuredEvents(r io.Reader, onDelta func(string), compaction 
 			resultErr = fmt.Errorf("Claude structured memory job failed: %s", message)
 		}
 		seen, result = true, event.Structured
-	}
-	if err := scanner.Err(); err != nil {
-		return "", fmt.Errorf("read structured stream: %w", err)
+		return true
+	})
+	if readErr != nil {
+		return "", fmt.Errorf("read structured stream: %w", readErr)
 	}
 	if resultErr != nil {
 		return "", resultErr
