@@ -859,7 +859,7 @@ async function pullRemoteSourceForOS(product, release, button) {
       if (release.sha256) payload.sha256 = release.sha256;
       if (sourceDecision) Object.assign(payload, sourceDecision);
       try {
-        pulledData = await api('POST', '/api/v1/sharing/pull-source', payload, 120_000);
+        pulledData = await api('POST', '/api/v1/sharing/pull-source', payload, 0);
         break;
       } catch (err) {
         if (err?.code !== 'source_trust_required' || !err?.details?.source) throw err;
@@ -889,9 +889,7 @@ async function pullRemoteSourceForOS(product, release, button) {
     );
     await window.__APP__?.editAppVersion?.(pulledData.app, pulledData.version, pulledData.channel || '', prompt);
   } catch (err) {
-    const message = formatFriendlyError(err?.name === 'AbortError'
-      ? 'request timed out after 120 seconds'
-      : err, t);
+    const message = formatFriendlyError(err, t);
     showToast(`Source download failed: ${message}`, 'error');
     button.disabled = false;
     button.classList.remove('installing-progress');
@@ -966,7 +964,7 @@ async function installRemote(product, release, button) {
       if (sourceDecision) Object.assign(payload, sourceDecision);
       if (execution) { payload.target = execution.target; payload.sha256 = execution.expected_sha256; }
       try {
-        const data = await api('POST', '/api/v1/sharing/install-remote', payload, 120_000);
+        const data = await api('POST', '/api/v1/sharing/install-remote', payload, 0);
         installedData = data;
         break;
       } catch (err) {
@@ -1017,9 +1015,7 @@ async function installRemote(product, release, button) {
 
     refreshRemoteInstalledState();
   } catch (err) {
-    const message = formatFriendlyError(err?.name === 'AbortError'
-      ? 'request timed out after 120 seconds'
-      : err, t);
+    const message = formatFriendlyError(err, t);
     showToast(`Install failed: ${message}`, 'error');
     button.disabled = false;
     button.classList.remove('installing-progress');
