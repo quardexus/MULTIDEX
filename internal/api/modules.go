@@ -3125,7 +3125,7 @@ func stageModuleRemoval(installRoot, securityDir, alias, workDir string, registr
 	if err != nil {
 		return nil, fmt.Errorf("resolve install root: %w", err)
 	}
-	live, err := filepath.Abs(workDir)
+	live, err := filepath.Abs(packageRemovalRoot(root, alias, workDir))
 	if err != nil {
 		return nil, fmt.Errorf("resolve module directory: %w", err)
 	}
@@ -3442,6 +3442,10 @@ func reconcileRegisteredModuleRemoval(installRoot string, module dexussrv.Module
 	if live == "" {
 		live = filepath.Join(installRoot, alias)
 	}
+	// Markers of earlier versions name the launch folder, not the package root.
+	if !securematerial.PathsEqual(live, entry.livePath) {
+		live = packageRemovalRoot(installRoot, alias, live)
+	}
 	managed, live, err := managedModuleRemovalPath(installRoot, live)
 	if err != nil || !managed {
 		if err == nil {
@@ -3570,6 +3574,16 @@ func cleanupStagedModuleRemoval(entry stagedModuleRemovalEntry) error {
 		return fmt.Errorf("remove protected uninstall marker: %w", err)
 	}
 	return nil
+}
+
+// packageRemovalRoot is the folder an uninstall removes: a signed launch may
+// run from a subfolder of its package.
+func packageRemovalRoot(installRoot, alias, workDir string) string {
+	packageRoot := filepath.Join(installRoot, alias)
+	if inside, _, err := managedModuleRemovalPath(packageRoot, workDir); err == nil && inside {
+		return packageRoot
+	}
+	return workDir
 }
 
 func managedModuleRemovalPath(installRoot, workDir string) (bool, string, error) {
