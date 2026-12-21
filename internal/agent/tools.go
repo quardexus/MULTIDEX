@@ -173,6 +173,9 @@ func (s *Service) callTool(ctx context.Context, conv *conversation, scope CallSc
 		if errors.As(err, &classified) {
 			receipt.Error.Code = classified.Code
 		}
+		if request.Name == "results.read" && hasAutomaticMemory(scope.Mode) && receipt.Error.Hint == "" {
+			receipt.Error.Hint = "Pass the original truncated step's result_ref (not a previous results.read step's ref), an offset below its total result_chars, and limit between 1 and 4096 (follow next_read when provided)."
+		}
 		receipt.CallID = callID
 		return receipt
 	}

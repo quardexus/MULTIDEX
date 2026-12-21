@@ -18,7 +18,7 @@ import (
 func (s *Server) agentStackTool(ctx context.Context, scope agent.CallScope, name string, args map[string]interface{}, contract json.RawMessage, commit func(agent.ToolIntent) error) agent.ToolReceipt {
 	raw, err := json.Marshal(args)
 	if err != nil {
-		return agentToolFailure("invalid_args", err.Error())
+		return agentToolInputFailure(scope.Mode, name, contract, err)
 	}
 	// Decode before admitting effects; schema maps with dynamic keys still
 	// require typed values, and nested provider descriptors reject unknown keys.
@@ -64,7 +64,7 @@ func (s *Server) agentStackTool(ctx context.Context, scope agent.CallScope, name
 		err = decode(&request)
 	}
 	if err != nil {
-		return agentToolFailure("invalid_args", err.Error())
+		return agentToolInputFailure(scope.Mode, name, contract, err)
 	}
 	manager, err := s.developmentStackManager()
 	if err != nil {
@@ -136,6 +136,9 @@ func (s *Server) agentStackTool(ctx context.Context, scope agent.CallScope, name
 		if errors.As(err, &failure) {
 			receipt.Error.Code = failure.Code
 			receipt.Error.Retryable = failure.Retryable
+		}
+		if scope.Mode == "tools/8" && name == "projects.plan" && receipt.Error.Code == "invalid_target" && receipt.Error.Hint == "" {
+			receipt.Error.Hint = "Omit preserve_targets when keeping or rebuilding targets on this host; use preserve_targets only to retain prebuilt binaries for other OSes alongside at least one target built on this host."
 		}
 		// Typed rejections prove no new dispatch. Unclassified persistence errors
 		// after intent cannot prove whether a mutation was committed.

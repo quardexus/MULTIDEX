@@ -59,7 +59,7 @@ func (h *agentToolHost) Call(ctx context.Context, scope agent.CallScope, request
 	}
 	args, err := agentActionArgs(contract, request.Args)
 	if err != nil {
-		return agentToolFailure("invalid_args", err.Error())
+		return agentToolInputFailure(scope.Mode, request.Name, contract, err)
 	}
 	if request.Name == "apps.call" {
 		return h.callApp(ctx, scope, args, commit)
@@ -462,4 +462,39 @@ func agentToolResult(value interface{}) agent.ToolReceipt {
 
 func agentToolFailure(code, message string) agent.ToolReceipt {
 	return agent.ToolReceipt{Error: &agent.ToolError{Code: code, Message: message}}
+}
+
+func agentToolInputFailure(mode, name string, contract json.RawMessage, err error) agent.ToolReceipt {
+	receipt := agentToolFailure("invalid_args", err.Error())
+	if mode != "tools/8" {
+		return receipt
+	}
+	switch name {
+	case "projects.configure":
+		receipt.Error.Hint = `Pass plan_ref, expected_revision (positive integer from the plan receipt), and answers as an object mapping each choice id to a string (for multi-select choices like targets, join option IDs with commas in one string, e.g. "windows-amd64,linux-amd64", never an array).`
+		return receipt
+	case "projects.status":
+		receipt.Error.Hint = `Pass only {"plan_ref":"<plan_ref>"}; do not include plan_revision or other fields.`
+		return receipt
+	case "apps.call":
+		receipt.Error.Hint = `Pass {"app":"<app_name>","tool":"<capability_name>","args":{...}} using an exact capability name from apps.describe (use "tool", not "capability").`
+		return receipt
+	case "projects.plan":
+		receipt.Error.Hint = `Pass project (app alias) and backend (boolean), plus optional base_ref, targets (array of OS-arch strings), preserve_targets (array of OS-arch strings, not boolean), or recommendation; read create or edit for exact fields.`
+		return receipt
+	}
+	var descriptor struct {
+		Input map[string]interface{} `json:"input"`
+	}
+	if json.Unmarshal(contract, &descriptor) == nil && len(descriptor.Input) > 0 {
+		if schema, marshalErr := json.Marshal(descriptor.Input); marshalErr == nil {
+			hint := "Correct all arguments using this input schema: " + string(schema)
+			if len(hint) <= 512 {
+				receipt.Error.Hint = hint
+				return receipt
+			}
+		}
+	}
+	receipt.Error.Hint = `Correct all arguments to match the tool contract (read instructions.read topic "build" for apps.stage/apps.build or "tools" for core capabilities; existing files in base_ref require their observed expected_sha256).`
+	return receipt
 }

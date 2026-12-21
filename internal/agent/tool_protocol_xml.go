@@ -44,3 +44,45 @@ func possibleXMLToolReply(text string) bool {
 	}
 	return false
 }
+
+// detectedXMLToolName inspects an already-rejected XML-like envelope only to
+// print a concrete JSON example in the correction error. It never extracts
+// arguments or executes anything.
+func detectedXMLToolName(text, mode string) string {
+	check := func(candidate string) string {
+		candidate = strings.TrimSpace(candidate)
+		if candidate == "" || candidate == "tool_call" {
+			return ""
+		}
+		if _, ok := ToolContractForMode(candidate, mode); ok {
+			return candidate
+		}
+		return ""
+	}
+	for _, prefix := range []string{"<function=", `<invoke name="`, `<invoke name='`} {
+		if idx := strings.Index(text, prefix); idx >= 0 {
+			rest := text[idx+len(prefix):]
+			end := strings.IndexAny(rest, `>"' /	`+"\r\n")
+			if end > 0 {
+				if name := check(rest[:end]); name != "" {
+					return name
+				}
+			}
+		}
+	}
+	if idx := strings.Index(text, `"tool"`); idx >= 0 {
+		rest := strings.TrimLeft(text[idx+len(`"tool"`):], " \t\r\n")
+		if strings.HasPrefix(rest, ":") {
+			rest = strings.TrimLeft(rest[1:], " \t\r\n")
+			if strings.HasPrefix(rest, `"`) {
+				rest = rest[1:]
+				if end := strings.IndexByte(rest, '"'); end > 0 {
+					if name := check(rest[:end]); name != "" {
+						return name
+					}
+				}
+			}
+		}
+	}
+	return ""
+}

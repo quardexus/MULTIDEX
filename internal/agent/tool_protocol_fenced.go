@@ -136,7 +136,7 @@ func fencedToolEnvelope(text string) bool {
 	if _, err := decoder.Token(); err != io.EOF {
 		return false
 	}
-	if prefixed && implicitToolEnvelope(object, memoryAutoToolsMode) {
+	if implicitToolEnvelope(object, memoryAutoToolsMode) {
 		key := toolArgumentKey(object)
 		_, ok = object[key].(map[string]interface{})
 		return key != "" && len(object) == 2 && ok
