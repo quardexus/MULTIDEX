@@ -4250,8 +4250,8 @@ select option { font-weight: 400; }
   flex-direction: column;
   gap: 10px;
   scrollbar-gutter: stable;
-  overflow-anchor: none;
 }
+.agent-messages details > :not(summary) { overflow-anchor: none; }
 .agent-messages::-webkit-scrollbar-thumb { background: rgba(var(--mdx-accent), .3); border-radius: 3px; }
 
 /* A history control must not shrink with the scrollable conversation. */

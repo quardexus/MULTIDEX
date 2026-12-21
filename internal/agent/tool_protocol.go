@@ -119,7 +119,7 @@ func parseToolReplyForMode(reply, mode string) (*ToolRequest, error) {
 	// {"type":"function","function":{"name":"<known_tool>","arguments":{...}}}
 	// or {"function":{"name":"<known_tool>","arguments":{...}}}
 	if hasAutomaticMemory(mode) && err == nil && ok {
-		if req, matched := parseFunctionWrapperEnvelope(dec, object, fenced, mode); matched {
+		if req, matched := parseFunctionWrapperEnvelope(text, int(dec.InputOffset()), object, fenced, mode); matched {
 			return req, nil
 		}
 	}
@@ -258,7 +258,7 @@ func parseToolReplyForMode(reply, mode string) (*ToolRequest, error) {
 	return &ToolRequest{Name: name, Args: args}, nil
 }
 
-func parseFunctionWrapperEnvelope(dec *json.Decoder, object map[string]interface{}, fenced bool, mode string) (*ToolRequest, bool) {
+func parseFunctionWrapperEnvelope(text string, endOffset int, object map[string]interface{}, fenced bool, mode string) (*ToolRequest, bool) {
 	if fenced {
 		return nil, false
 	}
@@ -271,7 +271,7 @@ func parseFunctionWrapperEnvelope(dec *json.Decoder, object map[string]interface
 	if !ok || len(fn) < 1 || len(fn) > 2 {
 		return nil, false
 	}
-	if _, err := dec.Token(); err != io.EOF {
+	if endOffset < 0 || endOffset > len(text) || strings.TrimSpace(text[endOffset:]) != "" {
 		return nil, false
 	}
 	name, ok := fn["name"].(string)

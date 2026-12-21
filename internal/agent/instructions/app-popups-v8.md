@@ -74,15 +74,25 @@ html[data-mdx-theme='light'] {
   padding-bottom: 14px; border-bottom: 1px solid rgba(var(--mdx-hairline), .1);
   font: 600 14px/20px Inter, sans-serif;
 }
+[data-mdx-theme='quardex'] .module-view {
+  background: radial-gradient(ellipse 78% 530px at 32% 0%, rgba(var(--mdx-accent), .082), transparent), rgb(var(--mdx-bg));
+}
 [data-mdx-theme='quardex'] .module-panel {
-  --edge: .29; --shine: .055;
+  position: relative; --edge: .29; --shine: .055; --reflection: .54;
   border-color: rgba(var(--mdx-accent), var(--edge));
   background: linear-gradient(165deg, rgba(var(--mdx-accent), var(--shine)), transparent 115px),
     rgba(var(--mdx-surface), .85);
   box-shadow: inset 0 1px rgba(var(--mdx-hairline), .09),
     inset 0 0 18px rgba(var(--mdx-accent), var(--shine));
 }
-[data-mdx-theme='quardex'] .module-panel.is-primary { --edge: .48; --shine: .105; }
+[data-mdx-theme='quardex'] .module-panel::before {
+  content: ''; position: absolute; top: -1px; inset-inline-start: 3%; width: 67%; height: 1px;
+  pointer-events: none; background: linear-gradient(90deg, transparent, rgba(var(--mdx-accent), var(--reflection)) 32%, transparent);
+}
+[data-mdx-theme='quardex'] .module-panel > h2 {
+  color: color-mix(in srgb, var(--text) 74%, rgb(var(--mdx-accent)));
+}
+[data-mdx-theme='quardex'] .module-panel.is-primary { --edge: .48; --shine: .105; --reflection: .9; }
 [data-mdx-theme='light'] .module-panel { box-shadow: 0 2px 5px rgba(var(--mdx-shadow), .05); }
 @media (max-width: 700px) { .module-view { gap: 12px; padding: 12px; } }
 
