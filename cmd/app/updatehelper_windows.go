@@ -18,6 +18,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unsafe"
@@ -886,30 +887,34 @@ func snapshotWindowsDescendantIdentities(rootPID, excludeRootPID int) []windowsP
 			break
 		}
 	}
-	descendants := map[int]bool{rootPID: true}
-	for changed := true; changed; {
-		changed = false
-		for _, link := range links {
-			if descendants[link.parent] && !descendants[link.pid] {
-				descendants[link.pid] = true
-				changed = true
-			}
-		}
-	}
-	if excludeRootPID > 0 {
-		excluded := map[int]bool{excludeRootPID: true}
+	withDescendants := func(pids map[int]bool) {
 		for changed := true; changed; {
 			changed = false
 			for _, link := range links {
-				if excluded[link.parent] && !excluded[link.pid] {
-					excluded[link.pid] = true
+				if pids[link.parent] && !pids[link.pid] {
+					pids[link.pid] = true
 					changed = true
 				}
 			}
 		}
-		for pid := range excluded {
-			delete(descendants, pid)
+	}
+	descendants := map[int]bool{rootPID: true}
+	withDescendants(descendants)
+	excluded := map[int]bool{}
+	if excludeRootPID > 0 {
+		excluded[excludeRootPID] = true
+	}
+	// A browser first started by a link in the app is its child, but its
+	// windows are the user's.
+	browsers := defaultBrowserImages()
+	for _, link := range links {
+		if link.parent == rootPID && windowsProcessRunsImage(link.pid, browsers) {
+			excluded[link.pid] = true
 		}
+	}
+	withDescendants(excluded)
+	for pid := range excluded {
+		delete(descendants, pid)
 	}
 	delete(descendants, rootPID)
 	out := make([]windowsProcessIdentity, 0, len(descendants))
@@ -922,6 +927,44 @@ func snapshotWindowsDescendantIdentities(rootPID, excludeRootPID int) []windowsP
 		}
 	}
 	return out
+}
+
+var procAssocQueryString = windows.NewLazySystemDLL("shlwapi.dll").NewProc("AssocQueryStringW")
+
+// defaultBrowserImages names the programs that open http and https links.
+var defaultBrowserImages = func() []string {
+	const (
+		assocIsProtocol    = 0x1000
+		assocStrExecutable = 2
+	)
+	var images []string
+	for _, scheme := range []string{"http", "https"} {
+		name, err := windows.UTF16PtrFromString(scheme)
+		if err != nil {
+			continue
+		}
+		var image [windows.MAX_LONG_PATH]uint16
+		size := uint32(len(image))
+		result, _, _ := procAssocQueryString.Call(assocIsProtocol, assocStrExecutable, uintptr(unsafe.Pointer(name)), 0,
+			uintptr(unsafe.Pointer(&image[0])), uintptr(unsafe.Pointer(&size)))
+		if result == 0 {
+			images = append(images, windows.UTF16ToString(image[:]))
+		}
+	}
+	return images
+}
+
+func windowsProcessRunsImage(pid int, images []string) bool {
+	if len(images) == 0 {
+		return false
+	}
+	handle, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	if err != nil {
+		return false
+	}
+	defer windows.CloseHandle(handle)
+	actual, err := windowsProcessImagePath(handle)
+	return err == nil && slices.ContainsFunc(images, func(image string) bool { return sameWindowsProcessImage(actual, image) })
 }
 
 func windowsProcessIdentityForPID(pid int) (windowsProcessIdentity, error) {

@@ -1166,50 +1166,69 @@ func reserveHTTPListenerContext(ctx context.Context, host string, start, end int
 // proves nothing: the kernel may still route *.localhost traffic to the older
 // process. Probe the exact route while startup owns no HTTP traffic and accept
 // the port only when every connection reaches the newly bound listener.
-func listenerOwnsLoopbackRoute(listener net.Listener, network, host string, port int) bool {
-	return listenerOwnsLoopbackRouteContext(context.Background(), listener, network, host, port)
-}
-
 func listenerOwnsLoopbackRouteContext(ctx context.Context, listener net.Listener, network, host string, port int) bool {
-	const attempts = 12
-	accepted := make(chan bool, attempts)
+	const (
+		attempts = 12
+		wait     = 750 * time.Millisecond
+	)
+	tcp, ok := listener.(*net.TCPListener)
+	if !ok {
+		return false
+	}
+	seen, stop, acceptDone := make(chan string), make(chan struct{}), make(chan struct{})
 	go func() {
-		for range attempts {
-			conn, err := listener.Accept()
+		defer close(acceptDone)
+		for {
+			conn, err := tcp.AcceptTCP()
 			if err != nil {
 				return
 			}
-			// The owned dialer sends no bytes and closes first. Waiting for its
-			// EOF keeps the server port out of TIME_WAIT under Darwin's exclusive
-			// socket policy; arbitrary data or a stalled peer never proves a route.
-			deadline := time.Now().Add(750 * time.Millisecond)
-			if bound, ok := ctx.Deadline(); ok && bound.Before(deadline) {
-				deadline = bound
-			}
-			_ = conn.SetReadDeadline(deadline)
-			var one [1]byte
-			n, readErr := conn.Read(one[:])
-			_ = conn.Close()
-			accepted <- n == 0 && errors.Is(readErr, io.EOF)
+			go func() {
+				// The owned dialer sends no bytes and closes first. Waiting for its
+				// EOF keeps the server port out of TIME_WAIT under Darwin's exclusive
+				// socket policy.
+				_ = conn.SetReadDeadline(time.Now().Add(wait))
+				var one [1]byte
+				n, readErr := conn.Read(one[:])
+				if n != 0 || !errors.Is(readErr, io.EOF) {
+					// Another client, such as a browser tab reconnecting during an
+					// update. It says nothing about the route.
+					_ = conn.SetLinger(0)
+					_ = conn.Close()
+					return
+				}
+				_ = conn.Close()
+				select {
+				case seen <- conn.RemoteAddr().String():
+				case <-stop:
+				}
+			}()
 		}
+	}()
+	defer func() {
+		close(stop)
+		// Ends Accept and keeps the listener.
+		_ = tcp.SetDeadline(time.Unix(1, 0))
+		<-acceptDone
+		_ = tcp.SetDeadline(time.Time{})
 	}()
 	address := net.JoinHostPort(host, fmt.Sprintf("%d", port))
 	dialer := &net.Dialer{Timeout: 250 * time.Millisecond}
+	probes := make(map[string]bool, attempts)
 	for range attempts {
 		conn, err := dialer.DialContext(ctx, network, address)
 		if err != nil {
 			return false
 		}
+		probes[conn.LocalAddr().String()] = true
 		_ = conn.Close()
 	}
-	timer := time.NewTimer(750 * time.Millisecond)
+	timer := time.NewTimer(wait)
 	defer timer.Stop()
-	for received := 0; received < attempts; received++ {
+	for len(probes) > 0 {
 		select {
-		case valid := <-accepted:
-			if !valid {
-				return false
-			}
+		case probe := <-seen:
+			delete(probes, probe)
 		case <-timer.C:
 			return false
 		case <-ctx.Done():
