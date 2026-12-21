@@ -205,7 +205,10 @@ func PackDir(srcDir, outPath string) error {
 		zw.Close()
 		return fmt.Errorf("zip %s: %w", srcDir, err)
 	}
-	return zw.Close()
+	if err := zw.Close(); err != nil {
+		return err
+	}
+	return out.Close()
 }
 
 // PackSigned signs srcDir in place, zips it to outPath, and self-verifies the

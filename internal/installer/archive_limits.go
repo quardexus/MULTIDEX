@@ -119,7 +119,7 @@ func preflightZipFile(f *os.File) error {
 		dirBytes, dirOffset = binary.LittleEndian.Uint64(record[40:48]), binary.LittleEndian.Uint64(record[48:56])
 	}
 	if count > MaxArchiveEntries {
-		return fmt.Errorf("archive entry count %d exceeds limit %d", total, MaxArchiveEntries)
+		return fmt.Errorf("archive entry count %d exceeds limit %d", count, MaxArchiveEntries)
 	}
 	if dirBytes > MaxCentralDirectoryBytes {
 		return fmt.Errorf("ZIP central directory exceeds %d bytes", MaxCentralDirectoryBytes)
