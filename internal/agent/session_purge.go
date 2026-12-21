@@ -35,9 +35,38 @@ func deletionTurnUncertain(turn Turn) bool {
 		return true
 	}
 	for _, step := range turn.Steps {
-		if step.State == "dispatch_intent" || step.State == "uncertain" || step.Receipt != nil && step.Receipt.MayHaveExecuted && !step.Receipt.OK {
+		if step.State == "dispatch_intent" || !answeredCallError(step) && (step.State == "uncertain" || step.Receipt != nil && step.Receipt.MayHaveExecuted && !step.Receipt.OK) {
 			return true
 		}
+	}
+	return false
+}
+
+// answeredCallError reports an error the called application returned itself. The
+// bus marks every dispatched call, so the mark alone is not an unknown outcome.
+func answeredCallError(step ToolStep) bool {
+	if step.Request == nil || step.Request.Name != "apps.call" || step.Receipt == nil || step.Receipt.Error == nil {
+		return false
+	}
+	switch step.Receipt.Error.Code {
+	case "tool_error", "result_too_large", "denied": // a module
+		return true
+	case "provider_error", "current_unavailable", "unknown_target", "invalid_arguments": // the platform's providers app
+		return true
+	}
+	return false
+}
+
+// nativeCallEnded reports that the turn which left a binding pending or suspect
+// is over. A binding that no saved turn explains stays unresolved.
+func nativeCallEnded(binding nativeBinding, turns []Turn) bool {
+	for index := len(turns) - 1; index >= 0; index-- {
+		turn := turns[index]
+		if binding.State == nativeStatePending && turn.ID != binding.PendingTurnID ||
+			nativeKindFor(turn.Provider) != binding.Kind && nativeKindFor(executionRoute(turn).Provider) != binding.Kind {
+			continue
+		}
+		return turn.State != "running"
 	}
 	return false
 }
@@ -238,7 +267,9 @@ func (s *Service) prepareSessionPurge(record *sessionDeletionRecord) error {
 					return fmt.Errorf("session %s has unavailable native ownership", id)
 				}
 				if binding.State == nativeStatePending || binding.State == nativeStateSuspect {
-					return fmt.Errorf("session %s has unresolved native delivery", id)
+					if turns, err := store.load(id); err != nil || !nativeCallEnded(binding, turns) {
+						return fmt.Errorf("session %s has unresolved native delivery", id)
+					}
 				}
 				if meta.Native != nil {
 					continue
@@ -428,7 +459,7 @@ func (s *Service) validateLegacySessionPurge(record sessionDeletionRecord) error
 						return fmt.Errorf("session %s has invalid queue", id)
 					}
 					for _, item := range queue.Items {
-						if !queueTerminal(item.State) || item.DeliveryUncertain {
+						if !queueTerminal(item.State) {
 							return fmt.Errorf("session %s has pending or unknown queued delivery", id)
 						}
 					}
