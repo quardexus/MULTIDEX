@@ -153,10 +153,13 @@ func loadPersisted(protectedPath string) (*Config, error) {
 	clean.SetProtectedPersistencePath(protectedPath)
 	clean.persist.blocked = true
 	var problems []string
-	for path, problem := range map[string]error{protectedPath: oldProblem, plainPath: plainProblem} {
-		if problem != nil {
-			problems = append(problems, oneLine(problem))
-			clean.persist.unreadable = append(clean.persist.unreadable, path)
+	for _, file := range []struct {
+		path    string
+		problem error
+	}{{protectedPath, oldProblem}, {plainPath, plainProblem}} {
+		if file.problem != nil {
+			problems = append(problems, oneLine(file.problem))
+			clean.persist.unreadable = append(clean.persist.unreadable, file.path)
 		}
 	}
 	clean.persist.problem = strings.Join(problems, "; ")

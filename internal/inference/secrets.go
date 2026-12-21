@@ -637,8 +637,6 @@ func (s *Store) SetSmartMemoryAutosearch(enabled bool) error {
 
 func randomID() string {
 	var b [4]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		return "00000000"
-	}
+	_, _ = rand.Read(b[:])
 	return hex.EncodeToString(b[:])
 }
