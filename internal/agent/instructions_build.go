@@ -431,10 +431,10 @@ func readDevelopmentInstruction(topic, mode string) (json.RawMessage, error) {
 	if workflow {
 		path, version = workflowPath, "r8-workflow/5"
 		if topic == "create" {
-			version = "r8-workflow/21"
+			version = "r8-workflow/22"
 		}
 		if topic == "edit" {
-			version = "r8-workflow/15"
+			version = "r8-workflow/16"
 		}
 	}
 	if topic == "history" {
@@ -511,7 +511,7 @@ func readDevelopmentInstruction(topic, mode string) (json.RawMessage, error) {
 		case "app-agents":
 			version = "r8-app-agents/5"
 		case "app-popups":
-			version = "r8-app-popups/3"
+			version = "r8-app-popups/4"
 		case "app-events", "app-skills":
 			version = "r8-" + topic + "/2"
 		}

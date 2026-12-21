@@ -1,8 +1,24 @@
-# Module look: theme, language and popups in the Multidex style
+# Multidex module design, themes, language and dialogs
 
 ## Theme and language bootstrap (every app with an interface)
 
 Unless the user explicitly requests otherwise, follow the Multidex theme and language: use the injected `mdx.context` (`mdx.theme`/`mdx.lang`), provide local CSS palettes for the html `data-mdx-theme` values quardex, dark and light, and localize visible text from bundled translations with a fallback. Subscribe during bootstrap with `mdx.onContextChange(({theme,lang}) => ...)` and explicitly apply the initial `mdx.context` before mounting views. Update application state and any app-owned theme attributes directly in the callback, including hidden or inactive frames and when no components are mounted; do not wait for focus, visibilitychange, a render pass or requestAnimationFrame. Later rendering and newly mounted views must read the latest state. Keep the subscription for the document lifetime; do not pin an independent palette or language. The SDK sets `data-mdx-theme` and `html.lang` before the callback; it does not supply app translations or CSS palettes. Discover the supported languages as app-integration describes instead of assuming a fixed list. Keep button surfaces dark or neutral; use neon accents only for borders, text and a subtle glow, never a solid neon background over a whole button.
+
+## Visual hierarchy for every module view
+
+Honor the user's brief and fit the host. Pick one focal point per view that answers the user's first question. A monitor leads with live status and readings, an editor with its document. Give this area the strongest contrast and space. Use one accent per theme across the module for the primary action, selection, focus and live data. Keep peer panels on the same surface. Separate rows with spacing or hairlines instead of tinted boxes inside boxes. Reserve extra colors for meaningful data, warnings and errors. Pair status color with text or a recognizable symbol.
+
+Use the local RGB tokens below for the full interface, including charts and empty states. Keep the layout stable across themes. Redraw canvas marks on context changes.
+
+- Quardex uses a near-black canvas and cyan accents. Give related panels the same translucent glass, thin cyan rim and soft static top reflection. Let the focal area catch more light. Avoid wallpaper grids, multicolored frames and continuous blur effects.
+- Dark uses matte graphite surfaces, neutral dividers and restrained cyan controls. Omit decorative gradients and glow.
+- Light uses a soft grey canvas, raised light surfaces, slate accents and dark readable text. Check subtle labels, fields and focus rings against the light background.
+
+Start with 16px between groups, including after the first block, and 12px in compact views. Align content edges. Use Inter or system sans for reading, Orbitron sparingly for short display headings, tabular numerals for changing values and currentColor icons. At 320px stack in task order, wrap long text and keep scrolling local to wide tables. Keep actions reachable during loading, on error and by keyboard. Leave unrelated UI intact on edits.
+
+Optical alignment matters. Balance the space above a panel heading and below it to the divider. Use even line heights, symmetric padding and even icon and dot sizes. Align the visible letters to the icon or control center. Adjust only the text span if needed. At 1×, Inter and Orbitron often need a 1px lift and uppercase Rajdhani a 1px drop. Check the actual font, fallback, numbers and translated labels when a rendered view is available. Allow wrapped headings to grow.
+
+The shared CSS example below starts with local palettes and optional panel styles. For a dashboard, put sibling sections with class `module-panel` in a `module-view` container. Add `is-primary` to the section with the main task. Group related controls inside it. A list, canvas or editor can use one continuous surface. Use the dialog rules only for dialogs.
 
 ## Popups
 
@@ -18,18 +34,21 @@ Use a 440px maximum dialog, 16px outer viewport clearance, 14px corner radius, 1
 
 ```css
 :root, html[data-mdx-theme='quardex'] {
+  --mdx-bg: 3, 5, 9;
   --mdx-surface: 6, 10, 18; --mdx-text: 222, 236, 255; --mdx-muted: 106, 120, 144;
   --mdx-hairline: 255, 255, 255; --mdx-recess: 0, 0, 0; --mdx-scrim: 0, 0, 0;
   --mdx-shadow: 0, 0, 0; --mdx-accent: 0, 247, 255; --mdx-danger: 255, 51, 85;
   color-scheme: dark;
 }
 html[data-mdx-theme='dark'] {
+  --mdx-bg: 9, 9, 10;
   --mdx-surface: 24, 24, 26; --mdx-text: 238, 238, 240; --mdx-muted: 148, 148, 154;
   --mdx-hairline: 255, 255, 255; --mdx-recess: 0, 0, 0; --mdx-scrim: 0, 0, 0;
   --mdx-shadow: 0, 0, 0; --mdx-accent: 0, 214, 255; --mdx-danger: 255, 79, 101;
   color-scheme: dark;
 }
 html[data-mdx-theme='light'] {
+  --mdx-bg: 229, 231, 234;
   --mdx-surface: 240, 241, 243; --mdx-text: 52, 56, 63; --mdx-muted: 107, 112, 121;
   --mdx-hairline: 45, 49, 56; --mdx-recess: 210, 214, 219; --mdx-scrim: 31, 34, 39;
   --mdx-shadow: 45, 49, 56; --mdx-accent: 78, 91, 108; --mdx-danger: 177, 70, 76;
@@ -39,6 +58,34 @@ html[data-mdx-theme='light'] {
   --text: rgb(var(--mdx-text)); --muted: rgb(var(--mdx-muted));
   --neon-1: rgb(var(--mdx-accent)); --danger: rgb(var(--mdx-danger));
 }
+/* Module content. Keep a single accent within each theme. */
+.module-view {
+  display: grid; gap: 16px; padding: 16px; grid-template-columns: minmax(0, 1fr);
+  background: rgb(var(--mdx-bg)); color: var(--text);
+}
+.module-panel {
+  min-width: 0; padding: 14px 18px; overflow-wrap: anywhere;
+  background: rgb(var(--mdx-surface)); border-radius: 10px;
+  border: 1px solid rgba(var(--mdx-hairline), .13);
+}
+.module-panel.is-primary { border-color: rgba(var(--mdx-accent), .48); }
+.module-panel > h2 {
+  display: flex; align-items: center; gap: 8px; margin: 0 0 14px;
+  padding-bottom: 14px; border-bottom: 1px solid rgba(var(--mdx-hairline), .1);
+  font: 600 14px/20px Inter, sans-serif;
+}
+[data-mdx-theme='quardex'] .module-panel {
+  --edge: .29; --shine: .055;
+  border-color: rgba(var(--mdx-accent), var(--edge));
+  background: linear-gradient(165deg, rgba(var(--mdx-accent), var(--shine)), transparent 115px),
+    rgba(var(--mdx-surface), .85);
+  box-shadow: inset 0 1px rgba(var(--mdx-hairline), .09),
+    inset 0 0 18px rgba(var(--mdx-accent), var(--shine));
+}
+[data-mdx-theme='quardex'] .module-panel.is-primary { --edge: .48; --shine: .105; }
+[data-mdx-theme='light'] .module-panel { box-shadow: 0 2px 5px rgba(var(--mdx-shadow), .05); }
+@media (max-width: 700px) { .module-view { gap: 12px; padding: 12px; } }
+
 .mdx-confirm-dialog {
   --mdx-confirm-tone: var(--mdx-accent);
   box-sizing: border-box; width: min(440px, calc(100vw - 32px));
