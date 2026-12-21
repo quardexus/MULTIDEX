@@ -21,15 +21,23 @@ func scanMixedToolControl(text string, visit func(start, end int)) bool {
 	var fence byte
 	found := false
 	fenceLength, inlineLength := 0, 0
+	inBlockquote := false
 	for rest := text; rest != ""; {
 		line, next, _ := strings.Cut(rest, "\n")
 		body := strings.TrimLeft(line, " ")
 		indent := len(line) - len(body)
-		quotedLine := indent > 3 || strings.HasPrefix(line, "\t") || strings.HasPrefix(body, ">")
+		if fenceLength == 0 && inlineLength == 0 {
+			if strings.TrimSpace(line) == "" {
+				inBlockquote = false
+			} else if indent <= 3 && strings.HasPrefix(body, ">") {
+				inBlockquote = true
+			}
+		}
 		if inlineLength == 0 && indent <= 3 && len(body) > 0 && (body[0] == '`' || body[0] == '~') {
 			run := repeatedToolDelimiter(body)
 			if fenceLength == 0 && run >= 3 {
 				fence, fenceLength = body[0], run
+				inBlockquote = false
 			} else if body[0] == fence && run >= fenceLength && strings.TrimSpace(body[run:]) == "" {
 				fence, fenceLength = 0, 0
 			}
@@ -42,6 +50,7 @@ func scanMixedToolControl(text string, visit func(start, end int)) bool {
 			rest = next
 			continue
 		}
+		quotedLine := inBlockquote || indent > 3 || strings.HasPrefix(line, "\t")
 		for i := 0; i < len(line); {
 			if line[i] == '`' {
 				run := repeatedToolDelimiter(line[i:])
@@ -51,6 +60,10 @@ func scanMixedToolControl(text string, visit func(start, end int)) bool {
 					inlineLength = 0
 				}
 				i += run
+				continue
+			}
+			if quotedLine {
+				i++
 				continue
 			}
 			if !quotedLine && inlineLength == 0 && (i == 0 || !isASCIIWordByte(line[i-1])) {

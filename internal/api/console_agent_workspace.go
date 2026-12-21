@@ -36,26 +36,27 @@ func (workspace *consoleWorkspace) ModuleConsoleCapability(ctx context.Context, 
 }
 
 func (workspace *consoleWorkspace) PruneModuleVersions(ctx context.Context, name string, _ int) (int, error) {
-	state, _, err := workspace.server.readVersionPruneState(name)
-	if err != nil {
+	var preview struct {
+		Delete []pruneRequestItem `json:"delete"`
+	}
+	if err := invokeConsoleRead(ctx, "/api/v1/modules/"+name+"/versions/prune",
+		func(r *http.Request) { r.SetPathValue("name", name) },
+		workspace.server.handleModuleVersionPrunePreview,
+		&preview,
+	); err != nil {
 		return 0, err
 	}
-	plan := state.plan()
-	if len(plan.Delete) == 0 {
+	if len(preview.Delete) == 0 {
 		return 0, nil
 	}
-	items := make([]pruneRequestItem, 0, len(plan.Delete))
-	for _, d := range plan.Delete {
-		items = append(items, pruneRequestItem{Version: d.Version, Channel: d.Channel, Sha256: d.Sha256})
-	}
 	if err := invokeConsoleHandler(ctx, http.MethodPost, "/api/v1/modules/"+name+"/versions/prune",
-		map[string]interface{}{"versions": items},
+		map[string]interface{}{"versions": preview.Delete},
 		func(r *http.Request) { r.SetPathValue("name", name) },
 		workspace.server.handleModuleVersionPrune,
 	); err != nil {
 		return 0, err
 	}
-	return len(items), nil
+	return len(preview.Delete), nil
 }
 
 func (workspace *consoleWorkspace) MCPSettings(_ context.Context) (consoleui.MCPSettingsSnapshot, error) {
