@@ -431,10 +431,16 @@ func (s *Service) runTools(ctx context.Context, conv *conversation, run *activeT
 		conv.mu.Unlock()
 		step := ToolStep{CompletionID: completionID, ID: fmt.Sprintf("step-%d", number), Reply: result.Text, Request: request, StartedAt: started,
 			FinishReason: result.FinishReason, ReportedModel: result.ReportedModel, Usage: result.Usage, Capacity: result.Capacity.Clone(), DurationMS: result.DurationMS}
-		if request == nil && parseErr != nil && hasAutomaticMemory(turn.Mode) {
-			// Keep a bounded display preview; the complete prose is recoverable
-			// from Reply without doubling a potentially large journal record.
-			step.Commentary, step.CommentaryTruncated = clipUTF8(mixedToolCommentary(result.Text), viewFieldBytes)
+		if hasAutomaticMemory(turn.Mode) {
+			if request == nil && parseErr != nil {
+				// Keep a bounded display preview; the complete prose is recoverable
+				// from Reply without doubling a potentially large journal record.
+				step.Commentary, step.CommentaryTruncated = clipUTF8(mixedToolCommentary(result.Text), viewFieldBytes)
+			} else if request != nil && parseErr == nil {
+				if commentary, _, ok := extractTrailingToolControl(result.Text, turn.Mode); ok && commentary != "" {
+					step.Commentary, step.CommentaryTruncated = clipUTF8(commentary, viewFieldBytes)
+				}
+			}
 		}
 		result.Text = "" // Control text is diagnostic, never a normal final answer.
 		requestKey := ""

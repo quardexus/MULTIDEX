@@ -136,10 +136,19 @@ func fencedToolEnvelope(text string) bool {
 	if _, err := decoder.Token(); err != io.EOF {
 		return false
 	}
-	if implicitToolEnvelope(object, memoryAutoToolsMode) {
+	if prefixed && implicitToolEnvelope(object, memoryAutoToolsMode) {
 		key := toolArgumentKey(object)
 		_, ok = object[key].(map[string]interface{})
 		return key != "" && len(object) == 2 && ok
+	}
+	if len(object) == 2 {
+		if kind, hasType := object["type"].(string); hasType && kind != "tool_call" {
+			if _, known := ToolContractForMode(kind, memoryAutoToolsMode); known {
+				if _, hasArgs := object["args"].(map[string]interface{}); hasArgs {
+					return true
+				}
+			}
+		}
 	}
 	if len(object) != 3 || object["type"] != "tool_call" {
 		return false

@@ -76,7 +76,10 @@ export function createWorkerProgress(host, {api, t, visible, preserveLayout}) {
     if (disposed) return;
     if (session !== snapshot.id || turnID !== turn.id) textError = '';
     session = snapshot.id; turnID = turn.id; currentTurn = turn;
-    questions.update(session,turn,{disabled:!!snapshot.storage_error||snapshot.origin==='legacy'});
+    const turns = Array.isArray(snapshot.turns) ? snapshot.turns : [];
+    const latestID = snapshot.active?.id || turns.at(-1)?.id;
+    const superseded = !!latestID && turn.id !== latestID;
+    questions.update(session,turn,{disabled:!!snapshot.storage_error||snapshot.origin==='legacy',superseded});
     steering.update(session,turn);
     loopRecovery.update(turn);
     fallback.update(turn);

@@ -646,13 +646,13 @@ export function initConversationPanel() {
     if (accepted || answer) return 'chat.tool_format_corrected';
     return active && turn.state === 'running' ? 'chat.tool_format_correcting' : '';
   }
-  function renderTools(row, turn, durable, active, activitySteps = new Map()) {
+  function renderTools(row, turn, durable, active, activitySteps = new Map(), {superseded = false, pendingNextTurn = false} = {}) {
     const keep = new Set((turn.steps || []).map(step => step.id));
     for (const [id, view] of row.steps) if (!keep.has(id)) { view.commentary.dispose(); view.build.dispose(); view.project.dispose(); view.worker.dispose(); view.context.dispose(); view.details.dispose(); view.group.remove(); row.steps.delete(id); }
     row.steering.update(selected, turn);
     row.loopRecovery.update(turn);
     row.fallback.update(turn);
-    row.questions.update(selected,turn,{disabled:!!controller.state.snapshot?.storage_error||controller.state.snapshot?.origin==='legacy'});
+    row.questions.update(selected,turn,{disabled:!!controller.state.snapshot?.storage_error||controller.state.snapshot?.origin==='legacy'||pendingNextTurn,superseded});
     row.toolLayout.begin();
     let previous = placeConversationInputs(row.tools,0,null,place,row.steering,row.questions,row.loopRecovery,row.fallback), stepIndex = 0;
     for (const step of turn.steps || []) {
@@ -780,6 +780,7 @@ export function initConversationPanel() {
     // Rows follow the notice; a queued message bubble stays after them.
     let previous = nativeHistory.placeAfter(notice);
     let previousActivity = '';
+    const latestTurnID = state.turns.at(-1)?.id;
     for (const turn of state.turns) {
       let row = rows.get(turn.id);
       if (!row) {
@@ -820,7 +821,9 @@ export function initConversationPanel() {
       const timeline = activityTimeline(turn, previousActivity, state.snapshot?.durable_revision || 0);
       const activityChanged = timeline.rowChanged;
       previousActivity = timeline.previous;
-      const presentation = `${document.documentElement?.lang}:${mode}:${panel.classList.contains('open')}:${Math.min(state.snapshot?.durable_revision || 0, turn.revision || 0)}:${renderRows.languageEpoch || 0}:${activityChanged}:${timeline.stamp}`;
+      const superseded = !!latestTurnID && turn.id !== latestTurnID;
+      const pendingNextTurn = !activeTurn && turn.state !== 'running' && !!state.pending;
+      const presentation = `${document.documentElement?.lang}:${mode}:${panel.classList.contains('open')}:${Math.min(state.snapshot?.durable_revision || 0, turn.revision || 0)}:${renderRows.languageEpoch || 0}:${activityChanged}:${timeline.stamp}:${superseded}:${pendingNextTurn}`;
       // Reconciliation preserves turn objects at the same revision. A settled
       // row needs no content, tool-card or Markdown work for another turn's delta.
       if (row.turn === turn && !activeTurn && !row.wasActive && turn.state !== 'running' && row.presentation === presentation) continue;
@@ -830,7 +833,7 @@ export function initConversationPanel() {
       if (!hiddenUser) paintText(row.user, turn, 'text', row.userContent);
       renderConversationFiles(row.files, selected, turn.attachments || []);
       renderActivity(row, turn.activity, t, activityChanged);
-      const toolTail = renderTools(row, turn, state.snapshot?.durable_revision, activeTurn, timeline.steps);
+      const toolTail = renderTools(row, turn, state.snapshot?.durable_revision, activeTurn, timeline.steps, {superseded, pendingNextTurn});
       row.wasActive = activeTurn;
       const field = turn.state === 'completed' || turn.output || turn.output_truncated ? 'output' : 'draft';
       paintText(row.answer, turn, field, row.content);

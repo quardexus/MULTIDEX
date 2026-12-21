@@ -28,6 +28,10 @@ func resumableQuestion(turn Turn, question QuestionRecord) bool {
 		(turn.Cause == "user_stop" || turn.Cause == "process_restart")
 }
 
+func questionTurnIsLatest(conv *conversation, turn Turn) bool {
+	return len(conv.turns) > 0 && conv.turns[len(conv.turns)-1].ID == turn.ID
+}
+
 // A late answer lives in its continuation, not in the old turn. Native session
 // cursors and context checkpoints hash those old records; rewriting one would
 // invalidate already delivered history and force a full context bootstrap.
@@ -39,7 +43,8 @@ func projectQuestion(conv *conversation, turn Turn, question QuestionRecord) Que
 		}
 	}
 	question = cloneQuestions([]QuestionRecord{question}, conv.durable)[0]
-	question.Answerable = question.State == "waiting" || conv.meta.Internal == nil && resumableQuestion(turn, question)
+	question.Answerable = question.State == "waiting" ||
+		(conv.meta.Internal == nil && questionTurnIsLatest(conv, turn) && resumableQuestion(turn, question))
 	return question
 }
 

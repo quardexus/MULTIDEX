@@ -8,12 +8,12 @@ const conversationQuestionDrafts=new Map();
 // only after an explicit answer and deduplicates retries of that exact receipt.
 export function createConversationQuestions({container,api,t,place,current=()=>true,refresh=async()=>{},preserveLayout=()=>()=>{}}) {
   const rows=new Map();
-  let session='',turnID='',ordered=[],disposed=false,readonly=false;
+  let session='',turnID='',ordered=[],disposed=false,readonly=false,superseded=false;
   const node=(tag,cls,parent)=>{const el=document.createElement(tag);el.className=cls;parent?.appendChild(el);return el;};
   const put=(el,value)=>{if(el.textContent!==value)el.textContent=value;};
   const path=(owner,id)=>'/api/v1/agent/sessions/'+encodeURIComponent(owner)+'/questions/'+encodeURIComponent(id);
   const owned=row=>!disposed&&rows.get(row.id)===row&&current({session:row.session,turn:row.turn});
-  const final=record=>record.state!=='waiting'&&!(record.state==='interrupted'&&record.answerable===true);
+  const final=record=>record.state!=='waiting'&&!(record.state==='interrupted'&&record.answerable===true&&!superseded);
   const draftKey=row=>row.session+'/'+row.turn+'/'+row.id;
   function remember(row) {
     if(final(row.record)&&row.record.durable===true){conversationQuestionDrafts.delete(draftKey(row));return;}
@@ -50,6 +50,7 @@ export function createConversationQuestions({container,api,t,place,current=()=>t
     put(row.heading,t(hasAnswer?'agent.question_answered':done?'agent.question_interrupted':'agent.question_title'));
     put(row.status,t(row.busy?'agent.question_saving':record.durable!==true?'agent.question_unsaved':row.answeredElsewhere?'agent.question_answered_elsewhere':hasAnswer?'agent.question_sent':done?'agent.question_stopped':'agent.question_waiting'));
     row.root.dataset.state=record.state;
+    row.root.classList.toggle('is-disabled',blocked);
     if(done&&!row.finalized){
       if(row.root.contains(document.activeElement)||row.restoreFocus&&document.activeElement===document.body)row.summary.focus({preventScroll:true});
       row.restoreFocus=false;row.finalized=true;row.root.open=false;conversationQuestionDrafts.delete(draftKey(row));
@@ -119,7 +120,7 @@ export function createConversationQuestions({container,api,t,place,current=()=>t
     const row={root,summary,heading,status,form,items:[],id:record.question_id,session,turn:turnID,record,busy:false,errorText:'',finalized:false};
     root.open=!final(record)||record.durable!==true;
     let restore;
-    summary.addEventListener('click',()=>{restore=preserveLayout(summary);});
+    summary.addEventListener('click',()=>{restore=preserveLayout(summary);queueMicrotask(()=>{restore?.();restore=null;});});
     root.addEventListener('toggle',()=>{restore?.();restore=null;});
     for(const spec of record.questions||[]) {
       const fieldset=node('fieldset','agent-question',form),legend=node('legend','',fieldset),prompt=node('p','agent-question-prompt',fieldset);
@@ -161,9 +162,9 @@ export function createConversationQuestions({container,api,t,place,current=()=>t
     return row;
   }
   return {
-    update(owner,turn,{disabled=false}={}) {
+    update(owner,turn,{disabled=false,superseded:isSuperseded=false}={}) {
       if(disposed)return;
-      session=owner;turnID=turn.id;readonly=disabled;
+      session=owner;turnID=turn.id;readonly=disabled;superseded=!!isSuperseded;
       const records=turn.questions||[],keep=new Set(records.map(record=>record.question_id));
       for(const [id,row] of rows)if(!keep.has(id)){row.root.remove();rows.delete(id);}
       ordered=records.map(record=>{

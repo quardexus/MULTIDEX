@@ -102,21 +102,28 @@ export function createConversationController({ api, onChange, onPresentation, on
     if (state.visible && !state.deleting.includes(state.selected) && (state.snapshot?.active || state.pending || state.snapshot?.queue?.some(item => ['queued','steering','dispatching','steer_dispatching'].includes(item.state)))) timer = setTimeout(() => { void refresh(); }, 1500);
   }
   function promoteQuestionDurability(saved, incoming, snapshot) {
-    if (!saved.questions?.some(question => question.durable !== true) || !Number.isSafeInteger(snapshot.durable_revision)) return saved;
+    if (!saved.questions?.length) return saved;
     const confirmed = new Map((incoming.questions || []).map(question => [question.question_id, question]));
     let changed = false;
     const questions = saved.questions.map(question => {
       const next = confirmed.get(question.question_id);
-      if (question.durable === true || next?.durable !== true || next.session_id !== snapshot.id ||
-          question.session_id !== next.session_id || next.turn_id !== saved.id || question.turn_id !== next.turn_id ||
-          question.revision !== next.revision || question.state !== next.state ||
-          !Number.isSafeInteger(next.revision) || next.revision <= 0 || next.revision > snapshot.durable_revision) return question;
-      changed = true;
-      return {...question, durable: true};
+      if (!next || next.session_id !== snapshot.id || question.session_id !== next.session_id || next.turn_id !== saved.id || question.turn_id !== next.turn_id) return question;
+      let updated = question;
+      if (updated.durable !== true && next.durable === true &&
+          updated.revision === next.revision && updated.state === next.state &&
+          Number.isSafeInteger(snapshot.durable_revision) && Number.isSafeInteger(next.revision) && next.revision > 0 && next.revision <= snapshot.durable_revision) {
+        updated = {...updated, durable: true};
+        changed = true;
+      }
+      if (updated.state === 'interrupted' && updated.answerable === true && next.state === 'interrupted' && next.answerable !== true) {
+        updated = {...updated, answerable: false};
+        changed = true;
+      }
+      return updated;
     });
-    // A disk commit updates this server projection without changing the turn's
-    // revision. Copy only the confirmed flag; keep cached content and preserve
-    // object identity on unchanged polls. Older pages cannot revoke durability.
+    // A disk commit or a newer turn can update this server projection without
+    // changing the turn's revision. Keep cached content and preserve object
+    // identity on unchanged polls. Older pages cannot revoke durability.
     return changed ? {...saved, questions} : saved;
   }
   function merge(snapshot, older = false) {

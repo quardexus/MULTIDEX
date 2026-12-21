@@ -3,14 +3,21 @@
 // from before the reader moved. Observe actual turn boxes as well as the
 // viewport: fonts, images and lazy content can resize a turn without a render.
 export function createConversationScroll(messages, {visible, rendering}) {
-  let following = true, heldAnchor = null, epoch = 0, disposed = false;
+  let following = true, heldAnchor = null, pendingAnchor = null, epoch = 0, disposed = false;
   let lastTop = messages.scrollTop;
   let lastMaxTop = Math.max(0, messages.scrollHeight - messages.clientHeight);
   let userMoved = false;
   const measurable = () => !disposed && visible() && messages.clientHeight > 0;
   const atBottom = () => messages.scrollHeight - messages.clientHeight - messages.scrollTop <= 6;
-  const invalidate = () => { epoch++; heldAnchor = null; };
+  const invalidate = () => { epoch++; heldAnchor = null; pendingAnchor = null; };
   const onUserInput = () => { userMoved = true; invalidate(); };
+  const pinAnchor = (anchor, top) => {
+    messages.scrollTop += anchor.getBoundingClientRect().top - top;
+    following = atBottom();
+    lastTop = messages.scrollTop;
+    lastMaxTop = Math.max(0, messages.scrollHeight - messages.clientHeight);
+    userMoved = false;
+  };
   const capture = () => {
     if (!measurable()) return;
     const top = messages.scrollTop;
@@ -30,6 +37,13 @@ export function createConversationScroll(messages, {visible, rendering}) {
   };
   const followBottom = () => {
     if (!measurable()) return;
+    if (pendingAnchor) {
+      if (pendingAnchor.epoch === epoch && pendingAnchor.anchor.isConnected) {
+        pinAnchor(pendingAnchor.anchor, pendingAnchor.top);
+        return;
+      }
+      pendingAnchor = null;
+    }
     if (following) messages.scrollTop = messages.scrollHeight;
     lastTop = messages.scrollTop;
     lastMaxTop = Math.max(0, messages.scrollHeight - messages.clientHeight);
@@ -54,13 +68,23 @@ export function createConversationScroll(messages, {visible, rendering}) {
       const box = messages.getBoundingClientRect(), rect = anchor.getBoundingClientRect();
       if (rect.bottom >= box.top && rect.top <= box.bottom) top = rect.top;
     }
+    let guard = null;
+    if (!fill && top !== null && anchor?.isConnected) {
+      guard = { anchor, top, epoch: savedEpoch };
+      pendingAnchor = guard;
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => { if (pendingAnchor === guard) pendingAnchor = null; });
+      }
+    }
+    let done = false;
     return () => {
+      if (done) return;
+      done = true;
+      if (guard && pendingAnchor === guard) pendingAnchor = null;
       if (disposed || savedEpoch !== epoch || !measurable()) return;
       if (rendering()) { following = stick; return; }
       if (top !== null && anchor.isConnected) {
-        messages.scrollTop += anchor.getBoundingClientRect().top - top;
-        following = atBottom();
-        lastTop = messages.scrollTop;
+        pinAnchor(anchor, top);
         if (!fill) heldAnchor = anchor;
       } else {
         following = stick;

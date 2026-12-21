@@ -57,7 +57,8 @@ func (h *agentToolHost) Call(ctx context.Context, scope agent.CallScope, request
 	if !supported {
 		return agentToolFailure("unsupported_mode", "unsupported conversation tool contract")
 	}
-	args, err := agentActionArgs(contract, request.Args)
+	rawArgs := normalizeAgentActionRawArgs(scope.Mode, request.Name, request.Args)
+	args, err := agentActionArgs(contract, rawArgs)
 	if err != nil {
 		return agentToolInputFailure(scope.Mode, request.Name, contract, err)
 	}
@@ -98,6 +99,73 @@ func (h *agentToolHost) Call(ctx context.Context, scope agent.CallScope, request
 	receipt = agentToolResult(result)
 	receipt.CallID = callID
 	return receipt
+}
+
+func normalizeAgentActionRawArgs(mode, name string, raw json.RawMessage) json.RawMessage {
+	if mode != "tools/8" || len(raw) == 0 {
+		return raw
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var obj map[string]interface{}
+	if dec.Decode(&obj) != nil || obj == nil {
+		return raw
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return raw
+	}
+	changed := false
+	switch name {
+	case "apps.call", "apps.describe":
+		if _, hasTool := obj["tool"]; !hasTool {
+			if capName, ok := obj["capability"].(string); ok {
+				obj["tool"] = capName
+				delete(obj, "capability")
+				changed = true
+			}
+		}
+	case "apps.list":
+		if _, hasQuery := obj["query"]; !hasQuery {
+			if q, ok := obj["name"].(string); ok {
+				obj["query"] = q
+				delete(obj, "name")
+				changed = true
+			}
+		}
+	case "projects.configure":
+		if answers, ok := obj["answers"].(map[string]interface{}); ok {
+			for k, v := range answers {
+				arr, isArr := v.([]interface{})
+				if !isArr || len(arr) == 0 {
+					continue
+				}
+				parts := make([]string, 0, len(arr))
+				allStrings := true
+				for _, elem := range arr {
+					s, isStr := elem.(string)
+					if !isStr {
+						allStrings = false
+						break
+					}
+					if trimmed := strings.TrimSpace(s); trimmed != "" {
+						parts = append(parts, trimmed)
+					}
+				}
+				if allStrings && len(parts) > 0 {
+					answers[k] = strings.Join(parts, ",")
+					changed = true
+				}
+			}
+		}
+	}
+	if !changed {
+		return raw
+	}
+	encoded, err := json.Marshal(obj)
+	if err != nil {
+		return raw
+	}
+	return encoded
 }
 
 func agentActionArgs(contract, raw json.RawMessage) (map[string]interface{}, error) {

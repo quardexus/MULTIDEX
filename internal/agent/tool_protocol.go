@@ -77,24 +77,18 @@ func parseToolReplyForMode(reply, mode string) (*ToolRequest, error) {
 	}
 	prefixedControl := false
 	if body, ok := stripToolCallJSONPrefix(text); ok {
-		if fenced {
+		if fenced && !hasAutomaticMemory(mode) {
 			return nil, fmt.Errorf("tool control must not be fenced; nothing was executed. Send the raw JSON object directly starting with { and ending with }, without ``` or ```json backtick lines")
 		}
 		text = body
 		prefixedControl = true
 	} else if hasLineToolMarker(text) {
-		if fenced {
+		if fenced && !hasAutomaticMemory(mode) {
 			return nil, fmt.Errorf("tool control must not be fenced; nothing was executed. Send the raw JSON object directly starting with { and ending with }, without ``` or ```json backtick lines")
 		}
 		return parseLineToolReply(text, mode)
 	} else if !fenced && hasXMLToolMarker(text) {
-		if hasAutomaticMemory(mode) {
-			if known := detectedXMLToolName(text, mode); known != "" {
-				return nil, fmt.Errorf("unsupported XML tool-call format; nothing was executed. %s Do not use XML tags (<tool_call>, <function=...>, <parameter=...>, <invoke>) or [TOOL_CALLS]; to call %s, output only: {\"type\":\"tool_call\",\"tool\":%q,\"args\":{...}}", toolReplyFormatHint, known, known)
-			}
-			return nil, fmt.Errorf("unsupported XML tool-call format; nothing was executed. %s Do not use XML tags (<tool_call>, <function=...>, <parameter=...>, <invoke>) or [TOOL_CALLS] tokens.", toolReplyFormatHint)
-		}
-		return nil, fmt.Errorf("unsupported XML tool-call format; nothing was executed. %s", toolReplyFormatHint)
+		return parseXMLToolReply(text, mode)
 	}
 	if !strings.HasPrefix(text, "{") {
 		if hasAutomaticMemory(mode) && (strings.HasPrefix(text, "USER:\n") || strings.HasPrefix(text, "ASSISTANT:\n")) {
@@ -110,6 +104,9 @@ func parseToolReplyForMode(reply, mode string) (*ToolRequest, error) {
 			}
 		}
 		if hasAutomaticMemory(mode) && !fenced && hasMixedToolControl(text) {
+			if _, req, ok := extractTrailingToolControl(text, mode); ok {
+				return req, nil
+			}
 			return nil, fmt.Errorf("tool control was mixed with ordinary text; nothing was executed. If you intend to call a tool, return one complete tool_call JSON object as the entire reply, without commentary. If you are explaining or quoting a call, put the example in a code fence")
 		}
 		return nil, nil
@@ -118,6 +115,14 @@ func parseToolReplyForMode(reply, mode string) (*ToolRequest, error) {
 	dec.UseNumber()
 	value, err := uniqueValue(dec, 0)
 	object, ok := value.(map[string]interface{})
+	// OpenAI-style function wrapper in tools/8:
+	// {"type":"function","function":{"name":"<known_tool>","arguments":{...}}}
+	// or {"function":{"name":"<known_tool>","arguments":{...}}}
+	if hasAutomaticMemory(mode) && err == nil && ok {
+		if req, matched := parseFunctionWrapperEnvelope(dec, object, fenced, mode); matched {
+			return req, nil
+		}
+	}
 	// A complete envelope may put type after a duplicate key. Recognise the
 	// reserved type independently, then still require the unique parse to pass.
 	var marker struct {
@@ -131,7 +136,7 @@ func parseToolReplyForMode(reply, mode string) (*ToolRequest, error) {
 		// partial object can enter format recovery, but execution still requires
 		// the unique parse, EOF and object arguments below. Quoted alias examples
 		// remain ordinary text; the original args-fence rejection is unchanged.
-		if !implicit || (fenced && (argumentKey != "args" || toolNameKey(object) != "tool")) {
+		if !implicit || (fenced && (argumentKey != "args" || (toolNameKey(object) != "tool" && !(hasAutomaticMemory(mode) && toolNameKey(object) == "type")))) {
 			if !prefixedControl {
 				return nil, nil
 			}
@@ -170,28 +175,52 @@ func parseToolReplyForMode(reply, mode string) (*ToolRequest, error) {
 			return nil, fmt.Errorf("tool reply must contain exactly one object (unexpected trailing text %q at byte %d); nothing was executed. Return only the single JSON object with no surrounding prose or fences", tailSnippet, endOffset)
 		}
 	}
-	if fenced {
+	if fenced && !hasAutomaticMemory(mode) {
 		return nil, fmt.Errorf("tool control must not be fenced; nothing was executed. Send the raw JSON object directly starting with { and ending with }, without ``` or ```json backtick lines")
 	}
 	nameKey := "tool"
+	omittedArgs := false
 	if implicit {
 		if len(object) != 2 || argumentKey == "" {
 			return nil, fmt.Errorf("tool reply requires exactly one argument field; use args, not multiple aliases")
 		}
 		nameKey = toolNameKey(object)
 	} else {
-		if len(object) != 3 || object["type"] != "tool_call" {
-			if hasAutomaticMemory(mode) {
+		_, hasTool := object["tool"]
+		_, hasName := object["name"]
+		if hasAutomaticMemory(mode) && object["type"] == "tool_call" && !hasTool && hasName && len(object) == 3 {
+			nameKey = "name"
+			argumentKey = toolArgumentKey(object)
+			if argumentKey == "" {
 				return nil, fmt.Errorf("tool reply requires exactly type, tool and args; nothing was executed. Use {\"type\":\"tool_call\",\"tool\":\"<tool_name>\",\"args\":{...}} with \"tool\" (not \"name\" or \"function\"), one \"args\" object, and no extra top-level fields")
 			}
-			return nil, fmt.Errorf("tool reply requires exactly type, tool and args")
-		}
-		argumentKey = toolArgumentKey(object)
-		if argumentKey == "" {
-			if hasAutomaticMemory(mode) {
-				return nil, fmt.Errorf("tool reply requires exactly type, tool and args; nothing was executed. Use {\"type\":\"tool_call\",\"tool\":\"<tool_name>\",\"args\":{...}} with \"tool\" (not \"name\" or \"function\"), one \"args\" object, and no extra top-level fields")
+		} else if hasAutomaticMemory(mode) && object["type"] == "tool_call" && len(object) == 2 && (hasTool != hasName) {
+			nameKey = "tool"
+			if !hasTool {
+				nameKey = "name"
 			}
-			return nil, fmt.Errorf("tool reply requires exactly type, tool and args")
+			cand, ok := object[nameKey].(string)
+			if !ok || cand == "" {
+				return nil, fmt.Errorf("tool name is missing; nothing was executed. Use {\"type\":\"tool_call\",\"tool\":\"<tool_name>\",\"args\":{...}} with \"tool\" (not \"name\" or \"function\") and a nonempty tool name from this conversation's catalogue")
+			}
+			if _, known := ToolContractForMode(cand, mode); !known {
+				return nil, fmt.Errorf("unknown tool %q; nothing was executed. Choose an exact tool name from this conversation's Multidex tool catalogue (to invoke an installed app's capability, call apps.call with {\"app\":\"<app>\",\"tool\":\"<capability>\",\"args\":{...}}; do not call external runner tools such as bash or write_file)", cand)
+			}
+			omittedArgs = true
+		} else {
+			if len(object) != 3 || object["type"] != "tool_call" {
+				if hasAutomaticMemory(mode) {
+					return nil, fmt.Errorf("tool reply requires exactly type, tool and args; nothing was executed. Use {\"type\":\"tool_call\",\"tool\":\"<tool_name>\",\"args\":{...}} with \"tool\" (not \"name\" or \"function\"), one \"args\" object, and no extra top-level fields")
+				}
+				return nil, fmt.Errorf("tool reply requires exactly type, tool and args")
+			}
+			argumentKey = toolArgumentKey(object)
+			if argumentKey == "" {
+				if hasAutomaticMemory(mode) {
+					return nil, fmt.Errorf("tool reply requires exactly type, tool and args; nothing was executed. Use {\"type\":\"tool_call\",\"tool\":\"<tool_name>\",\"args\":{...}} with \"tool\" (not \"name\" or \"function\"), one \"args\" object, and no extra top-level fields")
+				}
+				return nil, fmt.Errorf("tool reply requires exactly type, tool and args")
+			}
 		}
 	}
 	name, ok := object[nameKey].(string)
@@ -201,26 +230,79 @@ func parseToolReplyForMode(reply, mode string) (*ToolRequest, error) {
 		}
 		return nil, fmt.Errorf("tool name is missing")
 	}
-	if _, ok := object[argumentKey].(map[string]interface{}); !ok {
-		if hasAutomaticMemory(mode) {
-			return nil, fmt.Errorf("tool args must be an object; nothing was executed. Pass a JSON object such as \"args\":{...}, not a JSON-encoded string or array")
+	var args []byte
+	if omittedArgs {
+		args = []byte("{}")
+	} else {
+		if _, ok := object[argumentKey].(map[string]interface{}); !ok {
+			if hasAutomaticMemory(mode) {
+				return nil, fmt.Errorf("tool args must be an object; nothing was executed. Pass a JSON object such as \"args\":{...}, not a JSON-encoded string or array")
+			}
+			return nil, fmt.Errorf("tool args must be an object")
 		}
-		return nil, fmt.Errorf("tool args must be an object")
-	}
-	if _, ok := ToolContractForMode(name, mode); !ok {
-		if hasAutomaticMemory(mode) {
-			return nil, fmt.Errorf("unknown tool %q; nothing was executed. Choose an exact tool name from this conversation's Multidex tool catalogue (to invoke an installed app's capability, call apps.call with {\"app\":\"<app>\",\"tool\":\"<capability>\",\"args\":{...}}; do not call external runner tools such as bash or write_file)", name)
+		if _, ok := ToolContractForMode(name, mode); !ok {
+			if hasAutomaticMemory(mode) {
+				return nil, fmt.Errorf("unknown tool %q; nothing was executed. Choose an exact tool name from this conversation's Multidex tool catalogue (to invoke an installed app's capability, call apps.call with {\"app\":\"<app>\",\"tool\":\"<capability>\",\"args\":{...}}; do not call external runner tools such as bash or write_file)", name)
+			}
+			return nil, fmt.Errorf("unknown tool %q", name)
 		}
-		return nil, fmt.Errorf("unknown tool %q", name)
-	}
-	args, err := json.Marshal(object[argumentKey])
-	if err != nil {
-		return nil, err
+		var mErr error
+		args, mErr = json.Marshal(object[argumentKey])
+		if mErr != nil {
+			return nil, mErr
+		}
 	}
 	if len(args) > 256<<10 {
 		return nil, fmt.Errorf("tool arguments exceed 256 KiB; change a large existing file with replace operations (exact search and replacement) instead of a whole-file write, or split the change across builds")
 	}
 	return &ToolRequest{Name: name, Args: args}, nil
+}
+
+func parseFunctionWrapperEnvelope(dec *json.Decoder, object map[string]interface{}, fenced bool, mode string) (*ToolRequest, bool) {
+	if fenced {
+		return nil, false
+	}
+	isTypeFunc := len(object) == 2 && object["type"] == "function"
+	isBareFunc := len(object) == 1
+	if !isTypeFunc && !isBareFunc {
+		return nil, false
+	}
+	fn, ok := object["function"].(map[string]interface{})
+	if !ok || len(fn) < 1 || len(fn) > 2 {
+		return nil, false
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, false
+	}
+	name, ok := fn["name"].(string)
+	if !ok || name == "" {
+		return nil, false
+	}
+	if _, known := ToolContractForMode(name, mode); !known {
+		return nil, false
+	}
+	var args []byte
+	if len(fn) == 1 {
+		args = []byte("{}")
+	} else {
+		argKey := toolArgumentKey(fn)
+		if argKey == "" {
+			return nil, false
+		}
+		argObj, isObj := fn[argKey].(map[string]interface{})
+		if !isObj {
+			return nil, false
+		}
+		var err error
+		args, err = json.Marshal(argObj)
+		if err != nil {
+			return nil, false
+		}
+	}
+	if len(args) > 256<<10 {
+		return nil, false
+	}
+	return &ToolRequest{Name: name, Args: args}, true
 }
 
 // Alternate argument names are envelope aliases only. Never rewrite nested
