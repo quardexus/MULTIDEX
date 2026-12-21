@@ -13,18 +13,35 @@ let providerOrderPending = false;
 let providerOrderRequest = null;
 let providerOrderReload = null;
 let state = null;
-let stateRequest = null;
+let stateRequest = null, stateMode = '';
+let owedRequest = null, owedMode = '';
 let stateEpoch = 0;
 let envExpanded = false;
 const modelFormVersions = new WeakMap();
 let presetPicker = null, typePicker = null;
 function disposePickers() { presetPicker?.dispose(); typePicker?.dispose(); presetPicker = typePicker = null; }
 
+// Openings share one read. A rescan or refresh asked for during a weaker read
+// gets its own, after it.
+function requestState(mode) {
+  if (!stateRequest) {
+    stateMode = mode;
+    return (stateRequest = loadState(mode).finally(() => { stateRequest = null; }));
+  }
+  if (!mode || mode === stateMode || stateMode === 'refresh') return stateRequest;
+  if (owedMode !== 'refresh') owedMode = mode;
+  owedRequest ||= stateRequest.catch(() => {}).then(() => {
+    const next = owedMode;
+    owedRequest = null; owedMode = '';
+    return requestState(next);
+  });
+  return owedRequest;
+}
+
 export async function loadProviderSettings(mode = '') {
   if (providerOrderPending) return;
-  if (!stateRequest) stateRequest = loadState(mode).finally(() => { stateRequest = null; });
   try {
-    await stateRequest;
+    await requestState(mode);
     renderSettings();
   } catch (error) {
     const host = document.getElementById('providerSettings');
@@ -74,6 +91,14 @@ const PRESETS = [
   { group: 'Local', label: 'vLLM',          cfg: { type: 'openai', name: 'vLLM', base_url: 'http://127.0.0.1:8000/v1', model: '' } },
   { group: 'Other', label: 'Custom (OpenAI-compatible)', cfg: { type: 'openai', name: '', base_url: '', model: '' } },
 ];
+// The form being filled in, unless its provider is gone.
+function openProviderForm(root) {
+  const form = root.querySelector('#agentProvForm');
+  if (!form || form.classList.contains('hidden')) return null;
+  const id = form.dataset.providerId;
+  return !id || [...(state.providers || []), ...(state.locked_providers || [])].some(provider => provider.id === id) ? form : null;
+}
+
 function renderSettings() {
   const root = document.getElementById('providerSettings');
   if (!root || !state) return;
@@ -81,7 +106,11 @@ function renderSettings() {
     envExpanded = false;
     root.dataset.envInitialized = 'true';
   }
-  disposePickers();
+  // A late answer must not take away what is being typed.
+  const form = openProviderForm(root);
+  const focused = form?.contains(document.activeElement) ? document.activeElement : null;
+  if (!form) disposePickers();
+  presetPicker?.dispose(); presetPicker = null;
   root.innerHTML = '';
 
   const idPanel = document.createElement('div');
@@ -124,7 +153,9 @@ function renderSettings() {
       <button class="btn btn--sm" id="agentPresetAdd">${t('agent.add', 'Add')}</button>
     </div>
     <div class="agent-form hidden" id="agentProvForm" style="margin-top:12px"></div>`;
+  if (form) provPanel.querySelector('#agentProvForm').replaceWith(form);
   root.appendChild(provPanel);
+  focused?.focus({preventScroll: true});
 
   const list = provPanel.querySelector('#agentProvList');
   // Providers kept with a key that cannot be opened on this computer (another
@@ -343,6 +374,7 @@ function showProviderForm(panel, cfg) {
   modelFormVersions.set(form, formVersion);
   const isCurrentForm = () => form.isConnected && modelFormVersions.get(form) === formVersion;
   form.classList.remove('hidden');
+  form.dataset.providerId = cfg.id || '';
   const headerKeys = cfg.header_keys || [];
   const timeoutMinutes = cfg.timeout_seconds
     ? Number((Number(cfg.timeout_seconds) / 60).toFixed(2))
