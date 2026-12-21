@@ -493,12 +493,15 @@ func (workspace *consoleWorkspace) ActivateModuleVersionChannel(ctx context.Cont
 	return nil
 }
 
+var writeExportFile = (*os.File).Write
+
 type consoleDownloadWriter struct {
 	ctx       context.Context
 	file      *os.File
 	header    http.Header
 	status    int
 	errorBody bytes.Buffer
+	writeErr  error
 }
 
 func (writer *consoleDownloadWriter) Header() http.Header { return writer.header }
@@ -520,7 +523,11 @@ func (writer *consoleDownloadWriter) Write(payload []byte) (int, error) {
 		remaining := (16 << 10) - writer.errorBody.Len()
 		_, _ = writer.errorBody.Write(payload[:min(len(payload), remaining)])
 	}
-	return writer.file.Write(payload)
+	n, err := writeExportFile(writer.file, payload)
+	if err != nil {
+		writer.writeErr = err
+	}
+	return n, err
 }
 
 // ExportModuleVersion deliberately streams through handleDownloadModuleVersion
@@ -572,15 +579,17 @@ func (workspace *consoleWorkspace) ExportModuleVersionChannel(ctx context.Contex
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
+	if writer.writeErr != nil {
+		return "", fmt.Errorf("write export: %w", writer.writeErr)
+	}
 	if err := file.Sync(); err != nil {
 		return "", fmt.Errorf("flush export: %w", err)
 	}
 	if err := file.Close(); err != nil {
 		return "", fmt.Errorf("close export: %w", err)
 	}
-	info, err := os.Stat(absolute)
-	if err != nil || info.Size() == 0 {
-		return "", fmt.Errorf("backend produced an empty export")
+	if err := verifyFileSHA256(absolute, writer.header.Get("X-Multidex-Package-SHA256")); err != nil {
+		return "", fmt.Errorf("verify export: %w", err)
 	}
 	complete = true
 	return absolute, nil
