@@ -199,13 +199,19 @@ func (c *moduleCron) put(owner string, args map[string]interface{}) (cronJob, er
 		return cronJob{}, fmt.Errorf("at most %d schedules are allowed", cronMaxJobsPerModule)
 	}
 	job := cronJob{ID: id, Owner: owner, Schedule: schedule, To: to, Tool: tool, Args: payload, Enabled: enabled, NextRun: next}
-	if old, ok := c.jobs[id]; ok {
+	old, exists := c.jobs[id]
+	if exists {
 		job.LastRun = old.LastRun
 		job.LastOK = old.LastOK
 		job.LastError = old.LastError
 	}
 	c.jobs[id] = job
 	if err := c.saveLocked(); err != nil {
+		if exists {
+			c.jobs[id] = old
+		} else {
+			delete(c.jobs, id)
+		}
 		return cronJob{}, err
 	}
 	c.signal()
