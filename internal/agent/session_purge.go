@@ -42,8 +42,7 @@ func deletionTurnUncertain(turn Turn) bool {
 	return false
 }
 
-// answeredCallError reports an error the called application returned itself. The
-// bus marks every dispatched call, so the mark alone is not an unknown outcome.
+// answeredCallError: the bus marks every dispatched call, even one its app answered with an error.
 func answeredCallError(step ToolStep) bool {
 	if step.Request == nil || step.Request.Name != "apps.call" || step.Receipt == nil || step.Receipt.Error == nil {
 		return false
@@ -57,8 +56,7 @@ func answeredCallError(step ToolStep) bool {
 	return false
 }
 
-// nativeCallEnded reports that the turn which left a binding pending or suspect
-// is over. A binding that no saved turn explains stays unresolved.
+// nativeCallEnded finds the turn behind a pending or suspect binding; without one it stays unresolved.
 func nativeCallEnded(binding nativeBinding, turns []Turn) bool {
 	for index := len(turns) - 1; index >= 0; index-- {
 		turn := turns[index]

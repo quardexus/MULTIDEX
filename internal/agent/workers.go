@@ -156,8 +156,7 @@ func (s *Service) saveWorkerLocked(entry *workerEntry) error {
 	return nil
 }
 
-// saveWorkerOrLogLocked is for a job whose course no longer depends on this
-// save. Refused, it leaves the job not durable until its next save or a restart.
+// saveWorkerOrLogLocked is for a save that the job's next save or a restart makes up for.
 func (s *Service) saveWorkerOrLogLocked(entry *workerEntry) {
 	if err := s.saveWorkerLocked(entry); err != nil {
 		view := entry.record.View

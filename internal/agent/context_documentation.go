@@ -39,8 +39,7 @@ func contextLocalReadStep(turn Turn, step ToolStep, name string) bool {
 	return supported && sameContextJSON(contract, step.Intent.Contract)
 }
 
-// contextSavedLocalRead checks a local read against the contract saved with
-// it, which an app update may have replaced since.
+// contextSavedLocalRead checks a read against its saved contract, which an app update may have replaced.
 func contextSavedLocalRead(turn Turn, step ToolStep, name string) bool {
 	if turn.State == "running" || turn.Number == 0 || turn.ID == "" || turn.Revision == 0 ||
 		step.State != "completed" || step.FinishedAt == nil || step.FinishedAt.IsZero() || step.ID == "" || step.Revision == 0 || step.Revision > turn.Revision ||
