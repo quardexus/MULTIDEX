@@ -157,7 +157,7 @@ func (s *Server) handlePutSharingSettings(w http.ResponseWriter, r *http.Request
 		Enabled         *bool  `json:"enabled"`
 		DefaultStoreURL string `json:"default_store_url"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body); err != nil {
 		jsonErr(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -199,7 +199,7 @@ func (s *Server) handlePutSharingApp(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Shared bool `json:"shared"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil {
 		jsonErr(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -322,7 +322,7 @@ func (s *Server) handleP2PPeerCatalog(w http.ResponseWriter, r *http.Request) {
 		BaseURL string `json:"base_url"`
 		Channel string `json:"channel,omitempty"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body); err != nil {
 		jsonErr(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -392,7 +392,7 @@ func (s *Server) handleP2PPeerSnapshot(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		BaseURL string `json:"base_url"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body); err != nil {
 		jsonErr(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -440,7 +440,7 @@ func (s *Server) handleP2PPeerInstall(w http.ResponseWriter, r *http.Request) {
 		Sha256 string `json:"sha256"`
 		sourceDecision
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body); err != nil {
 		jsonErr(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -605,7 +605,7 @@ func (s *Server) handleRemoteCatalog(w http.ResponseWriter, r *http.Request) {
 		BaseURL string `json:"base_url"`
 		Channel string `json:"channel,omitempty"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body); err != nil {
 		jsonErr(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -775,7 +775,7 @@ func (s *Server) handleInstallRemote(w http.ResponseWriter, r *http.Request) {
 		Sha256 string `json:"sha256"`
 		sourceDecision
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body); err != nil {
 		jsonErr(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -925,7 +925,7 @@ func (s *Server) handlePullRemoteSource(w http.ResponseWriter, r *http.Request) 
 		Sha256 string `json:"sha256"`
 		sourceDecision
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body); err != nil {
 		jsonErr(w, err.Error(), http.StatusBadRequest)
 		return
 	}

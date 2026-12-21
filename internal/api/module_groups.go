@@ -45,7 +45,7 @@ func (s *Server) handleCreateModuleGroup(w http.ResponseWriter, r *http.Request)
 		Title string `json:"title"`
 		Order int    `json:"order,omitempty"`
 	}
-	decoder := json.NewDecoder(r.Body)
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&body); err != nil {
 		jsonErr(w, "invalid group: "+err.Error(), http.StatusBadRequest)
@@ -67,7 +67,7 @@ func (s *Server) handleUpdateModuleGroup(w http.ResponseWriter, r *http.Request)
 		Title string `json:"title"`
 		Order *int   `json:"order,omitempty"`
 	}
-	decoder := json.NewDecoder(r.Body)
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&body); err != nil {
 		jsonErr(w, "invalid group: "+err.Error(), http.StatusBadRequest)
@@ -101,7 +101,7 @@ func (s *Server) handlePutModuleGroup(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		GroupID string `json:"group_id"`
 	}
-	decoder := json.NewDecoder(r.Body)
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&body); err != nil {
 		jsonErr(w, "invalid group assignment: "+err.Error(), http.StatusBadRequest)

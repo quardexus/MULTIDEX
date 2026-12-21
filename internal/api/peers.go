@@ -287,7 +287,7 @@ func (s *Server) handlePairPeer(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		URL string `json:"url"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body); err != nil {
 		jsonErr(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -345,7 +345,7 @@ func (s *Server) handleConfirmPeer(w http.ResponseWriter, r *http.Request) {
 		Name   string `json:"name"`
 		Pubkey string `json:"pubkey"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body); err != nil {
 		jsonErr(w, err.Error(), http.StatusBadRequest)
 		return
 	}
