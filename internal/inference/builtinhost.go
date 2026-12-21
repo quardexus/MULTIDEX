@@ -137,14 +137,18 @@ type hostedVariantState struct {
 func (vs *hostedVariantState) markDownloaded() {
 	vs.State = "downloaded"
 	vs.Progress = 1
-	vs.Repairing = false
-	vs.RepairReason = ""
-	vs.RepairShardNumber = 0
-	vs.RepairShardCount = 0
+	vs.clearRepair()
 	vs.Downloaded = true
 	vs.LoadedContext = 0
 	vs.LoadedContextAtMS = 0
 	vs.LoadedContextEpoch = 0
+}
+
+func (vs *hostedVariantState) clearRepair() {
+	vs.Repairing = false
+	vs.RepairReason = ""
+	vs.RepairShardNumber = 0
+	vs.RepairShardCount = 0
 }
 
 func (vs *hostedVariantState) clearFailure() {
@@ -980,6 +984,7 @@ func (h *BuiltinHost) Start() (string, error) {
 // Close shuts the loopback server down and frees its port. Safe to call
 // multiple times; a later Start would bind afresh.
 func (h *BuiltinHost) Close() {
+	h.stopGen.Add(1) // queued starts stand down
 	// Signal first. A recovery restart may currently own engineLifecycleMu;
 	// closing its lifecycle channel makes the bounded backoff/readiness waits
 	// stand down before Close waits to reap the window process.
@@ -2527,19 +2532,13 @@ func (h *BuiltinHost) startVariantForEpochMode(variantID string, epoch uint64, c
 	// multi-gigabyte download whose shards are already cached on disk.
 	needDownload := !vs.Downloaded && !cacheOnly
 	vs.clearFailure()
+	vs.clearRepair()
 	h.setRecoveryLocked(vs, "load", "running", 1, 0)
 	if needDownload {
 		vs.State = "downloading"
 		vs.Progress = 0
 		vs.LoadedBytes = 0
 		vs.TotalBytes = v.Bytes
-		vs.Repairing = false
-		vs.RepairReason = ""
-		vs.RepairShardNumber = 0
-		vs.RepairShardCount = 0
-		vs.RepairReason = ""
-		vs.RepairShardNumber = 0
-		vs.RepairShardCount = 0
 	} else if cacheOnly {
 		// Do not trust the sticky Downloaded bit. The worker will re-open and
 		// verify every shard under cacheOnly before native loading begins.
@@ -2711,28 +2710,7 @@ func (h *BuiltinHost) applyProgress(variantID string, event map[string]interface
 			vs.RepairRevision = h.nextRecoveryRevisionLocked()
 		}
 	} else {
-		vs.RepairReason = ""
-		vs.RepairShardNumber = 0
-		vs.RepairShardCount = 0
-	}
-	if repairing {
-		reason, _ := event["repairReason"].(string)
-		index, indexOK := event["repairShardIndex"].(float64)
-		count, countOK := event["repairShardCount"].(float64)
-		if reason == "hash_mismatch" || reason == "size_mismatch" {
-			vs.RepairReason = reason
-		}
-		if indexOK && countOK && index >= 0 && count > 0 && index < count && count <= 128 {
-			vs.RepairShardNumber = int(index) + 1
-			vs.RepairShardCount = int(count)
-		}
-		if !wasRepairing {
-			vs.RepairRevision = h.nextRecoveryRevisionLocked()
-		}
-	} else {
-		vs.RepairReason = ""
-		vs.RepairShardNumber = 0
-		vs.RepairShardCount = 0
+		vs.clearRepair()
 	}
 	if vs.State == "loading" {
 		// Activation is ONE monotonic bar: the engine first re-verifies the
@@ -3418,13 +3396,7 @@ func (h *BuiltinHost) EvictVariantCache(ctx context.Context, variantID string) (
 	state.Progress = 0
 	state.LoadedBytes = 0
 	state.TotalBytes = 0
-	state.Repairing = false
-	state.RepairReason = ""
-	state.RepairShardNumber = 0
-	state.RepairShardCount = 0
-	state.RepairReason = ""
-	state.RepairShardNumber = 0
-	state.RepairShardCount = 0
+	state.clearRepair()
 	state.clearFailure()
 	state.Recovery = nil
 	state.Downloaded = false
