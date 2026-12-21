@@ -53,9 +53,10 @@ not deleted merely because its parent was cancelled: its own receipt records
 that effect. `side_effect` describes the current operation; inspect its child
 receipts for dependency effects. Unknown acquisition/persistence outcomes stay
 `unknown`; neither reconnecting nor repeating the same request repeats them.
-Interrupted operations and unreconciled leases require inspection rather than
-an automatic retry. Concurrent operations, archive sizes, child process
-execution and metadata all have independent bounds.
+Interrupted operations require inspection rather than an automatic retry.
+Leases of builds and preparations that stopped with the app end at the next
+start; leases of installed apps stay. Concurrent operations, archive sizes,
+child process execution and metadata all have independent bounds.
 
 Package requirements lock runtime versions separately from provider adapter
 versions. Installation resolves exact host target and runtime evidence before

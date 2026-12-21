@@ -13,6 +13,7 @@ import (
 	"github.com/quardexus/dexus/dockerclient"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -164,6 +165,7 @@ func Open(root string, options Options) (*Manager, error) {
 			cancel()
 			return nil, err
 		}
+		m.endStoppedWorkLeases()
 	} else if !errors.Is(err, os.ErrNotExist) {
 		cancel()
 		return nil, err
@@ -227,6 +229,19 @@ func (m *Manager) validateState() error {
 		}
 	}
 	return nil
+}
+
+// Leases of builds and preparations. Installed apps use other IDs.
+var workLeasePrefixes = []string{"build:", "dependencies:", "tooling-", "bootstrap-"}
+
+// endStoppedWorkLeases drops the leases of work that stopped with the previous
+// process: it could not release them, and nothing else ever would.
+func (m *Manager) endStoppedWorkLeases() {
+	for id := range m.state.Leases {
+		if slices.ContainsFunc(workLeasePrefixes, func(prefix string) bool { return strings.HasPrefix(id, prefix) }) {
+			delete(m.state.Leases, id)
+		}
+	}
 }
 
 func cloneState(s state) state {
