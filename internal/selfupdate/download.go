@@ -77,7 +77,8 @@ type stallGuard struct {
 	stalled atomic.Bool
 }
 
-func newStallGuard(body io.ReadCloser, cancel context.CancelFunc, limit time.Duration) *stallGuard {
+// NewStallGuard wraps a response body; cancel must end the request it belongs to.
+func NewStallGuard(body io.ReadCloser, cancel context.CancelFunc, limit time.Duration) io.ReadCloser {
 	g := &stallGuard{body: body, cancel: cancel, limit: limit}
 	g.timer = time.AfterFunc(limit, func() { g.stalled.Store(true); cancel() })
 	return g
@@ -274,7 +275,7 @@ func downloadVerifiedOnce(ctx context.Context, manifest Manifest, staged *os.Fil
 	if err != nil {
 		return fmt.Errorf("download update: %w", err)
 	}
-	body := newStallGuard(resp.Body, cancel, downloadStallLimit)
+	body := NewStallGuard(resp.Body, cancel, downloadStallLimit)
 	defer body.Close()
 	if resp.StatusCode != http.StatusOK {
 		err := fmt.Errorf("download update: unexpected HTTP status %s", resp.Status)

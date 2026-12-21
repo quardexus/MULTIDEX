@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/quardexus/multidex/internal/qboxstore"
+	"github.com/quardexus/multidex/internal/selfupdate"
 )
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -219,6 +220,18 @@ func ssrfSafeClient(allowLoopback bool, timeout time.Duration) *http.Client {
 	}
 }
 
+// No limit covers the whole transfer: a large package may take long on a slow link.
+var (
+	packageHeaderTimeout = 2 * time.Minute
+	packageStallLimit    = 2 * time.Minute
+)
+
+func packageDownloadClient(allowLoopback bool) *http.Client {
+	client := ssrfSafeClient(allowLoopback, 0)
+	client.Transport.(*http.Transport).ResponseHeaderTimeout = packageHeaderTimeout
+	return client
+}
+
 // downloadDexProgress fetches a .qbox to a temp file, reporting byte progress to
 // onProgress (nil to skip). A final call reports the completed byte count.
 func (s *Server) downloadDexProgress(ctx context.Context, downloadURL string, onProgress func(received, total int64)) (string, error) {
@@ -230,16 +243,18 @@ func (s *Server) downloadDexProgress(ctx context.Context, downloadURL string, on
 	if err := validateOutboundHost(parsed, allowLoopback); err != nil {
 		return "", err
 	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, downloadURL, nil)
 	if err != nil {
 		return "", err
 	}
-	client := ssrfSafeClient(allowLoopback, 2*time.Minute)
-	resp, err := client.Do(req)
+	resp, err := packageDownloadClient(allowLoopback).Do(req)
 	if err != nil {
 		return "", err
 	}
-	defer resp.Body.Close()
+	guard := selfupdate.NewStallGuard(resp.Body, cancel, packageStallLimit)
+	defer guard.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return "", fmt.Errorf("remote returned HTTP %d", resp.StatusCode)
 	}
@@ -249,13 +264,16 @@ func (s *Server) downloadDexProgress(ctx context.Context, downloadURL string, on
 		return "", err
 	}
 	tmpPath := tmp.Name()
-	defer tmp.Close()
 
-	var body io.Reader = resp.Body
+	var body io.Reader = guard
 	if onProgress != nil {
 		body = &progressReader{r: body, total: resp.ContentLength, onProgress: onProgress}
 	}
 	n, err := io.Copy(tmp, io.LimitReader(body, maxDexSize+1))
+	// Windows cannot remove a file that is still open.
+	if closeErr := tmp.Close(); err == nil {
+		err = closeErr
+	}
 	if err != nil {
 		_ = os.Remove(tmpPath)
 		return "", err
