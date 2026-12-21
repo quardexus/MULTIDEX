@@ -327,14 +327,14 @@ func (p *cliProvider) runCodexAppAttempt(ctx context.Context, system string, mes
 				cancel()
 				err = ctx.Err()
 				continue
+			// Closed on every exit, after the last event. Watching Done as well
+			// could miss a terminal event that is still queued.
 			case eventValue, ok := <-client.Notifications():
 				if !ok {
 					err = errors.Join(ErrIncompleteResponse, client.Err())
 					continue
 				}
 				event = eventValue
-			case <-client.Done():
-				err = errors.Join(ErrIncompleteResponse, client.Err())
 			}
 		}
 		terminal, err = state.apply(event)
