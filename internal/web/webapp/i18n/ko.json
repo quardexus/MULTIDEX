@@ -1364,7 +1364,7 @@
   "agent.stop_download_hint": "클릭하여 다운로드와 내장 엔진을 중지합니다",
   "agent.stop_engine_hint": "클릭하여 내장 엔진을 중지합니다",
   "agent.unload_stop_engine": "내장 엔진도 중지",
-  "agent.history_filter_ignore": "이전 아카이브 숨기기",
+  "agent.history_filter_ignore": "이전 아카이브 제외",
   "agent.history_filter_active": "이전 아카이브 표시",
   "agent.history_active_conversations": "개의 활성 대화",
   "agent.history_active_empty": "활성 대화가 없습니다",

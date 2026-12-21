@@ -1364,7 +1364,7 @@
   "agent.stop_download_hint": "クリックしてダウンロードと組み込みエンジンを停止",
   "agent.stop_engine_hint": "クリックして組み込みエンジンを停止",
   "agent.unload_stop_engine": "組み込みエンジンも停止する",
-  "agent.history_filter_ignore": "以前のアーカイブを隠す",
+  "agent.history_filter_ignore": "以前のアーカイブを非表示",
   "agent.history_filter_active": "以前のアーカイブを表示",
   "agent.history_active_conversations": "件の進行中の会話",
   "agent.history_active_empty": "進行中の会話はありません",
