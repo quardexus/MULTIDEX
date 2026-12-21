@@ -18,11 +18,26 @@ type ModuleConsoleInfo struct {
 	Features        []string `json:"features,omitempty"`
 }
 
+// ModuleVersionRef names one archived package exactly as a preview showed it.
+type ModuleVersionRef struct {
+	Version string `json:"version"`
+	Channel string `json:"channel"`
+	SHA256  string `json:"sha256,omitempty"`
+}
+
+// ModulePrunePreview is what deleting the old archived versions would remove.
+type ModulePrunePreview struct {
+	Delete []ModuleVersionRef `json:"delete"`
+	Size   int64              `json:"delete_size"`
+}
+
 // ModuleConsoleWorkspace is an optional extension exposing Protocol 1.1 module
 // console capabilities and archived version pruning.
 type ModuleConsoleWorkspace interface {
 	ModuleConsoleCapability(ctx context.Context, name string) (ModuleConsoleInfo, error)
-	PruneModuleVersions(ctx context.Context, name string, keep int) (int, error)
+	PreviewModuleVersionPrune(ctx context.Context, name string) (ModulePrunePreview, error)
+	// PruneModuleVersions deletes only the confirmed versions.
+	PruneModuleVersions(ctx context.Context, name string, confirmed []ModuleVersionRef) (int, error)
 }
 
 // MCPSettingsSnapshot exposes the loopback MCP listener, its 8 permission
@@ -183,6 +198,8 @@ type AgentStreamEvent struct {
 	Conversation AgentConversationDetail `json:"conversation"`
 	Done         bool                    `json:"done"`
 	Err          string                  `json:"err,omitempty"`
+	// unsent is the text of a turn the host refused to start.
+	unsent string
 }
 
 // AgentWorkspace is an optional extension enabling full [2 Agent] chat parity

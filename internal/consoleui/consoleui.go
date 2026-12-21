@@ -232,6 +232,12 @@ type moduleManagementMsg struct {
 	generation  uint64
 }
 
+type modulePrunePreviewMsg struct {
+	module  string
+	preview ModulePrunePreview
+	err     error
+}
+
 type moduleManagementActionMsg struct {
 	module string
 	action string
@@ -407,6 +413,7 @@ type confirmState struct {
 	source  RemoteSourceTrust
 	value   string
 	channel string
+	prune   []ModuleVersionRef
 }
 
 type model struct {
@@ -744,6 +751,9 @@ func (state model) Update(message tea.Msg) (tea.Model, tea.Cmd) { //nolint:gocyc
 		if message.ev.Err != "" {
 			state.lastError = message.ev.Err
 		}
+		if message.ev.unsent != "" && state.agent.composer == "" {
+			state.agent.composer = message.ev.unsent
+		}
 		if message.ev.Done {
 			state.agent.streaming = false
 			state.agent.streamCh = nil
@@ -801,6 +811,21 @@ func (state model) Update(message tea.Msg) (tea.Model, tea.Cmd) { //nolint:gocyc
 		state.moduleManagement[message.module] = message.snapshot
 		state.clampModuleManagementSelections(message.module)
 		state.lastError = message.actionError
+	case modulePrunePreviewMsg:
+		if message.err != nil {
+			state.setResult(message.err, "")
+			break
+		}
+		if len(message.preview.Delete) == 0 {
+			state.setResult(nil, "There are no old versions of "+message.module+" to delete")
+			break
+		}
+		state.confirm = &confirmState{
+			title: fmt.Sprintf("Delete %d old archived version(s) of %s (%s)? The active version and the newest in each channel stay.",
+				len(message.preview.Delete), message.module, formatBytes(message.preview.Size)),
+			action: "prune-versions", name: message.module, prune: message.preview.Delete,
+		}
+		state.lastError, state.notice = "", ""
 	case moduleManagementActionMsg:
 		if message.err != nil && message.input != nil {
 			state.input = message.input
@@ -965,11 +990,7 @@ func (state *model) setResult(err error, success string) {
 }
 
 func (state *model) clampSelection() {
-	if len(state.modules) == 0 {
-		state.selected = 0
-		return
-	}
-	state.selected = clamp(state.selected, 0, len(state.modules)-1)
+	state.selected = clamp(state.selected, 0, max(0, len(state.visibleModules())-1))
 }
 
 // replaceModules preserves the operator's selection by stable alias rather
@@ -982,10 +1003,10 @@ func (state *model) replaceModules(next []server.ModuleInfo) {
 	}
 	state.modules = next
 	if selectedName != "" {
-		for index := range next {
-			if next[index].Name == selectedName {
+		// selected indexes the filtered list the operator sees.
+		for index, module := range state.visibleModules() {
+			if module.Name == selectedName {
 				state.selected = index
-				state.clampSelection()
 				return
 			}
 		}
@@ -1213,7 +1234,7 @@ func (state model) handleModuleKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if state.adjustManagementSelection(1) {
 			return state, nil
 		}
-		if state.selected+1 < len(state.modules) {
+		if state.selected+1 < len(state.visibleModules()) {
 			state.selected++
 			state.logOffset = 0
 		}
@@ -1359,20 +1380,6 @@ func (state model) handleModuleKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		state.tab = tabVersions
 		return state, state.refreshCurrentManagementPane()
 	case "p":
-		if state.tab == tabVersions {
-			if current, ok := state.current(); ok {
-				if cw, okCW := state.moduleConsoleWorkspace(); okCW {
-					return state, state.command(func(ctx context.Context) tea.Msg {
-						deleted, err := cw.PruneModuleVersions(ctx, current.Name, 1)
-						if err != nil {
-							return moduleManagementActionMsg{module: current.Name, action: "prune", err: err}
-						}
-						return moduleManagementActionMsg{module: current.Name, action: "prune", detail: fmt.Sprintf("pruned %d old version(s)", deleted)}
-					})
-				}
-			}
-			break
-		}
 		if _, ok := state.managementWorkspace(); !ok {
 			break
 		}
@@ -1387,6 +1394,17 @@ func (state model) handleModuleKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "d":
 		if state.tab == tabPermissions {
 			return state.decideCurrentConsent(false)
+		}
+		if state.tab == tabVersions {
+			current, ok := state.current()
+			cw, okCW := state.moduleConsoleWorkspace()
+			if !ok || !okCW {
+				break
+			}
+			return state, state.command(func(ctx context.Context) tea.Msg {
+				preview, err := cw.PreviewModuleVersionPrune(ctx, current.Name)
+				return modulePrunePreviewMsg{module: current.Name, preview: preview, err: err}
+			})
 		}
 	}
 	return state, nil
@@ -2327,6 +2345,19 @@ func (state model) handleConfirmKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 				return packageMsg{action: "remote-install", name: confirm.remote.Name, err: err}
 			})
 		}
+		if confirm.action == "prune-versions" {
+			cw, ok := state.moduleConsoleWorkspace()
+			if !ok {
+				return state, nil
+			}
+			return state, state.command(func(ctx context.Context) tea.Msg {
+				deleted, err := cw.PruneModuleVersions(ctx, confirm.name, confirm.prune)
+				if err != nil {
+					return moduleManagementActionMsg{module: confirm.name, action: "prune", err: err}
+				}
+				return moduleManagementActionMsg{module: confirm.name, action: "prune", detail: fmt.Sprintf("deleted %d old version(s)", deleted)}
+			})
+		}
 		if confirm.action == "uninstall" {
 			return state, state.command(func(ctx context.Context) tea.Msg {
 				err := workspace.UninstallModule(ctx, confirm.name)
@@ -2436,7 +2467,7 @@ func (state model) footer() string {
 	case screenModules:
 		text = " ↑↓ select · s start/stop · a autostart · ←→ pane · o config · g group · v versions · p API"
 		if state.tab == tabVersions {
-			text += " · e export"
+			text += " · e export · d delete old"
 		}
 		if current, ok := state.current(); ok && moduleInteractive(current) && state.tab < tabConfig {
 			text += " · enter CLI"
@@ -2508,7 +2539,7 @@ func (state model) compactModules(width, height int) string {
 			status = state.spin() + " " + strings.ToUpper(state.busyAction)
 		}
 		lines = append(lines, selected.Render(consoletext.Line(current.Name+"  "+status, innerWidth)))
-		lines = append(lines, dim.Render(fmt.Sprintf("Library entry %d of %d", state.selected+1, len(state.modules))))
+		lines = append(lines, dim.Render(fmt.Sprintf("Library entry %d of %d", state.selected+1, len(state.visibleModules()))))
 		if innerHeight > 3 {
 			lines = append(lines, "", consoletext.Line(current.LastError, innerWidth))
 		}

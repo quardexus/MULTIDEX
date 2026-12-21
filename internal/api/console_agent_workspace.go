@@ -35,28 +35,28 @@ func (workspace *consoleWorkspace) ModuleConsoleCapability(ctx context.Context, 
 	}, nil
 }
 
-func (workspace *consoleWorkspace) PruneModuleVersions(ctx context.Context, name string, _ int) (int, error) {
-	var preview struct {
-		Delete []pruneRequestItem `json:"delete"`
-	}
-	if err := invokeConsoleRead(ctx, "/api/v1/modules/"+name+"/versions/prune",
+func (workspace *consoleWorkspace) PreviewModuleVersionPrune(ctx context.Context, name string) (consoleui.ModulePrunePreview, error) {
+	var preview consoleui.ModulePrunePreview
+	err := invokeConsoleRead(ctx, "/api/v1/modules/"+name+"/versions/prune",
 		func(r *http.Request) { r.SetPathValue("name", name) },
 		workspace.server.handleModuleVersionPrunePreview,
 		&preview,
-	); err != nil {
-		return 0, err
-	}
-	if len(preview.Delete) == 0 {
+	)
+	return preview, err
+}
+
+func (workspace *consoleWorkspace) PruneModuleVersions(ctx context.Context, name string, confirmed []consoleui.ModuleVersionRef) (int, error) {
+	if len(confirmed) == 0 {
 		return 0, nil
 	}
 	if err := invokeConsoleHandler(ctx, http.MethodPost, "/api/v1/modules/"+name+"/versions/prune",
-		map[string]interface{}{"versions": preview.Delete},
+		map[string]interface{}{"versions": confirmed},
 		func(r *http.Request) { r.SetPathValue("name", name) },
 		workspace.server.handleModuleVersionPrune,
 	); err != nil {
 		return 0, err
 	}
-	return len(preview.Delete), nil
+	return len(confirmed), nil
 }
 
 func (workspace *consoleWorkspace) MCPSettings(_ context.Context) (consoleui.MCPSettingsSnapshot, error) {
@@ -250,6 +250,10 @@ func (workspace *consoleWorkspace) StartAgentTurn(ctx context.Context, req conso
 	})
 	if err != nil {
 		return err
+	}
+	// The first event tells the console that the turn was accepted.
+	if onEvent != nil {
+		onEvent(consoleui.AgentStreamEvent{})
 	}
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()

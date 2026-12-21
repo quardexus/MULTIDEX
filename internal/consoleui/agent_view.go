@@ -321,6 +321,11 @@ func (state model) handleAgentKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if text == "" {
 			return state, nil
 		}
+		// One turn at a time: a second stream would detach the running one.
+		if state.agent.streaming {
+			state.setResult(nil, "A turn is running. Ctrl+X stops it.")
+			return state, nil
+		}
 		prov, _ := state.currentAgentProvider()
 		convID := ""
 		if state.agent.active != nil {
@@ -343,19 +348,25 @@ func (state model) handleAgentKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			if req.ConversationID == "" {
 				created, err := aw.CreateConversation(ctx, "")
 				if err != nil {
-					ch <- AgentStreamEvent{Done: true, Err: err.Error()}
+					ch <- AgentStreamEvent{Done: true, Err: err.Error(), unsent: text}
 					return nil
 				}
 				req.ConversationID = created.ID
 			}
+			started := false
 			err := aw.StartAgentTurn(ctx, req, func(ev AgentStreamEvent) {
+				started = true
 				select {
 				case ch <- ev:
 				case <-ctx.Done():
 				}
 			})
 			if err != nil {
-				ch <- AgentStreamEvent{Done: true, Err: err.Error()}
+				event := AgentStreamEvent{Done: true, Err: err.Error()}
+				if !started {
+					event.unsent = text
+				}
+				ch <- event
 			}
 			return nil
 		})
