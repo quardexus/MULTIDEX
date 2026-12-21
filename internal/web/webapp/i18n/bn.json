@@ -1007,6 +1007,7 @@
   "agent.delete_model": "ডাউনলোড করা মডেল মুছুন",
   "agent.deleting_model": "মডেল মোছা হচ্ছে…",
   "agent.delete_model_confirm": "{model}-এর ডাউনলোড করা ফাইল মুছবেন? লোড করা মডেল মেমরি থেকে সরানো হবে। পরে আবার ডাউনলোড করতে পারবেন।",
+  "agent.delete_model_generating": "বিল্ট-ইন ইঞ্জিন এখন উত্তর তৈরি করছে। শেষ হলে মডেলটি মুছুন।",
   "agent.history_delete_all": "সব মুছুন",
   "agent.history_actions": "ইতিহাসের কাজ (ডান ক্লিক)",
   "agent.history_delete_all_confirm": "ইতিহাস থেকে সব কথোপকথন ({count}) মুছবেন? চলমান ও নির্ধারিত কাজসহ কথোপকথন থেকে যাবে।",

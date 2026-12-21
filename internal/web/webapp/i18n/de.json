@@ -1007,6 +1007,7 @@
   "agent.delete_model": "Heruntergeladenes Modell löschen",
   "agent.deleting_model": "Modell wird gelöscht…",
   "agent.delete_model_confirm": "Heruntergeladene Dateien für {model} löschen? Ein geladenes Modell wird entladen. Du kannst es erneut herunterladen.",
+  "agent.delete_model_generating": "Die integrierte Engine erzeugt gerade eine Antwort. Lösche das Modell, wenn sie fertig ist.",
   "agent.history_delete_all": "Alle löschen",
   "agent.history_actions": "Verlaufsaktionen (Rechtsklick)",
   "agent.history_delete_all_confirm": "Alle Gespräche ({count}) aus dem Verlauf löschen? Laufende Gespräche und Gespräche mit Zeitplänen bleiben erhalten.",

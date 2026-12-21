@@ -1007,6 +1007,7 @@
   "agent.delete_model": "ダウンロード済みモデルを削除",
   "agent.deleting_model": "モデルを削除中…",
   "agent.delete_model_confirm": "{model} のダウンロード済みファイルを削除しますか？読み込み済みのモデルはメモリから解放されます。後で再ダウンロードできます。",
+  "agent.delete_model_generating": "組み込みエンジンが応答を生成しています。完了してからモデルを削除してください。",
   "agent.history_delete_all": "すべて削除",
   "agent.history_actions": "履歴の操作（右クリック）",
   "agent.history_delete_all_confirm": "履歴の会話（{count} 件）をすべて削除しますか？実行中の会話とスケジュールがある会話は残ります。",

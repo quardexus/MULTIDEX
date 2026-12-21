@@ -1007,6 +1007,7 @@
   "agent.delete_model": "Excluir modelo baixado",
   "agent.deleting_model": "Excluindo modelo…",
   "agent.delete_model_confirm": "Excluir os arquivos baixados de {model}? O modelo carregado será descarregado da memória. Você poderá baixá-lo novamente.",
+  "agent.delete_model_generating": "O mecanismo integrado está gerando uma resposta. Exclua o modelo quando ele terminar.",
   "agent.history_delete_all": "Excluir tudo",
   "agent.history_actions": "Ações do histórico (clique direito)",
   "agent.history_delete_all_confirm": "Excluir todas as conversas ({count}) do histórico? Conversas em andamento e com tarefas agendadas serão mantidas.",

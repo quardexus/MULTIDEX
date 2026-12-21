@@ -859,6 +859,9 @@ var ErrBuiltinEngineProfileInUse = errors.New("ENGINE_UDF_IN_USE")
 // without replacing its actionable user-facing cause.
 var ErrBuiltinEngineStartBlocked = errors.New("BUILTIN_ENGINE_START_BLOCKED")
 
+// ErrBuiltinGenerating refuses a deletion that would cut a running reply short.
+var ErrBuiltinGenerating = errors.New("the built-in engine is generating a reply; delete the model when it finishes")
+
 // The engine page, not the model, is why an engine request was not served:
 // it was not connected for the request's epoch, or it dropped its stream
 // while the request was pending. A chat call ends as BuiltinUnavailableError.
@@ -3343,6 +3346,12 @@ func (h *BuiltinHost) EvictVariantCache(ctx context.Context, variantID string) (
 	if !found {
 		return 0, fmt.Errorf("unknown built-in variant %q", variantID)
 	}
+	// The worker stops everything it runs before it deletes, replies included.
+	releaseSlot, free := h.generationGate.tryAcquire()
+	if !free {
+		return 0, ErrBuiltinGenerating
+	}
+	defer releaseSlot()
 	epoch := h.engineEpoch.Load()
 	h.loadMu.Lock()
 	state := h.vstate[variant.ID]

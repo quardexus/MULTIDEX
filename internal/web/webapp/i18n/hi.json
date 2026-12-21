@@ -1007,6 +1007,7 @@
   "agent.delete_model": "डाउनलोड किया गया मॉडल हटाएँ",
   "agent.deleting_model": "मॉडल हटाया जा रहा है…",
   "agent.delete_model_confirm": "क्या {model} की डाउनलोड की गई फ़ाइलें हटाएँ? लोड किया गया मॉडल मेमोरी से हट जाएगा। आप इसे फिर डाउनलोड कर सकते हैं।",
+  "agent.delete_model_generating": "बिल्ट-इन इंजन अभी उत्तर बना रहा है। पूरा होने पर मॉडल हटाएँ।",
   "agent.history_delete_all": "सभी हटाएँ",
   "agent.history_actions": "इतिहास की कार्रवाइयाँ (राइट-क्लिक)",
   "agent.history_delete_all_confirm": "इतिहास से सभी बातचीत ({count}) हटाएँ? चल रही बातचीत और निर्धारित कार्यों वाली बातचीत बनी रहेंगी।",

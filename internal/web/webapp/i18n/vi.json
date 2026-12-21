@@ -1007,6 +1007,7 @@
   "agent.delete_model": "Xóa mô hình đã tải",
   "agent.deleting_model": "Đang xóa mô hình…",
   "agent.delete_model_confirm": "Xóa các tệp đã tải của {model}? Mô hình đang được nạp sẽ được giải phóng khỏi bộ nhớ. Bạn có thể tải lại sau.",
+  "agent.delete_model_generating": "Động cơ tích hợp đang tạo câu trả lời. Hãy xóa mô hình khi hoàn tất.",
   "agent.history_delete_all": "Xóa tất cả",
   "agent.history_actions": "Thao tác lịch sử (nhấp chuột phải)",
   "agent.history_delete_all_confirm": "Xóa tất cả cuộc trò chuyện ({count}) khỏi lịch sử? Các cuộc trò chuyện đang chạy và có lịch tác vụ sẽ được giữ lại.",

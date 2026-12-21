@@ -1007,6 +1007,7 @@
   "agent.delete_model": "Supprimer le modèle téléchargé",
   "agent.deleting_model": "Suppression du modèle…",
   "agent.delete_model_confirm": "Supprimer les fichiers téléchargés de {model} ? Le modèle chargé sera déchargé. Vous pourrez le télécharger à nouveau.",
+  "agent.delete_model_generating": "Le moteur intégré génère une réponse. Supprimez le modèle une fois qu’il aura terminé.",
   "agent.history_delete_all": "Tout supprimer",
   "agent.history_actions": "Actions de l’historique (clic droit)",
   "agent.history_delete_all_confirm": "Supprimer toutes les conversations ({count}) de l’historique ? Les conversations en cours et celles avec des tâches planifiées seront conservées.",

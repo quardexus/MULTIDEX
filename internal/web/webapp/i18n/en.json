@@ -1007,6 +1007,7 @@
   "agent.delete_model": "Delete downloaded model",
   "agent.deleting_model": "Deleting model…",
   "agent.delete_model_confirm": "Delete the downloaded files for {model}? A loaded model will be unloaded. You can download it again.",
+  "agent.delete_model_generating": "The built-in engine is generating a reply. Delete the model when it finishes.",
   "agent.history_delete_all": "Delete all",
   "agent.history_actions": "History actions (right-click)",
   "agent.history_delete_all_confirm": "Delete all conversations ({count}) from history? Running conversations and conversations with schedules will remain.",

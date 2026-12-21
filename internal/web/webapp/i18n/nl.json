@@ -1007,6 +1007,7 @@
   "agent.delete_model": "Gedownload model verwijderen",
   "agent.deleting_model": "Model verwijderen…",
   "agent.delete_model_confirm": "Gedownloade bestanden van {model} verwijderen? Een geladen model wordt uit het geheugen verwijderd. Je kunt het opnieuw downloaden.",
+  "agent.delete_model_generating": "De ingebouwde engine genereert een antwoord. Verwijder het model als dat klaar is.",
   "agent.history_delete_all": "Alles verwijderen",
   "agent.history_actions": "Geschiedenisacties (rechtsklikken)",
   "agent.history_delete_all_confirm": "Alle gesprekken ({count}) uit de geschiedenis verwijderen? Actieve gesprekken en gesprekken met geplande taken blijven behouden.",

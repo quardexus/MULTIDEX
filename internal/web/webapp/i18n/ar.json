@@ -1007,6 +1007,7 @@
   "agent.delete_model": "حذف النموذج الذي تم تنزيله",
   "agent.deleting_model": "جارٍ حذف النموذج…",
   "agent.delete_model_confirm": "هل تريد حذف ملفات {model} التي تم تنزيلها؟ سيُفرغ النموذج المحمّل من الذاكرة. يمكنك تنزيله مجددًا.",
+  "agent.delete_model_generating": "المحرك المدمج يُنشئ ردًا الآن. احذف النموذج عند انتهائه.",
   "agent.history_delete_all": "حذف الكل",
   "agent.history_actions": "إجراءات السجل (نقرة يمين)",
   "agent.history_delete_all_confirm": "هل تريد حذف جميع المحادثات ({count}) من السجل؟ ستبقى المحادثات الجارية والمحادثات ذات المهام المجدولة.",

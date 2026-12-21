@@ -1007,6 +1007,7 @@
   "agent.delete_model": "Usuń pobrany model",
   "agent.deleting_model": "Usuwanie modelu…",
   "agent.delete_model_confirm": "Usunąć pobrane pliki modelu {model}? Załadowany model zostanie usunięty z pamięci. Możesz pobrać go ponownie.",
+  "agent.delete_model_generating": "Wbudowany silnik generuje odpowiedź. Usuń model, gdy skończy.",
   "agent.history_delete_all": "Usuń wszystko",
   "agent.history_actions": "Działania historii (prawy przycisk myszy)",
   "agent.history_delete_all_confirm": "Usunąć wszystkie rozmowy ({count}) z historii? Trwające rozmowy i rozmowy z harmonogramami zostaną zachowane.",

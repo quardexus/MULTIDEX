@@ -1007,6 +1007,7 @@
   "agent.delete_model": "删除已下载的模型",
   "agent.deleting_model": "正在删除模型…",
   "agent.delete_model_confirm": "删除 {model} 已下载的文件吗？已加载的模型将从内存中卸载。之后可以重新下载。",
+  "agent.delete_model_generating": "内置引擎正在生成回复。请在完成后删除模型。",
   "agent.history_delete_all": "全部删除",
   "agent.history_actions": "历史记录操作（右键）",
   "agent.history_delete_all_confirm": "删除历史记录中的全部 {count} 个对话吗？正在运行和包含计划任务的对话将保留。",

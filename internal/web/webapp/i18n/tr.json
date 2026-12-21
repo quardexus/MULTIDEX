@@ -1007,6 +1007,7 @@
   "agent.delete_model": "İndirilen modeli sil",
   "agent.deleting_model": "Model siliniyor…",
   "agent.delete_model_confirm": "{model} için indirilen dosyalar silinsin mi? Yüklü model bellekten kaldırılacak. Daha sonra yeniden indirebilirsiniz.",
+  "agent.delete_model_generating": "Yerleşik motor şu anda bir yanıt üretiyor. Bitince modeli silin.",
   "agent.history_delete_all": "Tümünü sil",
   "agent.history_actions": "Geçmiş işlemleri (sağ tıklama)",
   "agent.history_delete_all_confirm": "Tüm konuşmalar ({count}) geçmişten silinsin mi? Devam eden ve zamanlanmış görevleri olan konuşmalar korunur.",

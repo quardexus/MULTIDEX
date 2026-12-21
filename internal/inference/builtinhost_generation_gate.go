@@ -74,6 +74,17 @@ func (g *hostedGenerationGate) acquire(ctx context.Context, onQueued func(positi
 	return nil, true, ctx.Err()
 }
 
+// tryAcquire takes the slot only when nobody owns or awaits it.
+func (g *hostedGenerationGate) tryAcquire() (release func(), free bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.held {
+		return nil, false
+	}
+	g.held = true
+	return g.releaser(), true
+}
+
 // leave removes a waiter that will not use the slot. If the slot was already
 // handed to it, it is passed straight on so the line never stalls behind a
 // caller that has left.

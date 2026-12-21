@@ -1007,6 +1007,7 @@
   "agent.delete_model": "Elimina modello scaricato",
   "agent.deleting_model": "Eliminazione del modello…",
   "agent.delete_model_confirm": "Eliminare i file scaricati di {model}? Il modello caricato verrà scaricato dalla memoria. Potrai scaricarlo di nuovo.",
+  "agent.delete_model_generating": "Il motore integrato sta generando una risposta. Elimina il modello quando ha finito.",
   "agent.history_delete_all": "Elimina tutto",
   "agent.history_actions": "Azioni cronologia (clic destro)",
   "agent.history_delete_all_confirm": "Eliminare tutte le conversazioni ({count}) dalla cronologia? Le conversazioni in corso e quelle con attività pianificate verranno conservate.",

@@ -1007,6 +1007,7 @@
   "agent.delete_model": "다운로드한 모델 삭제",
   "agent.deleting_model": "모델 삭제 중…",
   "agent.delete_model_confirm": "{model}의 다운로드한 파일을 삭제할까요? 로드된 모델은 메모리에서 해제됩니다. 나중에 다시 다운로드할 수 있습니다.",
+  "agent.delete_model_generating": "내장 엔진이 응답을 생성하고 있습니다. 완료된 후 모델을 삭제하세요.",
   "agent.history_delete_all": "모두 삭제",
   "agent.history_actions": "기록 작업 (마우스 오른쪽 버튼)",
   "agent.history_delete_all_confirm": "기록에서 모든 대화({count}개)를 삭제할까요? 실행 중이거나 예약 작업이 있는 대화는 유지됩니다.",

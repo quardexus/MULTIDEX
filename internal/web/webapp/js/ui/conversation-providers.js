@@ -709,7 +709,7 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
       // Invalidate the proven cached fact only after the engine acknowledges.
       const saved = state?.builtin?.variants?.find(v=>v.id===variant.id);
       if (saved) Object.assign(saved,{downloaded:false,state:'idle',active:false,progress:0});
-    } catch (error) { report(formatFriendlyError(error, t)); }
+    } catch (error) { report(error?.code === 'builtin_generating' ? t('agent.delete_model_generating') : formatFriendlyError(error, t)); }
     finally { command = null; paintNative(); void refreshNative(); }
   }
   async function prepareBuiltin(route, {isCancelled} = {}) {

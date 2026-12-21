@@ -303,6 +303,10 @@ func (s *Server) handleAgentBuiltinCacheDelete(w http.ResponseWriter, r *http.Re
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 	defer cancel()
 	deleted, err := host.DeleteVariantCache(ctx, req.Variant)
+	if errors.Is(err, inference.ErrBuiltinGenerating) {
+		jsonStatus(w, http.StatusConflict, map[string]interface{}{"code": "builtin_generating", "error": "Cannot delete built-in model: " + err.Error()})
+		return
+	}
 	if err != nil {
 		jsonErr(w, "Cannot delete built-in model: "+err.Error(), http.StatusConflict)
 		return

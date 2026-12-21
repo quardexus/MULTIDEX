@@ -1007,6 +1007,7 @@
   "agent.delete_model": "Hapus model yang diunduh",
   "agent.deleting_model": "Menghapus model…",
   "agent.delete_model_confirm": "Hapus berkas unduhan {model}? Model yang dimuat akan dikeluarkan dari memori. Anda dapat mengunduhnya lagi.",
+  "agent.delete_model_generating": "Mesin bawaan sedang membuat jawaban. Hapus model setelah selesai.",
   "agent.history_delete_all": "Hapus semua",
   "agent.history_actions": "Tindakan riwayat (klik kanan)",
   "agent.history_delete_all_confirm": "Hapus semua percakapan ({count}) dari riwayat? Percakapan yang berjalan dan yang memiliki jadwal akan tetap disimpan.",
