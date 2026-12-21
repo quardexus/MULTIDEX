@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -189,11 +190,14 @@ func validNativeTurnRefs(refs []nativeTurnRef) bool {
 }
 
 // nativeSlot serializes one conversation's native calls of one CLI kind and
-// caches its binding. The binding is read and changed only with mu held.
+// caches its saved binding. The binding is read and changed only with mu held.
 type nativeSlot struct {
 	mu      sync.Mutex
 	loaded  bool
 	binding *nativeBinding
+	// unsaved is what a finished call left when the disk refused it. It is
+	// saved before the next call; until then binding stays the saved state.
+	unsaved *nativeBinding
 }
 
 func newNativeBinding(kind string) *nativeBinding {
@@ -359,12 +363,32 @@ func (s *Service) loadNativeSlot(sessionID, kind string, slot *nativeSlot) {
 	slot.binding = s.store.loadNativeBinding(sessionID, kind)
 }
 
-// commitNativeBinding persists a binding from a model call. It is called with
-// the slot held and no lifetime gate, and never writes after Close.
-func (s *Service) commitNativeBinding(sessionID string, binding *nativeBinding) error {
+// saveNativeSlot persists a binding from a model call and only then makes it
+// the slot's state. It is called with the slot held and no lifetime gate, and
+// never writes after Close.
+func (s *Service) saveNativeSlot(sessionID string, slot *nativeSlot, binding *nativeBinding) error {
 	s.admissions.RLock()
 	defer s.admissions.RUnlock()
-	return s.commitNativeBindingAdmitted(sessionID, binding)
+	return s.saveNativeSlotAdmitted(sessionID, slot, binding)
+}
+
+func (s *Service) saveNativeSlotAdmitted(sessionID string, slot *nativeSlot, binding *nativeBinding) error {
+	if err := s.commitNativeBindingAdmitted(sessionID, binding); err != nil {
+		return err
+	}
+	saved := cloneNativeBinding(*binding)
+	slot.binding, slot.unsaved = &saved, nil
+	return nil
+}
+
+// keepUnsavedNative holds a finished call's state after a failed save. The call
+// itself does not fail: the saved pending state is safe even after a restart.
+func (s *Service) keepUnsavedNative(sessionID string, slot *nativeSlot, binding *nativeBinding, err error) {
+	unsaved := cloneNativeBinding(*binding)
+	slot.unsaved = &unsaved
+	if !s.isClosed() {
+		log.Printf("Native session state of %s was not saved; it is retried before the next call: %v", sessionID, err)
+	}
 }
 
 // commitNativeBindingAdmitted requires the lifetime gate to be held by the

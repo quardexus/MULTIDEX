@@ -318,6 +318,11 @@ func (s *Service) completeNative(ctx context.Context, conv *conversation, run *a
 	flow, history := cloneFlowPin(conv.meta.Flow), append([]Turn(nil), conv.turns...)
 	conv.mu.Unlock()
 	s.loadNativeSlot(sessionID, kind, slot)
+	if slot.unsaved != nil {
+		if err := s.saveNativeSlot(sessionID, slot, slot.unsaved); err != nil {
+			return inference.Result{}, nativeSaveError(ctx, err)
+		}
+	}
 	if run.native == nil && run.quotaNative == nil {
 		s.recoverInterruptedNative(sessionID, slot.binding, prev, queue)
 	}
@@ -738,8 +743,7 @@ func (s *Service) completeNative(ctx context.Context, conv *conversation, run *a
 			if nativeUndeliveredTurnSafe(conv, run, turn.ID) {
 				binding.State, binding.PendingTurnID = nativeStateUnsubmitted, turn.ID
 				binding.ReanchorRoot = binding.ReanchorRoot || origin != nil
-				slot.binding = binding
-				if saveErr := s.commitNativeBinding(sessionID, binding); saveErr != nil {
+				if saveErr := s.saveNativeSlot(sessionID, slot, binding); saveErr != nil {
 					return inference.Result{}, saveErr
 				}
 				return inference.Result{}, &Error{Code: "native_unsubmitted", Detail: "native input was not sent: " + err.Error()}
@@ -764,7 +768,6 @@ func (s *Service) completeNative(ctx context.Context, conv *conversation, run *a
 		}
 	}
 	binding.State, binding.PendingTurnID = nativeStatePending, turn.ID
-	slot.binding = binding
 	native.OnID = func(id string) error {
 		if origin != nil && id != origin.Descriptor.Ref.ID {
 			return &Error{Code: "native_resume", Detail: "provider returned a different session identity"}
@@ -779,13 +782,10 @@ func (s *Service) completeNative(ctx context.Context, conv *conversation, run *a
 		}
 		binding.NativeID = id
 		binding.State, binding.PendingTurnID = nativeStatePending, turn.ID
-		return s.commitNativeBinding(sessionID, binding)
+		return s.saveNativeSlot(sessionID, slot, binding)
 	}
-	if err := s.commitNativeBinding(sessionID, binding); err != nil {
-		if ctx.Err() != nil {
-			return inference.Result{}, ctx.Err()
-		}
-		return inference.Result{}, &Error{Code: "storage", Detail: "record native session: " + err.Error()}
+	if err := s.saveNativeSlot(sessionID, slot, binding); err != nil {
+		return inference.Result{}, nativeSaveError(ctx, err)
 	}
 	request.Native = native
 	assembly := ContextAssembly{Strategy: "full/1"}
@@ -832,7 +832,7 @@ func (s *Service) completeNative(ctx context.Context, conv *conversation, run *a
 	if kind == "codex" && !native.RetryBootstrap && len(native.BootstrapMessages) != 0 && (native.Action == inference.NativeActionCreate || outcome != nil && outcome.Reseeded) {
 		quotaBootstrap = native.BootstrapMessages
 	}
-	if retained, quotaErr := s.retainQuotaNative(ctx, sessionID, run, turn, binding, native, original, quotaBootstrap, result, err, steering.uncertain || steering.failure != nil || len(additional) > 0); retained {
+	if retained, quotaErr := s.retainQuotaNative(ctx, sessionID, run, turn, slot, binding, native, original, quotaBootstrap, result, err, steering.uncertain || steering.failure != nil || len(additional) > 0); retained {
 		return result, quotaErr
 	} else {
 		err = quotaErr
@@ -900,7 +900,9 @@ func (s *Service) completeNative(ctx context.Context, conv *conversation, run *a
 				binding.Carried = recovery.Turns
 			}
 		}
-		_ = s.commitNativeBinding(sessionID, binding)
+		if saveErr := s.saveNativeSlot(sessionID, slot, binding); saveErr != nil {
+			s.keepUnsavedNative(sessionID, slot, binding, saveErr)
+		}
 		return result, err
 	}
 	if reanchor {
@@ -945,8 +947,17 @@ func (s *Service) completeNative(ctx context.Context, conv *conversation, run *a
 	}
 	run.native = &nativeCursor{kind: kind, sentLen: len(original), prefixSHA: messagesSHA256(original), lastReply: result.Text, factsSHA: factsSHA, planSHA: planSHA, compacted: outcome.Compacted}
 	run.quotaNative = nil
-	_ = s.commitNativeBinding(sessionID, binding)
+	if saveErr := s.saveNativeSlot(sessionID, slot, binding); saveErr != nil {
+		s.keepUnsavedNative(sessionID, slot, binding, saveErr)
+	}
 	return result, nil
+}
+
+func nativeSaveError(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return &Error{Code: "storage", Detail: "record native session: " + err.Error()}
 }
 
 // finalizeNativeBinding runs when a turn has its final state and before the
@@ -970,9 +981,14 @@ func (s *Service) finalizeNativeBinding(conv *conversation, run *activeTurn, fin
 	slot.mu.Lock()
 	defer slot.mu.Unlock()
 	binding := slot.binding
+	if slot.unsaved != nil {
+		binding = slot.unsaved
+	}
 	if binding == nil || binding.State != nativeStatePending && binding.State != nativeStateInterrupted && binding.State != nativeStateUnsubmitted || binding.PendingTurnID != final.ID {
 		return
 	}
+	settled := cloneNativeBinding(*binding)
+	binding = &settled
 	binding.PendingTurnID, binding.Recovery = "", nil
 	if binding.State == nativeStateUnsubmitted && nativeUnsubmittedTurn(&final) {
 		binding.Delivered = &nativeDelivered{TurnNumber: final.Number, TurnID: final.ID, LastCallID: final.CompletionID, HostStateSHA256: nativeTurnDigest(final)}
@@ -986,5 +1002,7 @@ func (s *Service) finalizeNativeBinding(conv *conversation, run *activeTurn, fin
 		binding.State = nativeStateSuspect
 	}
 	run.native = nil
-	_ = s.commitNativeBindingAdmitted(sessionID, binding)
+	if err := s.saveNativeSlotAdmitted(sessionID, slot, binding); err != nil {
+		s.keepUnsavedNative(sessionID, slot, binding, err)
+	}
 }

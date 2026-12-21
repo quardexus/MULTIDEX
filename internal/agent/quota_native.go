@@ -58,7 +58,7 @@ func quotaRetryDelta(p *quotaNativeRetry, original []inference.Message) ([]infer
 // Called with the native slot held, after the adapter closed its steer handle.
 // A typed classification alone is insufficient: its transport proof and this
 // exact owned native outcome must agree, with no additional host-side error.
-func (s *Service) retainQuotaNative(ctx context.Context, sessionID string, run *activeTurn, turn Turn, binding *nativeBinding, native *inference.NativeSessionRequest, original, bootstrapMessages []inference.Message, result inference.Result, err error, uncertain bool) (bool, error) {
+func (s *Service) retainQuotaNative(ctx context.Context, sessionID string, run *activeTurn, turn Turn, slot *nativeSlot, binding *nativeBinding, native *inference.NativeSessionRequest, original, bootstrapMessages []inference.Message, result inference.Result, err error, uncertain bool) (bool, error) {
 	q := inference.CLIQuotaFromError(err)
 	if q == nil || q.RetryMode == "" || uncertain || ctx.Err() != nil || result.Text != "" {
 		run.quotaNative = nil
@@ -88,7 +88,7 @@ func (s *Service) retainQuotaNative(ctx context.Context, sessionID string, run *
 	// Do not mark the native context suspect for this one proven boundary.
 	// The turn checkpoint is written next, before exposing a runnable timer.
 	binding.State, binding.PendingTurnID = nativeStatePending, turn.ID
-	if saveErr := s.commitNativeBinding(sessionID, binding); saveErr != nil {
+	if saveErr := s.saveNativeSlot(sessionID, slot, binding); saveErr != nil {
 		run.quotaNative = nil
 		return false, errors.Join(err, &Error{Code: "storage", Detail: "record quota continuation: " + saveErr.Error()})
 	}

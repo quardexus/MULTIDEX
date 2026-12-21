@@ -226,8 +226,9 @@ func (s *Service) switchFallback(ctx context.Context, conv *conversation, run *a
 		slot := s.nativeSlot(conv, kind)
 		slot.mu.Lock()
 		if binding := slot.binding; binding != nil && binding.PendingTurnID == current.ID {
-			binding.State, binding.PendingTurnID = nativeStateSuspect, ""
-			if err := s.commitNativeBindingAdmitted(conv.meta.ID, binding); err != nil {
+			retired := cloneNativeBinding(*binding)
+			retired.State, retired.PendingTurnID = nativeStateSuspect, ""
+			if err := s.saveNativeSlotAdmitted(conv.meta.ID, slot, &retired); err != nil {
 				slot.mu.Unlock()
 				return Turn{}, nil, false, &Error{Code: "storage", Detail: err.Error()}
 			}
