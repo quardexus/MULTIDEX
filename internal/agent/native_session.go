@@ -195,9 +195,15 @@ type nativeSlot struct {
 	mu      sync.Mutex
 	loaded  bool
 	binding *nativeBinding
-	// unsaved is what a finished call left when the disk refused it. It is
-	// saved before the next call; until then binding stays the saved state.
-	unsaved *nativeBinding
+	unsaved *nativeBinding // left by a finished call when the disk refused it
+}
+
+// latest is what the last call left, saved or not.
+func (slot *nativeSlot) latest() *nativeBinding {
+	if slot.unsaved != nil {
+		return slot.unsaved
+	}
+	return slot.binding
 }
 
 func newNativeBinding(kind string) *nativeBinding {
@@ -363,9 +369,8 @@ func (s *Service) loadNativeSlot(sessionID, kind string, slot *nativeSlot) {
 	slot.binding = s.store.loadNativeBinding(sessionID, kind)
 }
 
-// saveNativeSlot persists a binding from a model call and only then makes it
-// the slot's state. It is called with the slot held and no lifetime gate, and
-// never writes after Close.
+// saveNativeSlot persists a binding, then makes it the slot's state. It is called
+// with the slot held and no lifetime gate, and never writes after Close.
 func (s *Service) saveNativeSlot(sessionID string, slot *nativeSlot, binding *nativeBinding) error {
 	s.admissions.RLock()
 	defer s.admissions.RUnlock()
@@ -381,8 +386,7 @@ func (s *Service) saveNativeSlotAdmitted(sessionID string, slot *nativeSlot, bin
 	return nil
 }
 
-// keepUnsavedNative holds a finished call's state after a failed save. The call
-// itself does not fail: the saved pending state is safe even after a restart.
+// keepUnsavedNative lets a finished call stand: its saved pending state is safe after a restart.
 func (s *Service) keepUnsavedNative(sessionID string, slot *nativeSlot, binding *nativeBinding, err error) {
 	unsaved := cloneNativeBinding(*binding)
 	slot.unsaved = &unsaved

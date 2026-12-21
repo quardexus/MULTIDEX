@@ -980,10 +980,7 @@ func (s *Service) finalizeNativeBinding(conv *conversation, run *activeTurn, fin
 	slot := s.nativeSlot(conv, kind)
 	slot.mu.Lock()
 	defer slot.mu.Unlock()
-	binding := slot.binding
-	if slot.unsaved != nil {
-		binding = slot.unsaved
-	}
+	binding := slot.latest()
 	if binding == nil || binding.State != nativeStatePending && binding.State != nativeStateInterrupted && binding.State != nativeStateUnsubmitted || binding.PendingTurnID != final.ID {
 		return
 	}

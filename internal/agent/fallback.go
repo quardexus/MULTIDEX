@@ -225,7 +225,7 @@ func (s *Service) switchFallback(ctx context.Context, conv *conversation, run *a
 	if kind := nativeKindFor(current.Provider); kind != "" && s.nativeEnabled() {
 		slot := s.nativeSlot(conv, kind)
 		slot.mu.Lock()
-		if binding := slot.binding; binding != nil && binding.PendingTurnID == current.ID {
+		if binding := slot.latest(); binding != nil && binding.PendingTurnID == current.ID {
 			retired := cloneNativeBinding(*binding)
 			retired.State, retired.PendingTurnID = nativeStateSuspect, ""
 			if err := s.saveNativeSlotAdmitted(conv.meta.ID, slot, &retired); err != nil {
