@@ -101,8 +101,8 @@ func (w *Workspace) prepareDependenciesWith(ctx context.Context, in DependencyRe
 	}
 	executed := false
 	defer func() {
-		if cleanupErr := os.RemoveAll(root); cleanupErr != nil && resultErr == nil {
-			// The new draft is saved; only scratch files stay behind.
+		if cleanupErr := os.RemoveAll(root); cleanupErr != nil && (resultErr == nil || !executed) {
+			// The new draft is saved or nothing ran; only scratch files stay behind.
 			log.Printf("Warning: could not remove dependency scratch %s: %v", root, cleanupErr)
 		} else if cleanupErr != nil {
 			resultErr = &DependencyError{Code: "dependency_outcome_unknown", Message: "Dependency scratch cleanup could not be confirmed: " + errors.Join(resultErr, cleanupErr).Error(), MayHaveExecuted: true, Cause: errors.Join(resultErr, cleanupErr)}
