@@ -37,9 +37,9 @@ type App struct {
 	Warnings  []appcontract.Warning  `json:"warnings,omitempty"`
 	SkillCard string                 `json:"skill_card,omitempty"`
 	// Package classification is independent of a capability's tool/skill kind.
-	PackageType string   `json:"package_type,omitempty"`
-	Description string   `json:"description,omitempty"`
-	Icon        string   `json:"icon,omitempty"`
+	PackageType      string                       `json:"package_type,omitempty"`
+	Description      string                       `json:"description,omitempty"`
+	Icon             string                       `json:"icon,omitempty"`
 	Category         string                       `json:"category,omitempty"`
 	Platforms        []string                     `json:"platforms,omitempty"`
 	ConsoleSupported bool                         `json:"console_supported"`

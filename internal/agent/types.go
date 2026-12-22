@@ -161,23 +161,23 @@ type SessionSummary struct {
 	Instance *InstanceSpec `json:"instance,omitempty"`
 	// MessageCount is derived from all visible transcript text, never a page size.
 	// Missing means unavailable, including legacy data whose adapter is still archival.
-	MessageCount *int             `json:"message_count,omitempty"`
-	Mode         string           `json:"mode,omitempty"`
-	ID           string           `json:"id"`
-	Origin       string           `json:"origin"`
-	LegacyID     string           `json:"legacy_id,omitempty"`
-	Title        string           `json:"title"`
-	Provider     string           `json:"provider,omitempty"`
-	Model        string           `json:"model,omitempty"`
-	Effort       string           `json:"effort,omitempty"`
-	State        string           `json:"state"`
+	MessageCount   *int             `json:"message_count,omitempty"`
+	Mode           string           `json:"mode,omitempty"`
+	ID             string           `json:"id"`
+	Origin         string           `json:"origin"`
+	LegacyID       string           `json:"legacy_id,omitempty"`
+	Title          string           `json:"title"`
+	Provider       string           `json:"provider,omitempty"`
+	Model          string           `json:"model,omitempty"`
+	Effort         string           `json:"effort,omitempty"`
+	State          string           `json:"state"`
 	CreatedAt      time.Time        `json:"created_at"`
 	LastActive     time.Time        `json:"last_active"`
 	LastFinishedAt *time.Time       `json:"last_finished_at,omitempty"`
 	Error          string           `json:"error,omitempty"`
-	Internal     *InternalSession `json:"internal,omitempty"`
-	Flow         *FlowPin         `json:"flow,omitempty"`
-	EditTarget   *EditTarget      `json:"edit_target,omitempty"`
+	Internal       *InternalSession `json:"internal,omitempty"`
+	Flow           *FlowPin         `json:"flow,omitempty"`
+	EditTarget     *EditTarget      `json:"edit_target,omitempty"`
 }
 
 type Snapshot struct {

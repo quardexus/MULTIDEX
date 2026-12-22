@@ -16,7 +16,7 @@ var (
 	httpBaseRE    = regexp.MustCompile(`^[a-z0-9][a-z0-9/_-]{0,127}$`)
 	errorCodeRE   = regexp.MustCompile(`^[a-z0-9_]{1,48}$`)
 	templateRefRE = regexp.MustCompile(`^\$(?:input(?:\.[A-Za-z0-9_-]+)*|steps\.([a-z0-9_]{1,32})\.result(?:\.[A-Za-z0-9_-]+)*)$`)
-	reservedApps = map[string]bool{
+	reservedApps  = map[string]bool{
 		"app": true, "apps": true, "agent": true, "agents": true, "qdex": true, "mdx": true,
 		"multidex": true, "peer": true, "ui": true, "bus": true, "self": true,
 		"providers": true, "cron": true,

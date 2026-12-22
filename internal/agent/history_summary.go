@@ -33,10 +33,10 @@ type historyFileStamp struct {
 }
 
 type historySummaryFields struct {
-	Title        string    `json:"title"`
-	Provider     string    `json:"provider,omitempty"`
-	Model        string    `json:"model,omitempty"`
-	Effort       string    `json:"effort,omitempty"`
+	Title          string     `json:"title"`
+	Provider       string     `json:"provider,omitempty"`
+	Model          string     `json:"model,omitempty"`
+	Effort         string     `json:"effort,omitempty"`
 	State          string     `json:"state"`
 	LastActive     time.Time  `json:"last_active"`
 	LastFinishedAt *time.Time `json:"last_finished_at,omitempty"`

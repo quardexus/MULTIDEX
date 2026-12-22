@@ -262,16 +262,16 @@ type ModuleConsent struct {
 	GrantTarget    string `json:"grant_target,omitempty"`
 	RequestID      string `json:"request_id,omitempty"`
 	Effects        string `json:"side_effects"`
-	Why          string `json:"why,omitempty"`
-	ProviderID   string `json:"provider_id,omitempty"`
-	ProviderName string `json:"provider_name,omitempty"`
-	ProviderType string `json:"provider_type,omitempty"`
-	Destination  string `json:"destination,omitempty"`
-	Model        string `json:"model,omitempty"`
-	Limits       string `json:"limits,omitempty"`
-	Budget       string `json:"budget,omitempty"`
-	Allowed      bool   `json:"allowed"`
-	Decided      bool   `json:"decided"`
-	Pending      bool   `json:"pending"`
-	UpdatedAt    string `json:"updated_at,omitempty"`
+	Why            string `json:"why,omitempty"`
+	ProviderID     string `json:"provider_id,omitempty"`
+	ProviderName   string `json:"provider_name,omitempty"`
+	ProviderType   string `json:"provider_type,omitempty"`
+	Destination    string `json:"destination,omitempty"`
+	Model          string `json:"model,omitempty"`
+	Limits         string `json:"limits,omitempty"`
+	Budget         string `json:"budget,omitempty"`
+	Allowed        bool   `json:"allowed"`
+	Decided        bool   `json:"decided"`
+	Pending        bool   `json:"pending"`
+	UpdatedAt      string `json:"updated_at,omitempty"`
 }
