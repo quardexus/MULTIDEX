@@ -816,28 +816,74 @@ function renderRemoteCatalog(products) {
   });
 }
 
-async function pullRemoteSourceForOS(product, release, button) {
-  if (_remoteInstalls.has(product.name)) return;
-  const state = remoteInstallState({...product, releases: [release]}, installedVersions());
-  if (state.disabled || state.mode !== 'add_os') return;
-  const name = product.display_name || product.name;
+// One transfer from the Store. Its button shows the progress and is given back
+// however the transfer ends. run() gets request(path, answer), which resolves to
+// the host's reply, or to null when the person declines. The host may first ask
+// whether to trust the source; answer(err) may answer other questions of a path
+// with fields for the repeated request.
+async function transferFromStore(product, release, button, {phase, started, failed, run}) {
   const url = downloadUrlFor(product, release);
   if (!url) {
     showToast('No download URL for this version', 'error');
     return;
   }
-  const origText = button.textContent;
+  const label = button.textContent, total = Number(release.size) || 0;
+  const showPhase = (value, pct = null) => remoteInstallLabel(button, translate => remoteProgressCaption(value, translate), pct);
+  const showProgress = () => {
+    button.classList.add('installing-progress');
+    button.style.setProperty('--dl', '0%');
+    showPhase(phase);
+  };
+  const hideProgress = () => {
+    button.classList.remove('installing-progress');
+    button.style.removeProperty('--dl');
+  };
+  const giveBack = () => {
+    button.disabled = false;
+    remoteInstallLabel(button, () => label);
+  };
+  let declined = false;
+  const askSourceTrust = async err => {
+    if (err?.code !== 'source_trust_required' || !err?.details?.source) throw err;
+    hideProgress();
+    remoteInstallLabel(button, translate => translate('sharing.source_decision_required', 'Source approval required'));
+    const action = await requestSourceTrustDecision(err.details);
+    if (action === 'cancel') return null;
+    showProgress();
+    // Bind the retry to exactly the complete key and fingerprint shown in
+    // trusted UI. A key change between requests receives a fresh prompt.
+    return {
+      source_action: action,
+      source_pubkey: err.details.source.pubkey,
+      source_fingerprint: err.details.source.fingerprint,
+      source_candidate_sha256: err.details.candidate.sha256,
+    };
+  };
+  const request = async (path, answer = () => undefined) => {
+    const body = {url, ...(release.sha256 ? {sha256: release.sha256} : {})};
+    for (;;) {
+      try {
+        return await api('POST', path, {...body}, 0);
+      } catch (err) {
+        let fields = await answer(err);
+        if (fields === undefined) fields = await askSourceTrust(err);
+        if (!fields) {
+          declined = true;
+          return null;
+        }
+        Object.assign(body, fields);
+      }
+    }
+  };
   let off = () => {};
   _remoteInstalls.add(product.name);
-  const progressLabel = (phase, pct = null) => remoteInstallLabel(button, translate => remoteProgressCaption(phase, translate), pct);
   try {
     lockRemoteInstallWidth(button);
     button.disabled = true;
-    button.classList.add('installing-progress');
-    button.style.setProperty('--dl', '0%');
-    progressLabel('downloading');
-    showToast(t('sharing.pulling_source', 'Downloading sources for {app}...').replace('{app}', `${name} v${release.version}`), 'info');
-    const total = Number(release.size) || 0;
+    showProgress();
+    showToast(started(product.display_name || product.name), 'info');
+    // Progress is an enhancement, never a prerequisite: a closed or broken
+    // EventSource must not keep the request from starting.
     try {
       off = listen('sharing_install', ({ payload }) => {
         if (!payload || payload.url !== url) return;
@@ -847,63 +893,44 @@ async function pullRemoteSourceForOS(product, release, button) {
           pct = Math.max(0, Math.min(100, Math.floor(pct)));
           button.style.setProperty('--dl', `${pct}%`);
         }
-        progressLabel(payload.phase, pct);
+        showPhase(payload.phase, pct);
       });
     } catch (progressErr) {
-      console.warn('Remote source pull progress is unavailable:', progressErr);
+      console.warn('Store progress is unavailable:', progressErr);
     }
-    let sourceDecision = null;
-    let pulledData;
-    for (;;) {
-      const payload = { url };
-      if (release.sha256) payload.sha256 = release.sha256;
-      if (sourceDecision) Object.assign(payload, sourceDecision);
-      try {
-        pulledData = await api('POST', '/api/v1/sharing/pull-source', payload, 0);
-        break;
-      } catch (err) {
-        if (err?.code !== 'source_trust_required' || !err?.details?.source) throw err;
-        button.classList.remove('installing-progress');
-        button.style.removeProperty('--dl');
-        remoteInstallLabel(button, translate => translate('sharing.source_decision_required', 'Source approval required'));
-        const action = await requestSourceTrustDecision(err.details);
-        if (action === 'cancel') {
-          button.disabled = false;
-          remoteInstallLabel(button, () => origText);
-          return;
-        }
-        sourceDecision = {
-          source_action: action,
-          source_pubkey: err.details.source.pubkey,
-          source_fingerprint: err.details.source.fingerprint,
-          source_candidate_sha256: err.details.candidate.sha256,
-        };
-        button.classList.add('installing-progress');
-        button.style.setProperty('--dl', '0%');
-        progressLabel('downloading');
-      }
-    }
-    const prompt = t(
-      'sharing.add_os_prompt',
-      'Add support for this OS from the included sources, preserving the existing builds for other platforms if the required stack is available on this system.'
-    );
-    await window.__APP__?.editAppVersion?.(pulledData.app, pulledData.version, pulledData.channel || '', prompt);
+    await run({request, hideProgress});
+    if (declined) giveBack();
   } catch (err) {
-    const message = formatFriendlyError(err, t);
-    showToast(`Source download failed: ${message}`, 'error');
-    button.disabled = false;
-    button.classList.remove('installing-progress');
-    button.style.removeProperty('--dl');
-    remoteInstallLabel(button, () => origText);
+    showToast(`${failed}: ${formatFriendlyError(err, t)}`, 'error');
+    giveBack();
   } finally {
     off();
-    button.classList.remove('installing-progress');
-    button.style.removeProperty('--dl');
+    hideProgress();
     button.style.removeProperty('width');
     unbindText(button);
     _remoteInstalls.delete(product.name);
     refreshRemoteInstalledState();
   }
+}
+
+async function pullRemoteSourceForOS(product, release, button) {
+  if (_remoteInstalls.has(product.name)) return;
+  const state = remoteInstallState({...product, releases: [release]}, installedVersions());
+  if (state.disabled || state.mode !== 'add_os') return;
+  await transferFromStore(product, release, button, {
+    phase: 'downloading',
+    started: name => t('sharing.pulling_source', 'Downloading sources for {app}...').replace('{app}', `${name} v${release.version}`),
+    failed: 'Source download failed',
+    async run({request}) {
+      const pulled = await request('/api/v1/sharing/pull-source');
+      if (!pulled) return;
+      const prompt = t(
+        'sharing.add_os_prompt',
+        'Add support for this OS from the included sources, preserving the existing builds for other platforms if the required stack is available on this system.'
+      );
+      await window.__APP__?.editAppVersion?.(pulled.app, pulled.version, pulled.channel || '', prompt);
+    },
+  });
 }
 
 // The server resolves bare qbox-store domains and /api/v1/store Multidex peers,
@@ -918,118 +945,33 @@ async function installRemote(product, release, button) {
   // Metadata may have changed since this tile was rendered. The server also
   // checks the actual installed version under its mutation lock.
   if (remoteInstallState({...product, releases: [release]}, installedVersions()).disabled) return;
-  const name = product.display_name || product.name;
-  const url = downloadUrlFor(product, release);
-  if (!url) {
-    showToast('No download URL for this version', 'error');
-    return;
-  }
-  const origText = button.textContent;
-  let off = () => {};
-  _remoteInstalls.add(product.name);
-  const progressLabel = (phase, pct = null) => remoteInstallLabel(button, translate => remoteProgressCaption(phase, translate), pct);
-
-  try {
-    lockRemoteInstallWidth(button);
-    button.disabled = true;
-    button.classList.add('installing-progress');
-    button.style.setProperty('--dl', '0%');
-    progressLabel('installing');
-    showToast(`Installing ${name} v${release.version}...`, 'info');
-
-    const total = Number(release.size) || 0;
-    // Progress is an enhancement, never a prerequisite for installation. In
-    // particular, a closed/broken EventSource must not throw before fetch()
-    // starts and leave the button disabled forever at 0%.
-    try {
-      off = listen('sharing_install', ({ payload }) => {
-        if (!payload || payload.url !== url) return;
-        let pct = typeof payload.pct === 'number' && Number.isFinite(payload.pct) ? payload.pct : null;
-        if (pct === null && total > 0 && payload.received) pct = Math.floor(payload.received * 100 / total);
-        if (pct !== null) {
-          pct = Math.max(0, Math.min(100, Math.floor(pct)));
-          button.style.setProperty('--dl', `${pct}%`);
-        }
-        progressLabel(payload.phase, pct);
+  await transferFromStore(product, release, button, {
+    phase: 'installing',
+    started: name => `Installing ${name} v${release.version}...`,
+    failed: 'Install failed',
+    async run({request, hideProgress}) {
+      let execution = null;
+      const data = await request('/api/v1/sharing/install-remote', async err => {
+        if (err?.status !== 428 || err?.code !== 'execution_target_required' || execution) return undefined;
+        execution = await choosePackageExecution(err.details);
+        return execution && {target: execution.target, sha256: execution.expected_sha256};
       });
-    } catch (progressErr) {
-      console.warn('Remote install progress is unavailable:', progressErr);
-    }
-
-    let sourceDecision = null, execution = null;
-    let installedData;
-    for (;;) {
-      const payload = { url };
-      if (release.sha256) payload.sha256 = release.sha256;
-      if (sourceDecision) Object.assign(payload, sourceDecision);
-      if (execution) { payload.target = execution.target; payload.sha256 = execution.expected_sha256; }
-      try {
-        const data = await api('POST', '/api/v1/sharing/install-remote', payload, 0);
-        installedData = data;
-        break;
-      } catch (err) {
-        if (err?.status === 428 && err?.code === 'execution_target_required' && !execution) {
-          execution = await choosePackageExecution(err.details);
-          if (!execution) { button.disabled = false; remoteInstallLabel(button, () => origText); return; }
-          continue;
-        }
-        if (err?.code !== 'source_trust_required' || !err?.details?.source) throw err;
-        button.classList.remove('installing-progress');
-        button.style.removeProperty('--dl');
-        remoteInstallLabel(button, translate => translate('sharing.source_decision_required', 'Source approval required'));
-        const action = await requestSourceTrustDecision(err.details);
-        if (action === 'cancel') {
-          button.disabled = false;
-          remoteInstallLabel(button, () => origText);
-          return;
-        }
-        // Bind the retry to exactly the complete key and fingerprint shown in
-        // trusted UI. A key change between requests receives a fresh prompt.
-        sourceDecision = {
-          source_action: action,
-          source_pubkey: err.details.source.pubkey,
-          source_fingerprint: err.details.source.fingerprint,
-          source_candidate_sha256: err.details.candidate.sha256,
-        };
-        button.classList.add('installing-progress');
-        button.style.setProperty('--dl', '0%');
-        progressLabel('installing');
+      if (!data) return;
+      if (data.provider_installed === true && data.module_installed === false) {
+        _installedProviderVersions.set(product.name, data.version);
+        await fetchInstalledVersions();
+        showToast(`${data.provider_id} ${data.version}`, 'success');
+        document.dispatchEvent(new CustomEvent('mdx:open-development-environments'));
+        return;
       }
-    }
-    const data = installedData;
-    if (data.provider_installed === true && data.module_installed === false) {
-      _installedProviderVersions.set(product.name, data.version);
+      scheduleModuleIconRefresh(data.name, data.version, data.package_digest);
+      showToast(`Installed ${data.name} v${data.version}`, 'success');
+      hideProgress();
+      remoteInstallLabel(button, translate => translate('sharing.installed', 'Installed'));
       await fetchInstalledVersions();
-      showToast(`${data.provider_id} ${data.version}`, 'success');
-      document.dispatchEvent(new CustomEvent('mdx:open-development-environments'));
-      return;
-    }
-    scheduleModuleIconRefresh(data.name, data.version, data.package_digest);
-    showToast(`Installed ${data.name} v${data.version}`, 'success');
-    button.classList.remove('installing-progress');
-    button.style.removeProperty('--dl');
-    remoteInstallLabel(button, translate => translate('sharing.installed', 'Installed'));
-
-    await fetchInstalledVersions();
-    await Promise.all([loadSharing(), loadApps()]);
-
-    refreshRemoteInstalledState();
-  } catch (err) {
-    const message = formatFriendlyError(err, t);
-    showToast(`Install failed: ${message}`, 'error');
-    button.disabled = false;
-    button.classList.remove('installing-progress');
-    button.style.removeProperty('--dl');
-    remoteInstallLabel(button, () => origText);
-  } finally {
-    off();
-    button.classList.remove('installing-progress');
-    button.style.removeProperty('--dl');
-    button.style.removeProperty('width');
-    unbindText(button);
-    _remoteInstalls.delete(product.name);
-    refreshRemoteInstalledState();
-  }
+      await Promise.all([loadSharing(), loadApps()]);
+    },
+  });
 }
 
 function setText(id, value) {
