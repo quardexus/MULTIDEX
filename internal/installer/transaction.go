@@ -580,7 +580,7 @@ func (tx *InstallTransaction) sweepOrphanedWorkingDirs() {
 	if _, err := tx.modulesRoot.Lstat(name); err == nil {
 		prefixes = append(prefixes, "."+name+backupDirInfix)
 	}
-	dirs, err := installWorkingDirs(tx.modulesRoot, prefixes...)
+	dirs, err := installWorkingDirs(tx.modulesRoot, orphanScanEntries, prefixes...)
 	if err != nil {
 		log.Printf("Warning: could not list %s to reclaim leftover install directories: %v", tx.modulesDir, err)
 		return
@@ -600,15 +600,15 @@ func (tx *InstallTransaction) sweepOrphanedWorkingDirs() {
 	}
 }
 
-// installWorkingDirs lists the installer's private trees, newest first. It
-// looks at a bounded part of the modules directory.
-func installWorkingDirs(root *os.Root, prefixes ...string) ([]os.FileInfo, error) {
+// installWorkingDirs lists the installer's private trees, newest first, among
+// the first limit entries of the modules directory; a limit of 0 means all.
+func installWorkingDirs(root *os.Root, limit int, prefixes ...string) ([]os.FileInfo, error) {
 	dir, err := root.Open(".")
 	if err != nil {
 		return nil, err
 	}
 	defer dir.Close()
-	entries, err := dir.ReadDir(orphanScanEntries)
+	entries, err := dir.ReadDir(limit)
 	if err != nil && !errors.Is(err, io.EOF) {
 		return nil, err
 	}
@@ -639,7 +639,7 @@ func RestoreInterruptedInstall(modulesDir, name, authorKey string, revision [sha
 	if _, err := root.Lstat(name); !errors.Is(err, os.ErrNotExist) {
 		return false, err
 	}
-	backups, err := installWorkingDirs(root, "."+name+backupDirInfix)
+	backups, err := installWorkingDirs(root, 0, "."+name+backupDirInfix)
 	if err != nil {
 		return false, err
 	}
