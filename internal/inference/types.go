@@ -83,13 +83,6 @@ type samplingIdentityProvider interface {
 	samplingProviderID() string
 }
 
-func resolvedSamplingProviderID(providerID string, provider ChatProvider) string {
-	if identified, ok := provider.(samplingIdentityProvider); ok {
-		return identified.samplingProviderID()
-	}
-	return providerID
-}
-
 // CompletionResult preserves the provider's authoritative reason for ending a
 // generation. Text is always visible assistant content; hidden reasoning is a
 // separate side-channel and must never be placed here.
@@ -200,14 +193,6 @@ type messageBlockProvider interface {
 	preservesMessageBlocks()
 }
 
-func streamWithProfile(ctx context.Context, provider ChatProvider, system string, msgs []Message, profile GenerationProfile, onDelta func(string)) (string, error) {
-	result, err := streamCompletionWithProfile(ctx, provider, system, msgs, profile, onDelta)
-	return result.Text, err
-}
-
-func streamCompletionWithProfile(ctx context.Context, provider ChatProvider, system string, msgs []Message, profile GenerationProfile, onDelta func(string)) (CompletionResult, error) {
-	return streamProviderCompletion(ctx, provider, system, msgs, profile, onDelta)
-}
 func streamProviderCompletion(ctx context.Context, provider ChatProvider, system string, msgs []Message, profile GenerationProfile, onDelta func(string)) (CompletionResult, error) {
 	if profiled, ok := provider.(profiledCompletionChatProvider); ok {
 		return profiled.StreamCompletionProfile(ctx, system, msgs, profile, onDelta)

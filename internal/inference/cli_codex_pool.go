@@ -63,7 +63,6 @@ func (pool *codexAppPool) acquire(ctx context.Context, id, config string) (*code
 		pool.mu.Unlock()
 		return nil, err
 	}
-	var old *codexAppRuntime
 	if entry := pool.entries[id]; id != "" && entry != nil {
 		if entry.busy {
 			pool.mu.Unlock()
@@ -79,7 +78,8 @@ func (pool *codexAppPool) acquire(ctx context.Context, id, config string) (*code
 			pool.mu.Unlock()
 			return entry, nil
 		}
-		old, entry.runtime, entry.config = entry.runtime, nil, config
+		old := entry.runtime
+		entry.runtime, entry.config = nil, config
 		pool.mu.Unlock()
 		if old != nil {
 			if err := old.close(true); err != nil {
@@ -120,12 +120,6 @@ func (pool *codexAppPool) acquire(ctx context.Context, id, config string) (*code
 	entry := &codexAppLease{pool: pool, key: key, config: config, busy: true}
 	pool.entries[key] = entry
 	pool.mu.Unlock()
-	if old != nil {
-		if err := old.close(true); err != nil {
-			pool.release(entry, false)
-			return nil, err
-		}
-	}
 	return entry, nil
 }
 

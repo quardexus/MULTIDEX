@@ -717,7 +717,3 @@ func apiError(who string, resp *http.Response) error {
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
 	return newProviderAPIError(who, resp.StatusCode, body, resp.Header.Get("Retry-After"))
 }
-
-func apiErrorBody(who string, status int, body []byte) error {
-	return newProviderAPIError(who, status, body, "")
-}

@@ -67,11 +67,11 @@ func (p *cliProvider) runCodexAppAttempt(ctx context.Context, system string, mes
 		removeArtifact = removeCLIIsolationArtifact
 	}
 	args := []string{"-c", `sandbox_mode="read-only"`, "-c", `approval_policy="never"`}
-	descendants := newCodexDescendants(ctx)
+	var descendants *codexDescendants
 	if runtime != nil {
-		descendants.close()
 		descendants = runtime.descendants
 	} else {
+		descendants = newCodexDescendants(ctx)
 		defer descendants.close()
 	}
 	var questions *codexQuestionBridge
@@ -671,8 +671,8 @@ func (s *codexAppTurn) apply(event codexapp.Notification) (bool, error) {
 			return true, fmt.Errorf("Codex app-server: %w", ErrIncompleteResponse)
 		}
 		return true, nil
-	case "turn/started", "thread/started", "thread/status/changed", "account/rateLimits/updated":
-		// Session/account status does not execute an action.
+	case "turn/started", "thread/started", "thread/status/changed":
+		// Session status does not execute an action.
 	default:
 		s.quotaUnsafe = true
 	}

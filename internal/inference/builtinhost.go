@@ -502,18 +502,6 @@ type engineRestartCall struct {
 	owner     *hostedAdapterRecoveryFlow
 }
 
-type engineReservation struct {
-	host          *BuiltinHost
-	owner         uint64
-	epoch         uint64
-	connectionGen int64
-}
-
-type hostedVariantStart struct {
-	reservation *engineReservation
-	cacheOnly   bool
-}
-
 // BuiltinHost owns the loopback engine server and the live page connection.
 type BuiltinHost struct {
 	engineFS    fs.FS
@@ -541,7 +529,6 @@ type BuiltinHost struct {
 	engineProc           *engineWindowProcess
 	restartCall          *engineRestartCall
 	engineCommand        func(string) *exec.Cmd // test seam; nil uses this executable
-	exclusiveAdmission   sync.RWMutex
 	serverStartMu        sync.Mutex
 	lifecycleStop        chan struct{}
 	lifecycleStopped     bool
@@ -550,22 +537,19 @@ type BuiltinHost struct {
 	enginePortWait       time.Duration // 0 = hostedEnginePortHandoffTimeout
 	testEphemeralPort    bool          // deterministic test harness only
 
-	mu                sync.Mutex
-	server            *http.Server
-	baseURL           string
-	startError        string
-	commands          chan hostedCommand
-	connected         bool
-	connectedEpoch    uint64
-	helloEpoch        uint64
-	restarting        bool
-	pending           map[string]*hostedPending
-	seq               int64
-	sseGen            int64 // bumps per page connection; stale streams stand down
-	slotDirty         bool  // a generation was cancelled mid-flight; next one must clean-prefill
-	exclusiveReserved bool  // admits only call-local benchmark generations for one seed block
-	exclusiveOwner    uint64
-	exclusiveOwnerSeq uint64
+	mu             sync.Mutex
+	server         *http.Server
+	baseURL        string
+	startError     string
+	commands       chan hostedCommand
+	connected      bool
+	connectedEpoch uint64
+	helloEpoch     uint64
+	restarting     bool
+	pending        map[string]*hostedPending
+	seq            int64
+	sseGen         int64 // bumps per page connection; stale streams stand down
+	slotDirty      bool  // a generation was cancelled mid-flight; next one must clean-prefill
 
 	// generationGate serializes every hosted generate (chat, tools, memory and
 	// worker jobs, structured calls) for the worker's single native slot in
@@ -592,7 +576,7 @@ type BuiltinHost struct {
 	// released only after a different, connected epoch exists.
 	probeRecoveryEpoch   uint64
 	probeRecoveryRunning bool
-	probeRecoveryStarts  map[string]hostedVariantStart
+	probeRecoveryStarts  map[string]bool // queued variant -> cached weights only
 	probeSuppressNext    bool
 	adapterRecovery      *hostedAdapterRecoveryFlow
 	recoveryRevision     uint64
@@ -1045,14 +1029,6 @@ func lifecycleCancelled(stop <-chan struct{}) bool {
 	default:
 		return false
 	}
-}
-
-// engineFileServer serves the engine dist from any fs.FS, including the
-// zip-backed embedded dist whose files cannot Seek: each file is buffered
-// (largest is the ~8 MB wasm) and served with range support. fs.ValidPath
-// semantics reject traversal, absolute paths and "..".
-func engineFileServer(fsys fs.FS) http.Handler {
-	return engineDebugFileServer(fsys, "", nil)
 }
 
 func engineDebugFileServer(fsys fs.FS, workerRel string, forceF32 *atomic.Bool) http.Handler {
@@ -1618,107 +1594,6 @@ func (h *BuiltinHost) consumeSlotDirty() bool {
 	return dirty
 }
 
-// tryReserveEngineReservation gives one seed block exclusive ownership of
-// all engine operations. A flow already downloading/loading/unloading, a live
-// RPC, or another reservation rejects immediately instead of becoming hidden
-// benchmark queue time.
-func (h *BuiltinHost) tryReserveEngineReservation() (*engineReservation, bool) {
-	if !h.exclusiveAdmission.TryLock() {
-		return nil, false
-	}
-	releaseOnFailure := true
-	defer func() {
-		if releaseOnFailure {
-			h.exclusiveAdmission.Unlock()
-		}
-	}()
-
-	q1 := h.variant("q1").ID
-	h.loadMu.Lock()
-	ready := h.active == q1 && h.vstate[q1] != nil && h.vstate[q1].State == "loaded" && !h.probeBlocked && len(h.probing) == 0 && len(h.unloading) == 0
-	for _, busy := range h.busy {
-		if busy {
-			ready = false
-			break
-		}
-	}
-	h.loadMu.Unlock()
-	if !ready {
-		return nil, false
-	}
-
-	h.mu.Lock()
-	epoch := h.engineEpoch.Load()
-	if h.exclusiveReserved || h.restarting || !h.connected || h.connectedEpoch != epoch || h.helloEpoch != epoch || len(h.pending) != 0 {
-		h.mu.Unlock()
-		return nil, false
-	}
-	h.exclusiveOwnerSeq++
-	h.exclusiveOwner = h.exclusiveOwnerSeq
-	h.exclusiveReserved = true
-	reservation := &engineReservation{
-		host: h, owner: h.exclusiveOwner, epoch: epoch, connectionGen: h.sseGen,
-	}
-	h.mu.Unlock()
-	releaseOnFailure = false
-	return reservation, true
-}
-
-func (h *BuiltinHost) releaseEngineReservation(reservation *engineReservation) {
-	if reservation == nil || reservation.host != h {
-		return
-	}
-	h.mu.Lock()
-	if h.exclusiveReserved && h.exclusiveOwner == reservation.owner {
-		h.exclusiveReserved = false
-		h.exclusiveOwner = 0
-	}
-	h.mu.Unlock()
-	h.exclusiveAdmission.Unlock()
-}
-
-func (h *BuiltinHost) ownsEngineReservation(reservation *engineReservation) bool {
-	if reservation == nil || reservation.host != h {
-		return false
-	}
-	h.mu.Lock()
-	owned := h.exclusiveReserved && h.exclusiveOwner == reservation.owner
-	h.mu.Unlock()
-	return owned
-}
-
-func (h *BuiltinHost) engineReservationValid(reservation *engineReservation) bool {
-	if !h.ownsEngineReservation(reservation) {
-		return false
-	}
-	h.mu.Lock()
-	connected := h.engineEpoch.Load() == reservation.epoch && h.connected &&
-		h.connectedEpoch == reservation.epoch && h.helloEpoch == reservation.epoch &&
-		h.sseGen == reservation.connectionGen && !h.restarting
-	h.mu.Unlock()
-	if !connected {
-		return false
-	}
-	q1 := h.variant("q1").ID
-	h.loadMu.Lock()
-	loaded := h.active == q1 && h.vstate[q1] != nil && h.vstate[q1].State == "loaded"
-	h.loadMu.Unlock()
-	return loaded
-}
-
-func (h *BuiltinHost) admitEngineOperation(reservation *engineReservation) (func(), error) {
-	if reservation != nil {
-		if !h.ownsEngineReservation(reservation) {
-			return nil, ErrEngineReservationUnavailable
-		}
-		return func() {}, nil
-	}
-	if !h.exclusiveAdmission.TryRLock() {
-		return nil, ErrEngineReservationBusy
-	}
-	return h.exclusiveAdmission.RUnlock, nil
-}
-
 // busyRequestIDRe extracts the request ids an ENGINE_BUSY error names as the
 // operations still holding the worker.
 var (
@@ -1892,9 +1767,6 @@ func (h *BuiltinHost) refineNativeLoadFailure(ctx context.Context, epoch uint64,
 	}
 	raw, err := h.requestForEpoch(ctx, epoch, "backendReport", map[string]interface{}{}, nil)
 	if err != nil || ctx.Err() != nil || !h.epochCurrent(epoch) {
-		return cause
-	}
-	if call, ok := engineReservationCall(ctx); ok && call.reservation != nil && !h.ownsEngineReservation(call.reservation) {
 		return cause
 	}
 	if !hostedAttentionUnsupported(cause, raw) {
@@ -2312,15 +2184,6 @@ func (h *BuiltinHost) Request(ctx context.Context, method string, params interfa
 }
 
 func (h *BuiltinHost) requestForEpoch(ctx context.Context, epoch uint64, method string, params interface{}, onEvent func(map[string]interface{})) (json.RawMessage, error) {
-	var reservation *engineReservation
-	if debugCall, ok := engineReservationCall(ctx); ok {
-		reservation = debugCall.reservation
-	}
-	releaseAdmission, admissionErr := h.admitEngineOperation(reservation)
-	if admissionErr != nil {
-		return nil, admissionErr
-	}
-	defer releaseAdmission()
 	if err := ctx.Err(); err != nil {
 		// The caller already left (Stop): never hand the worker an operation
 		// nobody will read, which would only have to be aborted again.
@@ -2377,24 +2240,18 @@ func (h *BuiltinHost) requestForEpoch(ctx context.Context, epoch uint64, method 
 // first (several variants may download in parallel), then the exclusive
 // engine load once no other variant holds it. Duplicate calls are no-ops
 // while a flow is active.
-func (h *BuiltinHost) StartVariant(variantID string) error {
-	release, err := h.admitEngineOperation(nil)
-	if err != nil {
-		return err
-	}
-	defer release()
+func (h *BuiltinHost) StartVariant(variantID string) {
 	h.startVariantForEpoch(variantID, h.engineEpoch.Load())
-	return nil
 }
 
-func (h *BuiltinHost) startVariantForEpoch(variantID string, epoch uint64, reservation ...*engineReservation) {
-	h.startVariantForEpochMode(variantID, epoch, false, reservation...)
+func (h *BuiltinHost) startVariantForEpoch(variantID string, epoch uint64) {
+	h.startVariantForEpochMode(variantID, epoch, false)
 }
 
 // StartCachedVariant admits an automatic activation only when its exact
 // hosted variant can be driven through the worker's cache-only contract.
 // Pending means the caller should retry: this method deliberately does not
-// queue behind reservations, adapter recovery, probes, or unloads. The one
+// queue behind adapter recovery, probes, or unloads. The one
 // exception is a blocked boot probe, where accepting the request owns the
 // bounded worker replacement needed to make any later cache read safe.
 func (h *BuiltinHost) StartCachedVariant(variantID string) (BuiltinCachedLoadAdmission, error) {
@@ -2408,11 +2265,6 @@ func (h *BuiltinHost) StartCachedVariant(variantID string) (BuiltinCachedLoadAdm
 	if !h.PageConnected() {
 		return BuiltinCachedLoadPending, nil
 	}
-	release, err := h.admitEngineOperation(nil)
-	if err != nil {
-		return BuiltinCachedLoadPending, err
-	}
-	defer release()
 	return h.startVariantForEpochMode(variantID, h.engineEpoch.Load(), true), nil
 }
 
@@ -2438,9 +2290,8 @@ func (h *BuiltinHost) MarkCachedVariantPending(variantID string) {
 
 // StartCachedVariantWhenConnected owns one bounded pending admission returned
 // by the HTTP endpoint. It waits through engine boot and short probe/unload or
-// recovery holds, but it cannot bypass an engine reservation. A timeout only
-// marks an otherwise-idle intent as failed; it never overwrites an explicit
-// download or another active flow.
+// recovery holds. A timeout only marks an otherwise-idle intent as failed; it
+// never overwrites an explicit download or another active flow.
 func (h *BuiltinHost) StartCachedVariantWhenConnected(variantID string, timeout time.Duration) {
 	stopGen := h.stopGen.Load()
 	deadline := time.Now().Add(timeout)
@@ -2452,10 +2303,6 @@ func (h *BuiltinHost) StartCachedVariantWhenConnected(variantID string, timeout 
 		if err != nil {
 			if h.stopGen.Load() != stopGen {
 				return
-			}
-			if errors.Is(err, ErrEngineReservationBusy) || errors.Is(err, ErrEngineReservationUnavailable) {
-				time.Sleep(200 * time.Millisecond)
-				continue
 			}
 			h.setVariantError(variantID, err, h.engineEpoch.Load())
 			return
@@ -2479,18 +2326,14 @@ func (h *BuiltinHost) StartCachedVariantWhenConnected(variantID string, timeout 
 	}
 }
 
-func (h *BuiltinHost) startVariantForEpochMode(variantID string, epoch uint64, cacheOnly bool, reservation ...*engineReservation) BuiltinCachedLoadAdmission {
-	var pinned *engineReservation
-	if len(reservation) > 0 {
-		pinned = reservation[0]
-	}
+func (h *BuiltinHost) startVariantForEpochMode(variantID string, epoch uint64, cacheOnly bool) BuiltinCachedLoadAdmission {
 	v := h.variant(variantID)
 	h.loadMu.Lock()
 	vs := h.vstate[v.ID]
 	if !h.epochCurrent(epoch) || h.probeEpoch != epoch {
 		h.loadMu.Unlock()
 		if !cacheOnly {
-			go h.retryStartVariantWhenFreeEpoch(v.ID, epoch, nil)
+			go h.retryStartVariantWhenFreeEpoch(v.ID, epoch)
 		}
 		return BuiltinCachedLoadPending
 	}
@@ -2507,10 +2350,10 @@ func (h *BuiltinHost) startVariantForEpochMode(variantID string, epoch uint64, c
 		return BuiltinCachedLoadPending
 	}
 	if h.probeBlocked {
-		launch := h.queueBlockedProbeStartLocked(v.ID, epoch, pinned, cacheOnly)
+		launch := h.queueBlockedProbeStartLocked(v.ID, epoch, cacheOnly)
 		h.loadMu.Unlock()
 		if launch {
-			go h.recoverBlockedProbeAndStart(epoch, pinned)
+			go h.recoverBlockedProbeAndStart(epoch)
 		}
 		return BuiltinCachedLoadAccepted
 	}
@@ -2525,7 +2368,7 @@ func (h *BuiltinHost) startVariantForEpochMode(variantID string, epoch uint64, c
 		// the floor. Wait the hold out and retry once.
 		h.loadMu.Unlock()
 		if !cacheOnly {
-			go h.retryStartVariantWhenFreeEpoch(v.ID, epoch, nil)
+			go h.retryStartVariantWhenFreeEpoch(v.ID, epoch)
 		}
 		return BuiltinCachedLoadPending
 	}
@@ -2551,7 +2394,7 @@ func (h *BuiltinHost) startVariantForEpochMode(variantID string, epoch uint64, c
 		vs.TotalBytes = v.Bytes
 	}
 	h.loadMu.Unlock()
-	go h.runVariantFlow(v, needDownload, cacheOnly, epoch, pinned)
+	go h.runVariantFlow(v, needDownload, cacheOnly, epoch)
 	return BuiltinCachedLoadAccepted
 }
 
@@ -2560,15 +2403,11 @@ func (h *BuiltinHost) startVariantForEpochMode(variantID string, epoch uint64, c
 // teardown a forced unload triggers — then re-issues StartVariant so it sees
 // the freshly-settled state: a cache hit goes straight to the load step, a
 // genuine miss starts a real download, a finished unload loads again.
-func (h *BuiltinHost) retryStartVariantWhenFree(variantID string, reservation ...*engineReservation) {
-	var pinned *engineReservation
-	if len(reservation) > 0 {
-		pinned = reservation[0]
-	}
-	h.retryStartVariantWhenFreeEpoch(variantID, h.engineEpoch.Load(), pinned)
+func (h *BuiltinHost) retryStartVariantWhenFree(variantID string) {
+	h.retryStartVariantWhenFreeEpoch(variantID, h.engineEpoch.Load())
 }
 
-func (h *BuiltinHost) retryStartVariantWhenFreeEpoch(variantID string, epoch uint64, reservation *engineReservation) {
+func (h *BuiltinHost) retryStartVariantWhenFreeEpoch(variantID string, epoch uint64) {
 	deadline := time.Now().Add(8 * time.Minute) // beyond both sequential cache probes
 	for time.Now().Before(deadline) {
 		if !h.epochCurrent(epoch) {
@@ -2576,22 +2415,17 @@ func (h *BuiltinHost) retryStartVariantWhenFreeEpoch(variantID string, epoch uin
 		}
 		h.loadMu.Lock()
 		if h.probeEpoch == epoch && h.probeBlocked {
-			launch := h.queueBlockedProbeStartLocked(variantID, epoch, reservation, false)
+			launch := h.queueBlockedProbeStartLocked(variantID, epoch, false)
 			h.loadMu.Unlock()
 			if launch {
-				go h.recoverBlockedProbeAndStart(epoch, reservation)
+				go h.recoverBlockedProbeAndStart(epoch)
 			}
 			return
 		}
 		held := len(h.probing) > 0 || len(h.unloading) > 0
 		h.loadMu.Unlock()
 		if !held && h.PageConnected() {
-			release, err := h.admitEngineOperation(reservation)
-			if err != nil {
-				return
-			}
-			h.startVariantForEpoch(variantID, epoch, reservation)
-			release()
+			h.startVariantForEpoch(variantID, epoch)
 			return
 		}
 		time.Sleep(200 * time.Millisecond)
@@ -2603,23 +2437,20 @@ func (h *BuiltinHost) retryStartVariantWhenFreeEpoch(variantID string, epoch uin
 // boot cache probe did not settle.  The caller holds loadMu.  Exactly one
 // recovery goroutine owns a blocked epoch; additional clicks are coalesced and
 // replayed against the replacement epoch instead of starting another restart.
-func (h *BuiltinHost) queueBlockedProbeStartLocked(variantID string, epoch uint64, reservation *engineReservation, cacheOnly bool) bool {
+func (h *BuiltinHost) queueBlockedProbeStartLocked(variantID string, epoch uint64, cacheOnly bool) bool {
 	if h.probeEpoch != epoch || !h.probeBlocked {
 		return false
 	}
 	if h.probeRecoveryEpoch != epoch {
 		h.probeRecoveryEpoch = epoch
-		h.probeRecoveryStarts = map[string]hostedVariantStart{}
+		h.probeRecoveryStarts = map[string]bool{}
 		h.probeRecoveryRunning = false
 	}
-	if existing, queued := h.probeRecoveryStarts[variantID]; !queued {
-		h.probeRecoveryStarts[variantID] = hostedVariantStart{reservation: reservation, cacheOnly: cacheOnly}
-	} else if !cacheOnly && existing.cacheOnly {
+	if queuedCacheOnly, queued := h.probeRecoveryStarts[variantID]; !queued || queuedCacheOnly {
 		// A later explicit /download is independent user authority to fetch the
 		// same variant. It may upgrade a coalesced automatic cache-only intent;
 		// the reverse ordering never changes an already-authorized download.
-		existing.cacheOnly = false
-		h.probeRecoveryStarts[variantID] = existing
+		h.probeRecoveryStarts[variantID] = cacheOnly
 	}
 	if h.probeRecoveryRunning {
 		return false
@@ -2633,8 +2464,8 @@ func (h *BuiltinHost) queueBlockedProbeStartLocked(variantID string, epoch uint6
 	return true
 }
 
-func (h *BuiltinHost) recoverBlockedProbeAndStart(epoch uint64, reservation *engineReservation) {
-	_, restartErr := h.restartEngineWindowForEpochOwned(epoch, reservation)
+func (h *BuiltinHost) recoverBlockedProbeAndStart(epoch uint64) {
+	_, restartErr := h.restartEngineWindowForEpoch(epoch)
 	current := h.engineEpoch.Load()
 	ready := current != epoch && h.readyForEpoch(current)
 
@@ -2669,8 +2500,8 @@ func (h *BuiltinHost) recoverBlockedProbeAndStart(epoch uint64, reservation *eng
 	}
 	h.loadMu.Unlock()
 
-	for variantID, start := range starts {
-		h.startVariantForEpochMode(variantID, current, start.cacheOnly, start.reservation)
+	for variantID, cacheOnly := range starts {
+		h.startVariantForEpochMode(variantID, current, cacheOnly)
 	}
 }
 
@@ -2954,80 +2785,69 @@ func (h *BuiltinHost) probeVariantCache(v hostedVariant, epoch uint64) (settled 
 	return
 }
 
-// hostedFatalErrorInfo turns engine errors into a deliberately small and
-// safe vocabulary for session traces. Worker errors can contain native
-// diagnostics; never copy those strings (or a backend report) into a trace.
+// hostedFatalErrorInfo names the failures that end the engine's worker.
 // Plain user aborts and ENGINE_BUSY are not fatal.
-func hostedFatalErrorInfo(err error) (category, reason string, fatal bool) {
+func hostedFatalErrorInfo(err error) (category string, fatal bool) {
 	if err == nil || isDispatchRecordError(err) {
-		return "", "", false
+		return "", false
 	}
 	msg := strings.ToUpper(err.Error())
 	switch {
 	case strings.Contains(msg, "PREFIX_CACHE_UNCACHED_FAILED"):
-		return "", "", false // the one cache-bypassing retry already failed
+		return "", false // the one cache-bypassing retry already failed
 	case strings.Contains(msg, "PREFIX_CACHE_RESTART_REQUIRED"):
-		return "prefix_state_invalid", "derived prefix recovery requires a fresh worker", true
+		return "prefix_state_invalid", true
 	case strings.Contains(msg, "CACHE_UNREADABLE"), strings.Contains(msg, "NOTREADABLEERROR"):
-		return "cache_unreadable", "cached model data could not be read", true
+		return "cache_unreadable", true
 	case strings.Contains(msg, "DEVICE_LOST"), strings.Contains(msg, "DEVICE LOST"):
-		return "device_lost", "GPU device was lost", true
+		return "device_lost", true
 	case strings.Contains(msg, "MODEL_NOT_LOADED"):
-		return "model_not_loaded", "the resident model disappeared", true
+		return "model_not_loaded", true
 	case strings.Contains(msg, "BACKEND_TRIPWIRE"):
-		return "backend_tripwire", "the inference backend stopped responding safely", true
+		return "backend_tripwire", true
 	case strings.Contains(msg, "INVALIDSTATEERROR"):
-		return "invalid_runtime_state", "the inference runtime entered an invalid state", true
+		return "invalid_runtime_state", true
 	case strings.Contains(msg, "BUILT-IN ENGINE PROCESS EXITED"):
-		return "engine_process_exited", "the inference engine process stopped", true
+		return "engine_process_exited", true
 	case strings.Contains(msg, "(ABORT)"):
-		return "native_crash", "the native inference runtime crashed", true
+		return "native_crash", true
 	}
-	return "", "", false
+	return "", false
 }
 
 // isFatalHostedError reports engine failures that leave the wllama runtime
 // without a usable model: the native (ABORT) crash on large prefills, GPU
 // device loss, or a model that silently vanished.
 func isFatalHostedError(err error) bool {
-	_, _, fatal := hostedFatalErrorInfo(err)
+	_, fatal := hostedFatalErrorInfo(err)
 	return fatal
 }
 
-func hostedRestartFailureInfo(err error) (category, reason string) {
+func hostedRestartFailureCategory(err error) string {
 	msg := strings.ToUpper(err.Error())
 	switch {
 	case strings.Contains(msg, "TIMED OUT"):
-		return "restart_timeout", "engine restart timed out"
+		return "restart_timeout"
 	case strings.Contains(msg, "SUPERSEDED"), strings.Contains(msg, "EPOCH CHANGED"), strings.Contains(msg, "STALE EPOCH"):
-		return "restart_superseded", "engine restart was superseded"
+		return "restart_superseded"
 	case strings.Contains(msg, "TERMINATE"), strings.Contains(msg, "REAP"):
-		return "restart_termination_failed", "the old engine process could not be stopped cleanly"
+		return "restart_termination_failed"
 	case strings.Contains(msg, "SPAWN"), strings.Contains(msg, "START"), strings.Contains(msg, "GUARD"):
-		return "restart_start_failed", "the replacement engine process could not be started"
+		return "restart_start_failed"
 	default:
-		return "restart_failed", "engine restart failed"
+		return "restart_failed"
 	}
 }
 
 // recoverAfterCrash drops the crashed variant back to "downloaded" (its
 // weights stay cached on disk) and replaces the engine process so the next
 // activation starts from a fresh WebView, worker, and wasm runtime.
-func (h *BuiltinHost) recoverAfterCrash(variantID string, cause error, epoch uint64, emit flowTraceEmitter, reservation *engineReservation) <-chan error {
+func (h *BuiltinHost) recoverAfterCrash(variantID string, cause error, epoch uint64) <-chan error {
 	done := make(chan error, 1)
-	emitFlowTrace(emit, "engine", "engine restart started", map[string]interface{}{
-		"variant": variantID, "old_epoch": epoch,
-	})
 	h.loadMu.Lock()
 	if h.probeEpoch != epoch {
 		h.loadMu.Unlock()
-		err := errors.New("built-in engine crash belongs to a stale epoch")
-		category, reason := hostedRestartFailureInfo(err)
-		emitFlowTrace(emit, "engine", "engine restart failed", map[string]interface{}{
-			"variant": variantID, "old_epoch": epoch, "new_epoch": h.engineEpoch.Load(),
-			"failure_category": category, "reason": reason,
-		})
-		done <- err
+		done <- errors.New("built-in engine crash belongs to a stale epoch")
 		close(done)
 		return done
 	}
@@ -3044,23 +2864,10 @@ func (h *BuiltinHost) recoverAfterCrash(variantID string, cause error, epoch uin
 		// Pull the evidence from the dying worker first, then replace the whole
 		// engine process before a recovery flow can start against the poisoned
 		// epoch. Both operations are bounded.
-		h.logBackendReport(cause, epoch, reservation)
-		restarted, err := h.restartEngineWindowForEpochOwned(epoch, reservation)
+		h.logBackendReport(cause, epoch)
+		_, err := h.restartEngineWindowForEpoch(epoch)
 		if err != nil && h.epochCurrent(epoch) {
 			log.Printf("builtin engine process restart after crash: %v", err)
-		}
-		newEpoch := h.engineEpoch.Load()
-		if err != nil {
-			category, reason := hostedRestartFailureInfo(err)
-			emitFlowTrace(emit, "engine", "engine restart failed", map[string]interface{}{
-				"variant": variantID, "old_epoch": epoch, "new_epoch": newEpoch,
-				"failure_category": category, "reason": reason,
-			})
-		} else {
-			emitFlowTrace(emit, "engine", "engine restart completed", map[string]interface{}{
-				"variant": variantID, "old_epoch": epoch, "new_epoch": newEpoch,
-				"restarted": restarted,
-			})
 		}
 		done <- err
 	}()
@@ -3073,27 +2880,22 @@ func (h *BuiltinHost) recoverAfterCrash(variantID string, cause error, epoch uin
 // mechanism crash recovery uses — still guarantees a clean slate. Fired from
 // the panel's loaded-button confirm; switching to another internal build
 // needs no unload, because the next build's load evicts the resident one.
-func (h *BuiltinHost) UnloadActive() error {
-	return h.unloadVariant("")
+func (h *BuiltinHost) UnloadActive() {
+	h.unloadVariant("")
 }
 
-func (h *BuiltinHost) unloadVariant(expected string) error {
-	release, err := h.admitEngineOperation(nil)
-	if err != nil {
-		return err
-	}
-	defer release()
+func (h *BuiltinHost) unloadVariant(expected string) {
 	epoch := h.engineEpoch.Load()
 	h.loadMu.Lock()
 	variantID := h.active
 	if expected != "" && variantID != expected {
 		h.loadMu.Unlock()
-		return nil
+		return
 	}
 	vs := h.vstate[variantID]
 	if h.probeEpoch != epoch || h.probeBlocked || variantID == "" || vs == nil || vs.State != "loaded" {
 		h.loadMu.Unlock()
-		return nil
+		return
 	}
 	vs.markDownloaded()
 	vs.clearFailure()
@@ -3141,7 +2943,6 @@ func (h *BuiltinHost) unloadVariant(expected string) error {
 		}
 		log.Printf("builtin engine unloaded: weights stay cached on disk")
 	}()
-	return nil
 }
 
 // cacheVariant resolves the build a cache eviction targets: an offered
@@ -3204,11 +3005,6 @@ func (h *BuiltinHost) pruneOrphanOPFSCache(ctx context.Context, epoch uint64) (i
 	if len(h.offeredCacheKeys) == 0 {
 		return 0, 0, nil
 	}
-	release, admissionErr := h.admitEngineOperation(nil)
-	if admissionErr != nil {
-		return 0, 0, admissionErr
-	}
-	defer release()
 	if !h.epochCurrent(epoch) {
 		return 0, 0, errors.New("built-in engine restarted before orphan cache cleanup")
 	}
@@ -3337,11 +3133,6 @@ func (h *BuiltinHost) ResolveCacheVariantID(variantID string) string {
 // confirms deletion. It also reclaims the weights of a retired build (see
 // retiredHostedVariants), which has no panel state, also automatically.
 func (h *BuiltinHost) EvictVariantCache(ctx context.Context, variantID string) (int, error) {
-	release, admissionErr := h.admitEngineOperation(nil)
-	if admissionErr != nil {
-		return 0, admissionErr
-	}
-	defer release()
 	variant, retired, found := h.cacheVariant(variantID)
 	if !found {
 		return 0, fmt.Errorf("unknown built-in variant %q", variantID)
@@ -3551,18 +3342,6 @@ func traceAdapterRecovery(
 ) {
 	statusAttempt := saturatingRecoveryCount(loadAttempt)
 	statusRestarts := saturatingRecoveryCount(restartCount)
-	data := map[string]interface{}{
-		"variant": variantID, "phase": phase, "outcome": outcome,
-		"load_attempt": statusAttempt, "restart_count": statusRestarts,
-		"old_epoch": oldEpoch,
-	}
-	if newEpoch != 0 {
-		data["new_epoch"] = newEpoch
-	}
-	if failureCategory != "" {
-		data["failure_category"] = failureCategory
-	}
-	trace("", "engine", "adapter_unavailable recovery "+outcome, data)
 	log.Printf(
 		"builtin engine adapter recovery: variant=%s phase=%s outcome=%s load_attempt=%d restart_count=%d old_epoch=%d new_epoch=%d category=%s",
 		variantID, phase, outcome, statusAttempt, statusRestarts, oldEpoch, newEpoch, failureCategory,
@@ -3721,11 +3500,7 @@ func (h *BuiltinHost) abandonAdapterRecovery(flow *hostedAdapterRecoveryFlow, ow
 // advancePrecisionFallback advances exactly one rung and starts a fresh engine
 // process. Forced debug modes are terminal so each rung can be tested alone.
 // With an error it returns the epoch on which the caller may record it.
-func (h *BuiltinHost) advancePrecisionFallback(
-	variantID string,
-	epoch uint64,
-	reservation *engineReservation,
-) (uint64, bool, error) {
+func (h *BuiltinHost) advancePrecisionFallback(variantID string, epoch uint64) (uint64, bool, error) {
 	mode := h.engineFallbackMode.Load()
 	nextMode := int32(-1)
 	switch mode {
@@ -3758,7 +3533,7 @@ func (h *BuiltinHost) advancePrecisionFallback(
 
 	h.engineFallbackMode.Store(nextMode)
 	h.debugForceF32.Store(true)
-	_, err := h.restartEngineWindowForEpochOwned(epoch, reservation)
+	_, err := h.restartEngineWindowForEpoch(epoch)
 	newEpoch, ownedEpoch := h.engineEpoch.Load(), epoch
 	h.loadMu.Lock()
 	if h.restartResumeVariant == variantID {
@@ -3850,7 +3625,7 @@ func (h *BuiltinHost) validateEngineFallbackLoad(raw json.RawMessage) error {
 	return nil
 }
 
-func (h *BuiltinHost) runVariantFlow(v hostedVariant, needDownload, cacheOnly bool, epoch uint64, reservation *engineReservation) {
+func (h *BuiltinHost) runVariantFlow(v hostedVariant, needDownload, cacheOnly bool, epoch uint64) {
 	stop := h.lifecycleSignal()
 	defer func() {
 		h.loadMu.Lock()
@@ -3862,9 +3637,6 @@ func (h *BuiltinHost) runVariantFlow(v hostedVariant, needDownload, cacheOnly bo
 	manifestURL := h.BaseURL() + "/manifest/models.json"
 	if cacheOnly {
 		ctx, cancel := contextWithLifecycleTimeout(stop, 3*time.Minute)
-		if reservation != nil {
-			ctx = withEngineReservation(ctx, reservation)
-		}
 		raw, err := h.requestRetryBusyForEpoch(ctx, 45*time.Second, epoch, "downloadModel", map[string]interface{}{
 			"manifestUrl": manifestURL,
 			"modelId":     v.ModelID,
@@ -3909,9 +3681,6 @@ func (h *BuiltinHost) runVariantFlow(v hostedVariant, needDownload, cacheOnly bo
 		// download path. Require a capability emitted by the runtime that owns
 		// that path before handing it the model URLs.
 		ctx, cancel = contextWithLifecycleTimeout(stop, 30*time.Second)
-		if reservation != nil {
-			ctx = withEngineReservation(ctx, reservation)
-		}
 		raw, err = h.requestRetryBusyForEpoch(ctx, 15*time.Second, epoch, "capabilities", map[string]interface{}{}, nil)
 		cancel()
 		if err != nil {
@@ -3935,9 +3704,6 @@ func (h *BuiltinHost) runVariantFlow(v hostedVariant, needDownload, cacheOnly bo
 		}
 	} else if needDownload {
 		ctx, cancel := contextWithLifecycleTimeout(stop, 6*time.Hour)
-		if reservation != nil {
-			ctx = withEngineReservation(ctx, reservation)
-		}
 		_, err := h.requestRetryBusyForEpoch(ctx, 45*time.Second, epoch, "downloadModel", map[string]interface{}{
 			"manifestUrl": manifestURL,
 			"modelId":     v.ModelID,
@@ -4019,9 +3785,6 @@ func (h *BuiltinHost) runVariantFlow(v hostedVariant, needDownload, cacheOnly bo
 		requestEpoch := epoch
 		h.applyEngineFallbackLoadMode(loadParams)
 		ctx, cancel := contextWithLifecycleTimeout(stop, 45*time.Minute)
-		if reservation != nil {
-			ctx = withEngineReservation(ctx, reservation)
-		}
 		var raw json.RawMessage
 		var err error
 		if h.engineFallbackMode.Load() == engineFallbackAutoNoF16 {
@@ -4112,19 +3875,15 @@ func (h *BuiltinHost) runVariantFlow(v hostedVariant, needDownload, cacheOnly bo
 			// Resolve deterministic attention rejection before discarding this
 			// worker's evidence or reloading all model weights on another rung.
 			ctx, cancel := contextWithLifecycleTimeout(stop, 2*time.Second)
-			if reservation != nil {
-				ctx = withEngineReservation(ctx, reservation)
-			}
 			err = h.refineNativeLoadFailure(ctx, requestEpoch, err)
 			cancel()
-			if lifecycleCancelled(stop) || !h.epochCurrent(requestEpoch) ||
-				(reservation != nil && !h.ownsEngineReservation(reservation)) {
+			if lifecycleCancelled(stop) || !h.epochCurrent(requestEpoch) {
 				h.abandonAdapterRecovery(recovery, requestEpoch)
 				return
 			}
 			fallbackEpoch, advanced, fallbackErr := requestEpoch, false, error(nil)
 			if isHostedPrecisionFallbackEligible(err) {
-				fallbackEpoch, advanced, fallbackErr = h.advancePrecisionFallback(v.ID, requestEpoch, reservation)
+				fallbackEpoch, advanced, fallbackErr = h.advancePrecisionFallback(v.ID, requestEpoch)
 			}
 			if advanced && fallbackErr == nil {
 				log.Printf("builtin engine precision fallback: variant=%s next=%s old_epoch=%d new_epoch=%d cause=%v", v.ID, engineFallbackModeName(h.engineFallbackMode.Load()), requestEpoch, fallbackEpoch, err)
@@ -4143,12 +3902,12 @@ func (h *BuiltinHost) runVariantFlow(v hostedVariant, needDownload, cacheOnly bo
 					traceAdapterRecovery(v.ID, phase, "failed", loadAttempt, restartCount, recovery.oldEpoch, requestEpoch, category)
 				}
 				log.Printf("builtin engine load failed: variant=%s epoch=%d attempt=%d category=%s: %v", v.ID, requestEpoch, loadAttempt, category, err)
-				go h.logBackendReport(fmt.Errorf("load %s: %w", v.ModelID, err), requestEpoch, reservation)
+				go h.logBackendReport(fmt.Errorf("load %s: %w", v.ModelID, err), requestEpoch)
 				return
 			}
 			h.setVariantFlowError(v.ID, err, requestEpoch, phase, loadAttempt, restartCount)
 			log.Printf("builtin engine load failed: variant=%s epoch=%d attempt=%d category=%s: %v", v.ID, requestEpoch, loadAttempt, category, err)
-			go h.logBackendReport(fmt.Errorf("load %s: %w", v.ModelID, err), requestEpoch, reservation)
+			go h.logBackendReport(fmt.Errorf("load %s: %w", v.ModelID, err), requestEpoch)
 			return
 		}
 
@@ -4187,7 +3946,7 @@ func (h *BuiltinHost) runVariantFlow(v hostedVariant, needDownload, cacheOnly bo
 				"builtin engine adapter recovery exhausted: variant=%s epoch=%d attempt=%d restarts=%d: %v",
 				v.ID, requestEpoch, loadAttempt, restartCount, terminalErr,
 			)
-			go h.logBackendReport(fmt.Errorf("load %s: %w", v.ModelID, terminalErr), requestEpoch, reservation)
+			go h.logBackendReport(fmt.Errorf("load %s: %w", v.ModelID, terminalErr), requestEpoch)
 			return
 		}
 		for {
@@ -4203,7 +3962,7 @@ func (h *BuiltinHost) runVariantFlow(v hostedVariant, needDownload, cacheOnly bo
 				return
 			}
 
-			_, restartErr := h.restartEngineWindowForAdapterRecovery(requestEpoch, reservation, recovery)
+			_, restartErr := h.restartEngineWindowForEpochOwner(requestEpoch, recovery)
 			newEpoch := h.engineEpoch.Load()
 			if lifecycleCancelled(stop) {
 				h.abandonAdapterRecovery(recovery, requestEpoch)
@@ -4223,7 +3982,7 @@ func (h *BuiltinHost) runVariantFlow(v hostedVariant, needDownload, cacheOnly bo
 				ownedEpoch = newEpoch
 			}
 			if restartErr != nil {
-				failureCategory, _ := hostedRestartFailureInfo(restartErr)
+				failureCategory := hostedRestartFailureCategory(restartErr)
 				wrapped := fmt.Errorf("WaveCut engine reinitialization failed during WebGPU adapter recovery: %w", restartErr)
 				if h.failAdapterRecovery(recovery, wrapped, ownedEpoch, "restart_reinit", nextLoadAttempt, restartCount) {
 					traceAdapterRecovery(v.ID, "restart_reinit", "failed", nextLoadAttempt, restartCount, requestEpoch, newEpoch, failureCategory)
@@ -4315,12 +4074,9 @@ func (h *BuiltinHost) logLoaded(v hostedVariant, raw json.RawMessage) {
 
 // logBackendReport pulls the crashed worker's native log digest so foreign
 // machines leave actionable evidence in multistor/runtime/logs/multidex-app.log.
-func (h *BuiltinHost) logBackendReport(cause error, epoch uint64, reservation *engineReservation) {
+func (h *BuiltinHost) logBackendReport(cause error, epoch uint64) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if reservation != nil {
-		ctx = withEngineReservation(ctx, reservation)
-	}
 	raw, err := h.requestForEpoch(ctx, epoch, "backendReport", map[string]interface{}{}, nil)
 	if err != nil {
 		log.Printf("builtin engine failure (%v); backend report unavailable: %v", cause, err)
@@ -4358,18 +4114,9 @@ func DisableEngineWindowSpawner(reason string) {
 // StartEngineWindow spawns the dedicated engine window subprocess (own
 // process: webview event loops want their own main thread).
 func (h *BuiltinHost) StartEngineWindow() error {
-	return h.startEngineWindowOwned(nil)
-}
-
-func (h *BuiltinHost) startEngineWindowOwned(reservation *engineReservation) error {
 	if err := h.passEngineStartGate(); err != nil {
 		return err
 	}
-	release, admissionErr := h.admitEngineOperation(reservation)
-	if admissionErr != nil {
-		return admissionErr
-	}
-	defer release()
 	if !engineWindowSpawner.Load() {
 		if reason, _ := engineWindowUnavailableReason.Load().(string); reason != "" {
 			return errors.New(reason)
@@ -4747,30 +4494,16 @@ func (h *BuiltinHost) RestartEngineWindow() (bool, error) {
 	if recovering {
 		return false, errors.New("built-in engine adapter recovery is already restarting the worker")
 	}
-	return h.restartEngineWindowForEpochOwned(h.engineEpoch.Load(), nil)
+	return h.restartEngineWindowForEpoch(h.engineEpoch.Load())
 }
 
 func (h *BuiltinHost) restartEngineWindowForEpoch(expected uint64) (bool, error) {
-	return h.restartEngineWindowForEpochOwned(expected, nil)
+	return h.restartEngineWindowForEpochOwner(expected, nil)
 }
 
-func (h *BuiltinHost) restartEngineWindowForEpochOwned(expected uint64, reservation *engineReservation) (bool, error) {
-	return h.restartEngineWindowForEpochOwner(expected, reservation, nil)
-}
-
-func (h *BuiltinHost) restartEngineWindowForAdapterRecovery(
-	expected uint64,
-	reservation *engineReservation,
-	owner *hostedAdapterRecoveryFlow,
-) (bool, error) {
-	return h.restartEngineWindowForEpochOwner(expected, reservation, owner)
-}
-
-func (h *BuiltinHost) restartEngineWindowForEpochOwner(
-	expected uint64,
-	reservation *engineReservation,
-	owner *hostedAdapterRecoveryFlow,
-) (bool, error) {
+// restartEngineWindowForEpochOwner restarts for owner, the adapter recovery
+// that holds the engine, or for anybody else when owner is nil.
+func (h *BuiltinHost) restartEngineWindowForEpochOwner(expected uint64, owner *hostedAdapterRecoveryFlow) (bool, error) {
 	// Every production restart path (manual, recovery and debug A/B) can become
 	// a fresh process spawn when no page is alive. Keep the same fail-closed
 	// boundary as StartEngineWindow before starting the relay server or touching
@@ -4791,16 +4524,11 @@ func (h *BuiltinHost) restartEngineWindowForEpochOwner(
 		return false, errors.New("built-in engine adapter recovery was superseded")
 	}
 
-	release, admissionErr := h.admitEngineOperation(reservation)
-	if admissionErr != nil {
-		return false, admissionErr
-	}
-	defer release()
 	// Deterministic in-process tests do not own an engine subprocess. Keep the
 	// old relay reload only for that harness; desktop/debug always take the
 	// managed full-process path below.
 	if !engineWindowSpawner.Load() {
-		return h.restartEngineWindowLegacyOwned(reservation)
+		return h.restartEngineWindowLegacy()
 	}
 
 	h.mu.Lock()
@@ -4921,15 +4649,15 @@ func (h *BuiltinHost) finishEngineRestart(epoch uint64) {
 	h.mu.Unlock()
 }
 
-// restartEngineWindowLegacyOwned resets the hosted worker through the same
+// restartEngineWindowLegacy resets the hosted worker through the same
 // page-reload path used by crash recovery. The cached weights remain in OPFS,
 // any active request is failed immediately, and a resident variant returns to
 // the downloaded state. If no page is alive, restart has ordinary start
 // semantics and launches the hidden engine window instead. The bool reports
 // whether an already-connected page was reloaded (true) or started (false).
-func (h *BuiltinHost) restartEngineWindowLegacyOwned(reservation *engineReservation) (bool, error) {
+func (h *BuiltinHost) restartEngineWindowLegacy() (bool, error) {
 	if !h.PageConnected() {
-		return false, h.startEngineWindowOwned(reservation)
+		return false, h.StartEngineWindow()
 	}
 
 	command := hostedCommand{Kind: "reload", Epoch: h.engineEpoch.Load()}
@@ -5043,9 +4771,7 @@ func (h *BuiltinHost) StartVariantWhenConnected(variantID string, timeout time.D
 			if h.stopGen.Load() != stopGen {
 				return
 			}
-			if err := h.StartVariant(variantID); err != nil {
-				log.Printf("builtin engine variant start rejected: %v", err)
-			}
+			h.StartVariant(variantID)
 			return
 		}
 		time.Sleep(300 * time.Millisecond)
@@ -5477,25 +5203,11 @@ func (p *hostedChatProvider) generateOnPage(ctx context.Context, system string, 
 	// never opened its own think block, and streamed everything — plus a
 	// literal </think> — as visible text). One full uncached prefill wipes
 	// that poison; every following turn is cached again.
-	debugCall, cleanDebugArm := engineReservationCall(ctx)
-	if cleanDebugArm && debugCall.reservation != nil &&
-		(debugCall.reservation.host != p.host || !p.host.engineReservationValid(debugCall.reservation)) {
-		return CompletionResult{}, ErrEngineReservationUnavailable
+	slotDirtyConsumed := p.host.consumeSlotDirty()
+	if slotDirtyConsumed {
+		log.Printf("builtin generate: clean prefill (previous generation was cancelled mid-flight)")
 	}
-	cachePrompt := false
-	slotDirtyConsumed := false
-	if !cleanDebugArm {
-		slotDirtyConsumed = p.host.consumeSlotDirty()
-		cachePrompt = !slotDirtyConsumed
-	}
-	if !cachePrompt {
-		reason := "previous generation was cancelled mid-flight"
-		if cleanDebugArm {
-			reason = "isolated debug temperature arm"
-		}
-		log.Printf("builtin generate: clean prefill (%s)", reason)
-	}
-	temperature, topP, topK, seed := samplingForProviderContext(ctx, p.samplingProviderID(), profile)
+	temperature, topP, topK, seed := profileSamplingForProvider(p.samplingProviderID(), profile)
 	baseProfile, _ := splitGenerationProfile(profile)
 	if seed == 0 {
 		seed = time.Now().UnixNano() % 2_147_483_647
@@ -5506,7 +5218,7 @@ func (p *hostedChatProvider) generateOnPage(ctx context.Context, system string, 
 		"temperature": temperature,
 		"topP":        topP,
 		"topK":        topK,
-		"cachePrompt": cachePrompt,
+		"cachePrompt": !slotDirtyConsumed,
 		"seed":        seed,
 	}
 	if minP, ok := builtinMinP(p.samplingProviderID()); ok {
@@ -5521,7 +5233,7 @@ func (p *hostedChatProvider) generateOnPage(ctx context.Context, system string, 
 		// message list; anything else (including bypass after a Stop or crash)
 		// clears the slot first. Nothing here assumes the slot is empty.
 		params["cachePrompt"] = false
-		if prefixSupported && !cleanDebugArm {
+		if prefixSupported {
 			params["prefixCache"] = map[string]interface{}{
 				"version": prefixPolicy.Version, "kind": prefixPolicy.Kind,
 				"system": prefixPolicy.System, "configuration": prefixPolicy.Configuration,
@@ -5635,25 +5347,15 @@ func (p *hostedChatProvider) generateOnPage(ctx context.Context, system string, 
 	// Replaying completed work can hide hours of lost prefill. A plain
 	// ENGINE_BUSY is NEVER reset: the engine is alive, finishing a prior reply.
 	if err != nil && ctx.Err() == nil && isFatalHostedError(err) {
-		failedEpoch := requestEpoch
-		failureCategory, safeReason, _ := hostedFatalErrorInfo(err)
-		emit := flowTraceEmitterFromContext(ctx)
+		failureCategory, _ := hostedFatalErrorInfo(err)
 		replayBlocked = generationWorked.Load()
-		emitFlowTrace(emit, "engine", "fatal runtime failure", map[string]interface{}{
-			"variant": p.variant.ID, "engine_epoch": failedEpoch, "attempt": 1,
-			"failure_category": failureCategory, "reason": safeReason,
-		})
 		log.Printf("builtin engine: native crash (%v); resetting the worker", err)
 		if replayBlocked {
 			log.Printf("builtin engine: automatic replay suppressed after generation work")
-			emitFlowTrace(emit, "engine", "automatic provider retry suppressed", map[string]interface{}{
-				"variant": p.variant.ID, "engine_epoch": failedEpoch, "attempt": 1,
-				"reason": "generation_work_started", "failure_category": failureCategory,
-			})
 		}
-		recovery := p.host.recoverAfterCrash(p.variant.ID, err, failedEpoch, emit, debugCall.reservation)
+		recovery := p.host.recoverAfterCrash(p.variant.ID, err, requestEpoch)
 		if p.host.autoRecoverGenerate && <-recovery == nil {
-			go p.host.retryStartVariantWhenFree(p.variant.ID, debugCall.reservation)
+			go p.host.retryStartVariantWhenFree(p.variant.ID)
 			// The final metadata-only transaction promises exactly one model
 			// generation. Recover the crashed worker and reload the model for a
 			// future turn, but never hide a second generate behind this call.
@@ -5678,11 +5380,6 @@ func (p *hostedChatProvider) generateOnPage(ctx context.Context, system string, 
 						delete(params, "prefixCache")
 					}
 				}
-				emitFlowTrace(emit, "engine", "transparent provider retry", map[string]interface{}{
-					"variant": p.variant.ID, "old_epoch": failedEpoch,
-					"engine_epoch": requestEpoch, "attempt": 2,
-					"failure_category": failureCategory, "reason": safeReason,
-				})
 				raw, err = p.host.requestRetryBusyGuarded(dispatchContext(), 120*time.Second, requestEpoch, "generate", params, handler, generateGuard)
 			}
 		}
@@ -5750,17 +5447,6 @@ func (p *hostedChatProvider) generateOnPage(ctx context.Context, system string, 
 	var prefixTelemetry *PrefixCacheTelemetry
 	if prefixRequested && result.PrefixCache != nil && result.PrefixCache.valid() && result.PrefixCache.Kind == prefixPolicy.Kind {
 		prefixTelemetry = result.PrefixCache
-		emitFlowTrace(flowTraceEmitterFromContext(ctx), "engine", "static prefix cache", map[string]interface{}{
-			"variant": p.variant.ID, "kind": prefixPolicy.Kind, "status": prefixTelemetry.Status,
-			"prefix_tokens": prefixTelemetry.PrefixTokens, "prompt_tokens": prefixTelemetry.PromptTokens,
-			"restored_tokens": prefixTelemetry.RestoredTokens, "reused_tokens": prefixTelemetry.ReusedTokens,
-			"evaluated_prefix_tokens": prefixTelemetry.EvaluatedPrefixTokens, "evaluated_prompt_tokens": prefixTelemetry.EvaluatedPromptTokens,
-			"snapshot_bytes": prefixTelemetry.SnapshotBytes, "restore_ms": prefixTelemetry.RestoreMS,
-			"build_ms": prefixTelemetry.BuildMS, "total_ms": prefixTelemetry.TotalMS, "fallback": prefixTelemetry.Fallback,
-			"fallback_reason": prefixTelemetry.FallbackReason, "bypass": prefixTelemetry.Bypass, "live_reset": prefixTelemetry.LiveReset,
-			"persistence_unavailable": prefixTelemetry.PersistenceUnavailable,
-			"replacement_prefill":     prefixTelemetry.ReplacementPrefill, "replacement_prefill_ms": prefixTelemetry.ReplacementPrefillMS,
-		})
 	}
 	if structured != nil {
 		var toolCalls []json.RawMessage

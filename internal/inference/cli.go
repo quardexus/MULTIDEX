@@ -1911,13 +1911,6 @@ func codexExecArgs(threadID, model string) []string {
 	return append(args, threadID, "-")
 }
 
-// parseCodexEvents extracts the assistant message and thread id from
-// `codex exec --json` NDJSON output (`thread.started`, `item.completed` with
-// `item.type=agent_message`, and `turn.failed`).
-func parseCodexEvents(out []byte) (text, threadID string, err error) {
-	return streamCodexEvents(bytes.NewReader(out), nil)
-}
-
 func joinSystemAndPrompt(system, prompt string) string {
 	if system == "" {
 		return prompt
@@ -1976,5 +1969,15 @@ func newUUID() string {
 
 // ParseCodexEventsForTest exposes the codex NDJSON parser to the test suite.
 func ParseCodexEventsForTest(out []byte) (text, threadID string, err error) {
-	return parseCodexEvents(out)
+	return streamCodexEvents(bytes.NewReader(out), nil)
+}
+
+func runeBoundaryBefore(s string, index int) int {
+	if index >= len(s) {
+		return len(s)
+	}
+	for index > 0 && !utf8.RuneStart(s[index]) {
+		index--
+	}
+	return index
 }

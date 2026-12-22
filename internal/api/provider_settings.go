@@ -320,10 +320,7 @@ func (s *Server) handleAgentBuiltinCacheDelete(w http.ResponseWriter, r *http.Re
 // unload: the engine evicts the resident model when the next one loads.
 func (s *Server) handleAgentBuiltinUnload(w http.ResponseWriter, _ *http.Request) {
 	if host := inference.GetBuiltinHost(); host != nil {
-		if err := host.UnloadActive(); err != nil {
-			jsonErr(w, "Cannot unload the built-in model: "+err.Error(), http.StatusConflict)
-			return
-		}
+		host.UnloadActive()
 	}
 	jsonOK(w, map[string]interface{}{"status": "ok"})
 }
@@ -421,10 +418,6 @@ func (s *Server) handleAgentBuiltinLoad(w http.ResponseWriter, r *http.Request) 
 	}
 	if !host.PageConnected() {
 		if err := host.StartEngineWindow(); err != nil {
-			if errors.Is(err, inference.ErrEngineReservationBusy) || errors.Is(err, inference.ErrEngineReservationUnavailable) {
-				jsonErr(w, "The built-in engine is reserved by another operation", http.StatusConflict)
-				return
-			}
 			status := http.StatusInternalServerError
 			if errors.Is(err, inference.ErrBuiltinEnginePortInUse) ||
 				errors.Is(err, inference.ErrBuiltinEngineProfileInUse) ||

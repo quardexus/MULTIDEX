@@ -58,9 +58,8 @@ func (h *BuiltinHost) DeleteVariantCache(ctx context.Context, id string) (int, e
 				if !unloaded || !errors.Is(err, ErrBuiltinGenerating) {
 					return deleted, err
 				}
-			} else if err := h.unloadVariant(id); err != nil {
-				return 0, err
 			} else {
+				h.unloadVariant(id)
 				unloaded = true
 			}
 		}

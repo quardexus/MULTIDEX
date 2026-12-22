@@ -158,9 +158,6 @@ type nativeDispatchContextValue struct {
 	recorder *dispatchRecorder
 }
 
-func (r *dispatchRecorder) nativeDispatchContext(ctx context.Context) context.Context {
-	return r.nativeDispatchContextWithCapacity(ctx, r.callCapacity())
-}
 func (r *dispatchRecorder) nativeDispatchContextWithCapacity(ctx context.Context, capacity *CallCapacity) context.Context {
 	return context.WithValue(ctx, nativeDispatchKey{}, nativeDispatchContextValue{
 		sink: r.getDispatchSink(), capacity: cloneCallCapacity(capacity), recorder: r,
