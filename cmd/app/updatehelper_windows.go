@@ -904,12 +904,12 @@ func snapshotWindowsDescendantIdentities(rootPID, excludeRootPID int) []windowsP
 	if excludeRootPID > 0 {
 		excluded[excludeRootPID] = true
 	}
-	// A browser first started by a link in the app is its child, but its
-	// windows are the user's.
+	// A browser first started by a link in the app or in a module descends from
+	// it, but its windows are the user's.
 	browsers := defaultBrowserImages()
-	for _, link := range links {
-		if link.parent == rootPID && windowsProcessRunsImage(link.pid, browsers) {
-			excluded[link.pid] = true
+	for pid := range descendants {
+		if pid != rootPID && windowsProcessRunsImage(pid, browsers) {
+			excluded[pid] = true
 		}
 	}
 	withDescendants(excluded)
