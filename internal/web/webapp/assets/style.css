@@ -644,7 +644,9 @@ a { color: inherit; text-decoration: none; }
   width: var(--repaint-width);
   opacity: 0;
   pointer-events: none;
+  visibility: hidden; /* keeps its controls away from the keyboard */
 }
+.content-section--repainting:not(.active) .app-iframe--repainting { visibility: visible; }
 
 .section-header {
   display: flex;

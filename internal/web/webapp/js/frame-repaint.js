@@ -32,8 +32,10 @@ async function paintUnseen(frame, request) {
   if (section) reserveRealSize(section);
   section?.classList.add('content-section--repainting');
   frame.classList.add('app-iframe--repainting');
+  frame.setAttribute('tabindex', '-1'); // Tab must not enter what nobody sees
   try { await painted(frame, request); }
   finally {
+    if (!frame.inert) frame.removeAttribute('tabindex');
     frame.classList.remove('app-iframe--repainting');
     section?.classList.remove('content-section--repainting');
   }
