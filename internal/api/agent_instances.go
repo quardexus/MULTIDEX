@@ -7,7 +7,9 @@ import (
 	"bytes"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
+	"sync"
 
 	"github.com/quardexus/multidex/internal/agent"
 )
@@ -124,28 +126,25 @@ func isAgentInstanceRoute(method, path string) bool {
 		return true
 	}
 	// No wildcard tails: a scoped token cannot acquire future admin endpoints.
-	for pattern := range instanceObservationRoutes(&Server{}) {
-		pair := strings.SplitN(pattern, " ", 2)
-		if pair[0] != method {
-			continue
-		}
-		want := strings.Split(pair[1], "/")
-		if len(want) != len(parts) {
-			continue
-		}
-		matched := true
-		for i := 1; i < len(want); i++ {
-			if !strings.HasPrefix(want[i], "{") && want[i] != parts[i] {
-				matched = false
-				break
-			}
-		}
-		if matched {
+	for _, want := range instanceRoutePatterns()[method] {
+		if slices.EqualFunc(want, parts, func(want, part string) bool {
+			return want == part || strings.HasPrefix(want, "{")
+		}) {
 			return true
 		}
 	}
 	return false
 }
+
+// instanceRoutePatterns are the paths of instanceObservationRoutes, split by method.
+var instanceRoutePatterns = sync.OnceValue(func() map[string][][]string {
+	patterns := map[string][][]string{}
+	for route := range instanceObservationRoutes(&Server{}) {
+		method, path, _ := strings.Cut(route, " ")
+		patterns[method] = append(patterns[method], strings.Split(path, "/"))
+	}
+	return patterns
+})
 
 func (s *Server) registerInstanceRoutes(routes map[string]http.HandlerFunc, prefix string) {
 	routes["GET "+prefix+"/instances"] = s.handleInstanceList

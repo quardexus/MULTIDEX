@@ -12,7 +12,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"github.com/quardexus/multidex/internal/qdex"
 	"io"
 	"net"
 	"net/http"
@@ -21,9 +20,11 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/quardexus/multidex/internal/qboxstore"
+	"github.com/quardexus/multidex/internal/qdex"
 	"github.com/quardexus/multidex/internal/selfupdate"
 )
 
@@ -168,8 +169,26 @@ func (p *progressReader) Read(b []byte) (int, error) {
 // connect time, rejects every blocked IP range before opening any socket, and
 // dials the validated IP literal directly so DNS rebinding cannot bypass checks.
 func ssrfSafeClient(allowLoopback bool, timeout time.Duration) *http.Client {
+	transport := publicTransport
+	if allowLoopback {
+		transport = loopbackTransport
+	}
+	return &http.Client{
+		Timeout:       timeout,
+		Transport:     transport(),
+		CheckRedirect: ssrfCheckRedirect(allowLoopback),
+	}
+}
+
+// Shared, so that requests to one server reuse their connections.
+var (
+	publicTransport   = sync.OnceValue(func() *http.Transport { return newSSRFSafeTransport(false) })
+	loopbackTransport = sync.OnceValue(func() *http.Transport { return newSSRFSafeTransport(true) })
+)
+
+func newSSRFSafeTransport(allowLoopback bool) *http.Transport {
 	baseDialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
-	transport := &http.Transport{
+	return &http.Transport{
 		Proxy:                 nil,
 		ForceAttemptHTTP2:     true,
 		MaxIdleConns:          10,
@@ -213,11 +232,6 @@ func ssrfSafeClient(allowLoopback bool, timeout time.Duration) *http.Client {
 			return nil, lastErr
 		},
 	}
-	return &http.Client{
-		Timeout:       timeout,
-		Transport:     transport,
-		CheckRedirect: ssrfCheckRedirect(allowLoopback),
-	}
 }
 
 // No limit covers the whole transfer: a large package may take long on a slow link.
@@ -228,7 +242,9 @@ var (
 
 func packageDownloadClient(allowLoopback bool) *http.Client {
 	client := ssrfSafeClient(allowLoopback, 0)
-	client.Transport.(*http.Transport).ResponseHeaderTimeout = packageHeaderTimeout
+	transport := newSSRFSafeTransport(allowLoopback)
+	transport.ResponseHeaderTimeout = packageHeaderTimeout
+	client.Transport = transport
 	return client
 }
 
