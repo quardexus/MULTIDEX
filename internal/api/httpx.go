@@ -244,6 +244,7 @@ func packageDownloadClient(allowLoopback bool) *http.Client {
 	client := ssrfSafeClient(allowLoopback, 0)
 	transport := newSSRFSafeTransport(allowLoopback)
 	transport.ResponseHeaderTimeout = packageHeaderTimeout
+	transport.DisableKeepAlives = true // nobody reuses this transport
 	client.Transport = transport
 	return client
 }

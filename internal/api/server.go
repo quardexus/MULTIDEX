@@ -1719,9 +1719,14 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	busMode, busModePresent := body["bus_policy_mode"].(string)
+	rawBusMode, busModePresent := body["bus_policy_mode"]
+	busMode, isText := rawBusMode.(string)
 	busMode = strings.TrimSpace(busMode)
 	if busModePresent {
+		if !isText {
+			jsonErr(w, "bus_policy_mode must be a string", http.StatusBadRequest)
+			return
+		}
 		if s.appBus == nil {
 			jsonErr(w, "app bus is disabled", http.StatusConflict)
 			return

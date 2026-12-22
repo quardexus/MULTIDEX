@@ -23,7 +23,7 @@ func (s *Server) restoreInterruptedInstall(alias string) error {
 		return nil
 	}
 	if _, err := os.Lstat(filepath.Join(s.installedAppsDir(), alias)); !errors.Is(err, os.ErrNotExist) {
-		return nil
+		return err
 	}
 	receipt, ok := s.moduleLineages.entry(alias)
 	revision, err := base64.RawURLEncoding.DecodeString(receipt.Revision)
