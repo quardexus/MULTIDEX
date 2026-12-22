@@ -44,8 +44,10 @@ export async function loadProviderSettings(mode = '') {
     await requestState(mode);
     renderSettings();
   } catch (error) {
-    const host = document.getElementById('providerSettings');
-    if (host) { disposePickers(); host.textContent = formatFriendlyError(error, t); }
+    const host = document.getElementById('providerSettings'), problem = formatFriendlyError(error, t);
+    if (!host) return;
+    if (openProviderForm(host)) { showToast(problem, 'error'); return; }
+    disposePickers(); host.textContent = problem;
   }
 }
 
