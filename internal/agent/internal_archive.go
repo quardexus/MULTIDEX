@@ -265,21 +265,16 @@ func (s *Service) controllerArchivable(entry internalIndexEntry) error {
 	return nil
 }
 
-// archiveCandidate is one session the pass may move. A deleted one belongs to
-// a chat deleted before this launch: nothing can open it, so it needs neither
-// a reservation nor an index line, and a crash leaves it to the next scan.
+// archiveCandidate is one session the pass may move.
 type archiveCandidate struct {
-	entry   internalIndexEntry
-	open    bool
-	deleted bool
+	entry internalIndexEntry
+	open  bool
 }
 
 // planInternalArchive sorts the memory and optimization sessions into those
 // to move now, those that stay and those a later launch moves. Candidates are
-// the indexed sessions and the internal sessions of chats deleted before this
-// launch, whose metadata startup never read. Sessions created in this
-// process, including those written while the debug port is open, are never
-// candidates.
+// the indexed sessions. Sessions created in this process, including those
+// written while the debug port is open, are never candidates.
 func (s *Service) planInternalArchive(ctx context.Context) (eligible []archiveCandidate, kept, deferred int, err error) {
 	var candidates []archiveCandidate
 	movable := func(entry internalIndexEntry) bool {
@@ -341,15 +336,12 @@ func (s *Service) planInternalArchive(ctx context.Context) (eligible []archiveCa
 				deferred++
 				continue
 			}
-			// A deleted controller is never looked up again; a live one must be
-			// rebuilt exactly once its directory left.
-			if !item.deleted {
-				if proofErr := s.controllerArchivable(entry); proofErr != nil {
-					detail, _ := clipUTF8(proofErr.Error(), 1024)
-					log.Printf("Internal session archive kept controller %q in place: %s", entry.ID, detail)
-					kept++
-					continue
-				}
+			// A controller must be rebuilt exactly once its directory left.
+			if proofErr := s.controllerArchivable(entry); proofErr != nil {
+				detail, _ := clipUTF8(proofErr.Error(), 1024)
+				log.Printf("Internal session archive kept controller %q in place: %s", entry.ID, detail)
+				kept++
+				continue
 			}
 		}
 		if item.open {
@@ -494,11 +486,7 @@ func (s *Service) ArchiveInternalSessions(ctx context.Context) (InternalArchiveR
 		var live []internalIndexEntry
 		var ids []string
 		for _, item := range eligible[start:min(start+internalArchiveBatch, len(eligible))] {
-			if item.deleted {
-				ids = append(ids, item.entry.ID)
-			} else {
-				live = append(live, item.entry)
-			}
+			live = append(live, item.entry)
 		}
 		reserved, opened := s.reserveInternalArchive(live)
 		result.Deferred += opened

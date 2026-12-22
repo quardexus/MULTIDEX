@@ -96,10 +96,6 @@ func toolNamesForMode(mode string) []string {
 	return names
 }
 
-func toolsSystem(base string) string {
-	return toolsSystemWithLimit(base, 0)
-}
-
 // Production passes zero: the host does not limit the number of tool actions.
 // A positive limit renders the budget line of former roots for test fixtures.
 func toolsSystemWithLimit(base string, limit int) string {

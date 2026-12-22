@@ -254,13 +254,11 @@ extern "C" webview_t CgoWebViewCreateWithUserDataFolder(
     delete instance;
     return nullptr;
   }
-#ifdef WEBVIEW_EDGE
   const auto process_failed_result = install_process_failed_handler(instance);
   if (FAILED(process_failed_result)) {
     _webviewProcessFailedInstallGoCallback(
         static_cast<int32_t>(process_failed_result));
   }
-#endif
   return instance;
 #else
   (void)user_data_folder;

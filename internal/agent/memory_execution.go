@@ -1046,12 +1046,10 @@ func (s *Service) executeMemoryOperation(operationID string) {
 		s.finishMemoryOperation(operationID, memoryFailureState(err), err)
 		return
 	}
-	applying := time.Now().UTC()
 	view, err = s.saveMemoryOperation(operationID, func(current *memoryOperationRecord) error {
 		current.View.State = "applying"
 		current.FirstNoteRef = record.FirstNoteRef
 		current.View.Jobs[len(current.View.Jobs)-1] = cloneWorkerView(job)
-		_ = applying
 		return nil
 	})
 	if err != nil {

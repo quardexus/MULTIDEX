@@ -17,24 +17,6 @@ import (
 	"github.com/quardexus/multidex/internal/inference"
 )
 
-func (workspace *consoleWorkspace) ModuleConsoleCapability(ctx context.Context, name string) (consoleui.ModuleConsoleInfo, error) {
-	info, ok := workspace.server.moduleConsoleCapability(ctx, name, true)
-	if !ok {
-		return consoleui.ModuleConsoleInfo{}, fmt.Errorf("module %q not found", name)
-	}
-	return consoleui.ModuleConsoleInfo{
-		Module:          info.Module,
-		ProtocolVersion: info.ProtocolVersion,
-		Supported:       info.Supported,
-		Declared:        info.Declared,
-		Probed:          info.Probed,
-		Running:         info.Running,
-		Mode:            info.Mode,
-		Renderer:        info.Renderer,
-		Features:        info.Features,
-	}, nil
-}
-
 func (workspace *consoleWorkspace) PreviewModuleVersionPrune(ctx context.Context, name string) (consoleui.ModulePrunePreview, error) {
 	var preview consoleui.ModulePrunePreview
 	err := invokeConsoleRead(ctx, "/api/v1/modules/"+name+"/versions/prune",
@@ -416,6 +398,6 @@ func appendUniqueString(list []string, item string) []string {
 	return append(list, item)
 }
 
-var _ consoleui.ModuleConsoleWorkspace = (*consoleWorkspace)(nil)
+var _ consoleui.VersionPruneWorkspace = (*consoleWorkspace)(nil)
 var _ consoleui.PlatformMCPWorkspace = (*consoleWorkspace)(nil)
 var _ consoleui.AgentWorkspace = (*consoleWorkspace)(nil)

@@ -15,23 +15,7 @@ import (
 	"strings"
 )
 
-// ServeProducts writes a products catalog response.
-func (s *Store) ServeProducts(w http.ResponseWriter, publicOnly bool, channels ...string) {
-	channel := ""
-	if len(channels) > 0 {
-		channel = channels[0]
-	}
-	if channel != "" && !ValidChannel(channel) {
-		writeJSONError(w, fmt.Sprintf("invalid channel %q", channel), http.StatusBadRequest)
-		return
-	}
-	c := DefaultClientCapabilities()
-	c.Channel = channel
-	s.serveCompatibleProducts(w, publicOnly, c)
-}
-
-// ServeProductsRequest is the negotiated HTTP entry point. ServeProducts is
-// retained for callers compiled against the request-less legacy API.
+// ServeProductsRequest is the negotiated HTTP entry point.
 func (s *Store) ServeProductsRequest(w http.ResponseWriter, r *http.Request, publicOnly bool) {
 	c, err := requestCapabilities(r)
 	if err != nil {

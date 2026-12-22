@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"path"
 	"regexp"
-	"sort"
 	"strings"
 	"unicode/utf8"
 )
@@ -350,13 +349,4 @@ func ValidatePackageV2(p *PackageV2, c *Compatibility) error {
 		}
 	}
 	return nil
-}
-
-func sortedTargets(p *PackageV2) []string {
-	values := make([]string, 0, len(p.Targets))
-	for _, target := range p.Targets {
-		values = append(values, target.ID)
-	}
-	sort.Strings(values)
-	return values
 }

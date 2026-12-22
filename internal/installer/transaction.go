@@ -126,16 +126,7 @@ func installedDirectoryIdentity(path string) os.FileInfo {
 // StageInstall validates and extracts a package into a private directory on
 // the same volume as the final app directory, without changing the live app.
 func StageInstall(dexPath, modulesDir string) (*InstallTransaction, error) {
-	return stageInstall(dexPath, modulesDir, nil)
-}
-
-func StageInstallWithOptions(dexPath, modulesDir string, options InstallOptions) (*InstallTransaction, error) {
-	options = frozenInstallOptions(options)
-	return stageInstall(dexPath, modulesDir, &options)
-}
-
-func stageInstall(dexPath, modulesDir string, options *InstallOptions) (*InstallTransaction, error) {
-	return stagePackage(dexPath, modulesDir, options, false)
+	return stagePackage(dexPath, modulesDir, nil, false)
 }
 
 func stagePackage(dexPath, modulesDir string, options *InstallOptions, sourceOnly bool) (*InstallTransaction, error) {

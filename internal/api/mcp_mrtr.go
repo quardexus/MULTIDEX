@@ -669,10 +669,6 @@ func mcpSuggestedMulti(suggested string, allowed map[string]bool) []string {
 	return out
 }
 
-func mcpPlanChoiceMessage(plan mcpPlanInput) string {
-	return mcpPlanChoiceMessageForProvider(plan, "")
-}
-
 func mcpPlanChoiceMessageForProvider(plan mcpPlanInput, variantProviderID string) string {
 	const safetyNotice = "This does not approve API confirmations or omit project sources."
 	project := mcpSingleLine(plan.Spec.Project, 120)

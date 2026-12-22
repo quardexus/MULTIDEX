@@ -4,21 +4,8 @@
 
 package stackmanager
 
-import (
-	"os/exec"
-	"path/filepath"
-	"syscall"
-)
+import "path/filepath"
 
-func configureProbeProcess(cmd *exec.Cmd) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error {
-		if cmd.Process == nil {
-			return nil
-		}
-		return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-	}
-}
 func desktopToolDirectories() []string {
 	dirs := append(commonToolDirectories(), "/Applications/CMake.app/Contents/bin")
 	for _, pattern := range []string{"/usr/lib/jvm/*/bin", "/Library/Java/JavaVirtualMachines/*/Contents/Home/bin", "/opt/homebrew/opt/*/bin"} {

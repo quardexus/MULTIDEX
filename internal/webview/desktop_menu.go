@@ -93,8 +93,6 @@ func ConfigureDesktopMenu(view WebView, labels DesktopMenuLabels) (string, error
 		return "skipped_existing_menu", nil
 	case 3:
 		return "augmented_existing_menu", nil
-	case 4:
-		return "skipped_conflicting_edit_commands", nil
 	case 0:
 		return "skipped_not_desktop", nil
 	default:

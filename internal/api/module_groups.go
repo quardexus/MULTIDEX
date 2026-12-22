@@ -5,7 +5,6 @@ package api
 
 import (
 	"encoding/json"
-	"log"
 	"net/http"
 	"path/filepath"
 
@@ -180,16 +179,4 @@ func (s *Server) publishModuleGroupsChanged(module, groupID string) {
 	s.bus.Publish("module_groups_changed", map[string]string{
 		"name": module, "group_id": groupID,
 	})
-}
-
-func (s *Server) removeModulePresentation(name string) {
-	s.forgetModuleType(name)
-	if s.groups != nil {
-		if err := s.groups.RemoveModule(name); err != nil {
-			// Uninstall must not be rolled back because a presentation-only
-			// assignment could not be cleaned; the stale entry is harmless and
-			// will never resolve for an absent module.
-			log.Printf("Warning: could not remove module group assignment for %s: %v", name, err)
-		}
-	}
 }

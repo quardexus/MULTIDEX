@@ -5,19 +5,6 @@ package consoleui
 
 import "context"
 
-// ModuleConsoleInfo summarizes Protocol 1.1 console capability for a module.
-type ModuleConsoleInfo struct {
-	Module          string   `json:"module"`
-	ProtocolVersion string   `json:"protocol_version"`
-	Supported       bool     `json:"supported"`
-	Declared        bool     `json:"declared"`
-	Probed          bool     `json:"probed"`
-	Running         bool     `json:"running"`
-	Mode            string   `json:"mode,omitempty"`
-	Renderer        string   `json:"renderer,omitempty"`
-	Features        []string `json:"features,omitempty"`
-}
-
 // ModuleVersionRef names one archived package exactly as a preview showed it.
 type ModuleVersionRef struct {
 	Version string `json:"version"`
@@ -31,10 +18,8 @@ type ModulePrunePreview struct {
 	Size   int64              `json:"delete_size"`
 }
 
-// ModuleConsoleWorkspace is an optional extension exposing Protocol 1.1 module
-// console capabilities and archived version pruning.
-type ModuleConsoleWorkspace interface {
-	ModuleConsoleCapability(ctx context.Context, name string) (ModuleConsoleInfo, error)
+// VersionPruneWorkspace is an optional extension that deletes archived versions.
+type VersionPruneWorkspace interface {
 	PreviewModuleVersionPrune(ctx context.Context, name string) (ModulePrunePreview, error)
 	// PruneModuleVersions deletes only the confirmed versions.
 	PruneModuleVersions(ctx context.Context, name string, confirmed []ModuleVersionRef) (int, error)

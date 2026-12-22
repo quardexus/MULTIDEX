@@ -441,21 +441,20 @@ type model struct {
 	busyAction string
 	quitting   bool
 
-	workspace        WorkspaceSnapshot
-	workspaceLoaded  bool
-	workspaceLoading bool
-	settingsSelected int
-	sharingSelected  int
-	sharingPane      int
-	remoteSelected   int
-	remotePackages   []RemotePackage
-	remoteLoading    bool
+	workspace            WorkspaceSnapshot
+	workspaceLoaded      bool
+	workspaceLoading     bool
+	settingsSelected     int
+	sharingSelected      int
+	sharingPane          int
+	remoteSelected       int
+	remotePackages       []RemotePackage
+	remoteLoading        bool
 	providerSelected     int
 	providerPane         int
 	showOfflineProviders bool
 	language             string
 	moduleFilter         string
-	moduleConsoleInfo    map[string]ModuleConsoleInfo
 	mcpSettings          MCPSettingsSnapshot
 	mcpLoaded            bool
 	agent                agentState
@@ -764,13 +763,6 @@ func (state model) Update(message tea.Msg) (tea.Model, tea.Cmd) { //nolint:gocyc
 		state.setResult(message.err, message.notice)
 		if message.err == nil {
 			return state, state.refreshAgentScreen()
-		}
-	case moduleConsoleInfoMsg:
-		if message.err == nil {
-			if state.moduleConsoleInfo == nil {
-				state.moduleConsoleInfo = make(map[string]ModuleConsoleInfo)
-			}
-			state.moduleConsoleInfo[message.module] = message.info
 		}
 	case moduleConsoleReadyMsg:
 		state.busyModule, state.busyAction = "", ""
@@ -1397,7 +1389,7 @@ func (state model) handleModuleKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		if state.tab == tabVersions {
 			current, ok := state.current()
-			cw, okCW := state.moduleConsoleWorkspace()
+			cw, okCW := state.versionPruneWorkspace()
 			if !ok || !okCW {
 				break
 			}
@@ -2346,7 +2338,7 @@ func (state model) handleConfirmKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			})
 		}
 		if confirm.action == "prune-versions" {
-			cw, ok := state.moduleConsoleWorkspace()
+			cw, ok := state.versionPruneWorkspace()
 			if !ok {
 				return state, nil
 			}
@@ -2578,11 +2570,7 @@ func (state model) left(width, height int) string {
 		}
 		cli := "   "
 		if moduleInteractive(module) {
-			if info, ok := state.moduleConsoleInfo[module.Name]; ok && info.ProtocolVersion == "1.1" {
-				cli = cyan.Render("C11")
-			} else {
-				cli = cyan.Render("CLI")
-			}
+			cli = cyan.Render("CLI")
 		}
 		nameWidth := max(1, innerWidth-10)
 		name := padCells(consoletext.Line(module.Name, nameWidth), nameWidth)

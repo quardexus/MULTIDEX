@@ -12,7 +12,6 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/quardexus/multidex/internal/agent"
 	"github.com/quardexus/multidex/internal/appbuild"
 	"github.com/quardexus/multidex/internal/config"
 )
@@ -163,13 +162,9 @@ func (s *Server) mcpModernDispatch(ctx context.Context, method string, req mcp.R
 	if !ok {
 		return nil, &jsonrpc.Error{Code: -32603, Message: "Request context unavailable"}
 	}
-	session := &mcpSession{ID: randomSessionID(), Modern: true}
-	if method != "tools/call" {
-		var denied *agent.ToolError
-		session, denied = s.mcpCallWorkspace(session, "", nil, req.GetParams().GetMeta())
-		if denied != nil {
-			return nil, &jsonrpc.Error{Code: -32602, Message: denied.Message}
-		}
+	session, denied := s.mcpCallWorkspace(&mcpSession{ID: randomSessionID(), Modern: true}, "", nil, req.GetParams().GetMeta())
+	if denied != nil {
+		return nil, &jsonrpc.Error{Code: -32602, Message: denied.Message}
 	}
 	result, rpcErr := s.dispatchMCP(ctx, session, request)
 	if rpcErr != nil {
@@ -181,8 +176,6 @@ func (s *Server) mcpModernDispatch(ctx context.Context, method string, req mcp.R
 	}
 	var target mcp.Result
 	switch method {
-	case "tools/call":
-		target = &mcp.CallToolResult{}
 	case "resources/read":
 		target = &mcp.ReadResourceResult{}
 	case "prompts/get":

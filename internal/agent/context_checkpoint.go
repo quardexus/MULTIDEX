@@ -1405,11 +1405,6 @@ func (s *Service) restoreContextCheckpoint(parent *conversation) error {
 	return nil
 }
 
-func contextOptimizationActivated(raw json.RawMessage) bool {
-	activated, _ := contextOptimizationResult(raw)
-	return activated
-}
-
 func contextOptimizationResult(raw json.RawMessage) (bool, bool) {
 	var result struct {
 		State    string `json:"state"`

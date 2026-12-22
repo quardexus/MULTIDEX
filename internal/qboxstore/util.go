@@ -145,26 +145,6 @@ func fileSHA256(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// checksumSidecar returns the digest stored next to a .qbox file, computing and
-// persisting it on first access so catalog listings stay cheap afterwards.
-func checksumSidecar(dexPath string) (string, error) {
-	sidecar := dexPath + ".sha256"
-	if data, err := os.ReadFile(sidecar); err == nil {
-		// Sidecar format: "<hex digest>  <filename>". An empty or corrupted
-		// sidecar falls through to recomputation instead of being trusted.
-		if fields := strings.Fields(string(data)); len(fields) > 0 && len(fields[0]) == 64 {
-			return strings.ToLower(fields[0]), nil
-		}
-	}
-	digest, err := fileSHA256(dexPath)
-	if err != nil {
-		return "", err
-	}
-	// Best effort: a read-only store still serves computed digests.
-	_ = os.WriteFile(sidecar, []byte(digest+"  "+filepath.Base(dexPath)+"\n"), 0644)
-	return digest, nil
-}
-
 // readChecksumSidecar returns a valid 64-hex recorded digest from <archive>.sha256,
 // or ("", false) when the sidecar is absent, not a regular non-symlink file, empty or malformed.
 func readChecksumSidecar(archivePath string) (string, bool) {

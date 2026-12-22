@@ -464,18 +464,9 @@ func (s *Server) clearFrameReadyLocked(token string, capability frameCapability)
 // bearer. Retaining one expired current record permits sleep recovery; close,
 // replacement and revision changes still retire it. Repeated requests return
 // the current bearer, so a lost response does not rotate a second credential.
-func (s *Server) renewFrameSession(name, session, binding string) string {
-	return s.renewFrameSessionOrigin(name, session, binding, "")
-}
-
-func (s *Server) renewFrameSessionOrigin(name, session, binding, origin string) string {
-	token, _ := s.renewFrameSessionReason(name, session, binding, origin)
-	return token
-}
-
-// renewFrameSessionReason also says why a session cannot be renewed:
-// superseded (another window holds the module), revision, origin, or unknown
-// (the host never saw it or forgot it, for example after a restart).
+// It also says why a session cannot be renewed: superseded (another window
+// holds the module), revision, origin, or unknown (the host never saw it or
+// forgot it, for example after a restart).
 func (s *Server) renewFrameSessionReason(name, session, binding, origin string) (string, string) {
 	now := time.Now()
 	s.frameMu.Lock()

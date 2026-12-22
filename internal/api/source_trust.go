@@ -379,14 +379,10 @@ func (s *Server) fetchSourceIdentity(ctx context.Context, base string) (sourceId
 	}, nil
 }
 
-// fetchSourceAttestation binds the package metadata to the same full key that
+// fetchSourceAttestationForSelection binds the package metadata to the same full key that
 // signed the identity. A self-signed identity alone would be insufficient: an
 // intermediary could forward that small response, then rewrite the unsigned
 // catalog digest and package download that follow.
-func (s *Server) fetchSourceAttestation(ctx context.Context, identity sourceIdentity) (*storeAttestation, error) {
-	return s.fetchSourceAttestationForSelection(ctx, identity, nil)
-}
-
 func (s *Server) fetchSourceAttestationForSelection(ctx context.Context, identity sourceIdentity, selection url.Values) (*storeAttestation, error) {
 	endpoint := identity.BaseURL + "/snapshot"
 	if len(selection) > 0 {

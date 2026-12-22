@@ -278,7 +278,6 @@ func (c *moduleCron) loop() {
 func (c *moduleCron) untilNext() time.Duration {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	now := time.Now()
 	wait := time.Hour
 	for _, j := range c.jobs {
 		if j.Enabled {
@@ -294,7 +293,6 @@ func (c *moduleCron) untilNext() time.Duration {
 	if wait > time.Hour {
 		return time.Hour
 	}
-	_ = now
 	return wait
 }
 

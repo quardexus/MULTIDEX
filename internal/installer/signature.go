@@ -198,14 +198,11 @@ func verifySignatureArchive(r *zip.Reader) (SigResult, error) {
 	return verifySignatureArchiveCapturingManifest(r, nil, nil)
 }
 
-// verifySignatureArchiveCapturing is verifySignatureArchive that also keeps
-// the bytes of the attestation carrier (attestation_carrier.go) when carrier
-// is not nil. The kept bytes are exactly the ones hashed for the files map, so
-// a valid result proves the signature covers them.
-func verifySignatureArchiveCapturing(r *zip.Reader, carrier *[]byte) (SigResult, error) {
-	return verifySignatureArchiveCapturingManifest(r, carrier, nil)
-}
-
+// verifySignatureArchiveCapturingManifest is verifySignatureArchive that also
+// keeps the bytes of the attestation carrier (attestation_carrier.go) and of
+// the manifest when their targets are not nil. The kept bytes are exactly the
+// ones hashed for the files map, so a valid result proves the signature covers
+// them.
 func verifySignatureArchiveCapturingManifest(r *zip.Reader, carrier, manifest *[]byte) (SigResult, error) {
 	if err := validateArchiveExpansion(r.File); err != nil {
 		return SigResult{}, err

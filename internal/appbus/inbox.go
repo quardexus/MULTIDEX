@@ -191,10 +191,6 @@ func (i *Inbox) CompleteSession(app, session, requestID string, response CallRes
 	return true
 }
 
-func (i *Inbox) Ack(app, requestID string) bool {
-	return i.AckSession(app, "", requestID)
-}
-
 func (i *Inbox) AckSession(app, session, requestID string) bool {
 	i.mu.Lock()
 	defer i.mu.Unlock()

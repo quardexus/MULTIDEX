@@ -119,7 +119,7 @@ func isPinnedStoreSigner(baseURL, pubkey string) bool {
 // backed by a signed snapshot. It is scoped to the pinned host so legacy custom
 // catalogs remain browsable. Installation is stricter and independently
 // requires a snapshot signed by the verified source key for every source (see
-// fetchSourceAttestation).
+// fetchSourceAttestationForSelection).
 func requireStoreAttestation(raw string) bool {
 	return isPinnedStoreURL(raw)
 }
@@ -172,14 +172,10 @@ func (a *storeAttestation) checkRelease(product, version, digest string) error {
 	return nil
 }
 
-// fetchStoreAttestation pulls and verifies the store's signed catalog snapshot.
+// fetchStoreAttestationForSelection pulls and verifies the store's signed catalog snapshot.
 // It is fetched from the host's P2P namespace at the origin rather than relative
 // to the catalog base, so a catalog served under some mount cannot point the
 // attestation at an endpoint of its choosing.
-func (s *Server) fetchStoreAttestation(ctx context.Context, storeURL string) (*storeAttestation, error) {
-	return s.fetchStoreAttestationForSelection(ctx, storeURL, nil)
-}
-
 func (s *Server) fetchStoreAttestationForSelection(ctx context.Context, storeURL string, selection url.Values) (*storeAttestation, error) {
 	parsed, err := parseHTTPURL(storeURL)
 	if err != nil {

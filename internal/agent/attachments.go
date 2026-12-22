@@ -304,18 +304,6 @@ func (s *Service) resolveAttachments(sessionID string, ids []string) ([]Attachme
 	return values, nil
 }
 
-func attachmentIDsEqual(values []Attachment, ids []string) bool {
-	if len(values) != len(ids) {
-		return false
-	}
-	for i := range values {
-		if values[i].ID != ids[i] {
-			return false
-		}
-	}
-	return true
-}
-
 func (s *Service) readAttachedFile(scope CallScope, id string, offset, limit int) (FileWindow, error) {
 	conv, err := s.lookup(scope.SessionID)
 	if err != nil {

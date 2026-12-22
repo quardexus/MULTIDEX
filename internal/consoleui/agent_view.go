@@ -34,11 +34,6 @@ type agentActionMsg struct {
 	notice string
 	err    error
 }
-type moduleConsoleInfoMsg struct {
-	module string
-	info   ModuleConsoleInfo
-	err    error
-}
 type moduleConsoleReadyMsg struct {
 	module string
 	err    error
@@ -87,8 +82,8 @@ func (state model) agentWorkspace() (AgentWorkspace, bool) {
 	return w, ok
 }
 
-func (state model) moduleConsoleWorkspace() (ModuleConsoleWorkspace, bool) {
-	w, ok := state.options.Workspace.(ModuleConsoleWorkspace)
+func (state model) versionPruneWorkspace() (VersionPruneWorkspace, bool) {
+	w, ok := state.options.Workspace.(VersionPruneWorkspace)
 	return w, ok
 }
 
@@ -133,17 +128,6 @@ func (state *model) refreshMCPSettings() tea.Cmd {
 	return state.command(func(ctx context.Context) tea.Msg {
 		snap, err := mw.MCPSettings(ctx)
 		return mcpSettingsMsg{snapshot: snap, err: err}
-	})
-}
-
-func (state *model) refreshModuleConsoleInfo(name string) tea.Cmd {
-	cw, ok := state.moduleConsoleWorkspace()
-	if !ok || name == "" {
-		return nil
-	}
-	return state.command(func(ctx context.Context) tea.Msg {
-		info, err := cw.ModuleConsoleCapability(ctx, name)
-		return moduleConsoleInfoMsg{module: name, info: info, err: err}
 	})
 }
 
@@ -649,13 +633,28 @@ func mcpSettingsRows(s MCPSettingsSnapshot) []mcpSettingsRow {
 	return []mcpSettingsRow{
 		{label: "MCP port (0=off)", current: fmt.Sprint(s.MCPPort), inputKind: inputMCPPort},
 		{label: "MCP read", current: onOff(s.Read), toggle: func(cur MCPSettingsSnapshot) MCPSettingsPatch { v := !cur.Read; return MCPSettingsPatch{Read: &v} }},
-		{label: "MCP development", current: onOff(s.Development), toggle: func(cur MCPSettingsSnapshot) MCPSettingsPatch { v := !cur.Development; return MCPSettingsPatch{Development: &v} }},
+		{label: "MCP development", current: onOff(s.Development), toggle: func(cur MCPSettingsSnapshot) MCPSettingsPatch {
+			v := !cur.Development
+			return MCPSettingsPatch{Development: &v}
+		}},
 		{label: "MCP app_api", current: onOff(s.AppAPI), toggle: func(cur MCPSettingsSnapshot) MCPSettingsPatch { v := !cur.AppAPI; return MCPSettingsPatch{AppAPI: &v} }},
 		{label: "MCP app_ui", current: onOff(s.AppUI), toggle: func(cur MCPSettingsSnapshot) MCPSettingsPatch { v := !cur.AppUI; return MCPSettingsPatch{AppUI: &v} }},
-		{label: "MCP install", current: onOff(s.Install), toggle: func(cur MCPSettingsSnapshot) MCPSettingsPatch { v := !cur.Install; return MCPSettingsPatch{Install: &v} }},
-		{label: "MCP main_agent", current: onOff(s.MainAgent), toggle: func(cur MCPSettingsSnapshot) MCPSettingsPatch { v := !cur.MainAgent; return MCPSettingsPatch{MainAgent: &v} }},
-		{label: "MCP host_control", current: onOff(s.HostControl), toggle: func(cur MCPSettingsSnapshot) MCPSettingsPatch { v := !cur.HostControl; return MCPSettingsPatch{HostControl: &v} }},
-		{label: "MCP maintenance", current: onOff(s.Maintenance), toggle: func(cur MCPSettingsSnapshot) MCPSettingsPatch { v := !cur.Maintenance; return MCPSettingsPatch{Maintenance: &v} }},
+		{label: "MCP install", current: onOff(s.Install), toggle: func(cur MCPSettingsSnapshot) MCPSettingsPatch {
+			v := !cur.Install
+			return MCPSettingsPatch{Install: &v}
+		}},
+		{label: "MCP main_agent", current: onOff(s.MainAgent), toggle: func(cur MCPSettingsSnapshot) MCPSettingsPatch {
+			v := !cur.MainAgent
+			return MCPSettingsPatch{MainAgent: &v}
+		}},
+		{label: "MCP host_control", current: onOff(s.HostControl), toggle: func(cur MCPSettingsSnapshot) MCPSettingsPatch {
+			v := !cur.HostControl
+			return MCPSettingsPatch{HostControl: &v}
+		}},
+		{label: "MCP maintenance", current: onOff(s.Maintenance), toggle: func(cur MCPSettingsSnapshot) MCPSettingsPatch {
+			v := !cur.Maintenance
+			return MCPSettingsPatch{Maintenance: &v}
+		}},
 		{label: "Debug port (0=off)", current: fmt.Sprint(s.DebugPort), inputKind: inputDebugPort},
 	}
 }
