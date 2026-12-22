@@ -70,58 +70,31 @@ func scanMixedToolControl(text string, visit func(start, end int)) bool {
 				i++
 				continue
 			}
-			if !quotedLine && inlineLength == 0 && (i == 0 || !isASCIIWordByte(line[i-1])) {
-				if braceOff, ok := prefixedToolJSONBraceOffset(rest[i:]); ok {
-					end := i + braceOff + mixedJSONSpan(rest[i+braceOff:])
-					found = true
-					if visit == nil {
-						return true
-					}
-					offset := len(text) - len(rest)
-					visit(offset+i, offset+end)
-					rest = rest[end:]
-					if end <= len(line) {
-						line = line[end:]
-					} else {
-						line, next, _ = strings.Cut(rest, "\n")
-					}
-					i = 0
+			if inlineLength != 0 {
+				i++
+				continue
+			}
+			end, control := mixedCallEnd(rest, i)
+			if !control {
+				if line[i] != '{' && line[i] != '[' {
+					i++
+					continue
+				}
+				end = i + mixedJSONSpan(rest[i:])
+				control = line[i] == '{' && mixedToolMarker(rest[i:end])
+				if !control && !json.Valid([]byte(rest[i:end])) {
+					proseEnd = len(text) - len(rest) + end
+					i++
 					continue
 				}
 			}
-			if !quotedLine && inlineLength == 0 && (line[i] == '<' || line[i] == '[') && hasXMLToolMarker(rest[i:]) {
-				end := i + mixedXMLSpan(rest[i:])
+			if control {
 				found = true
 				if visit == nil {
 					return true
 				}
 				offset := len(text) - len(rest)
 				visit(offset+i, offset+end)
-				rest = rest[end:]
-				if end <= len(line) {
-					line = line[end:]
-				} else {
-					line, next, _ = strings.Cut(rest, "\n")
-				}
-				i = 0
-				continue
-			}
-			if inlineLength != 0 || (line[i] != '{' && line[i] != '[') {
-				i++
-				continue
-			}
-			end := i + mixedJSONSpan(rest[i:])
-			if !quotedLine && line[i] == '{' && mixedToolMarker(rest[i:end]) {
-				found = true
-				if visit == nil {
-					return true
-				}
-				offset := len(text) - len(rest)
-				visit(offset+i, offset+end)
-			} else if !json.Valid([]byte(rest[i:end])) {
-				proseEnd = len(text) - len(rest) + end
-				i++
-				continue
 			}
 			// Consume whole containers, even with duplicate keys, so their
 			// nested values never become independent control candidates.
@@ -136,6 +109,20 @@ func scanMixedToolControl(text string, visit func(start, end int)) bool {
 		rest = next
 	}
 	return found
+}
+
+// mixedCallEnd returns the end of a call at i that names itself: a tool_call
+// prefix or an XML marker.
+func mixedCallEnd(rest string, i int) (int, bool) {
+	if i == 0 || !isASCIIWordByte(rest[i-1]) {
+		if brace, ok := prefixedToolJSONBraceOffset(rest[i:]); ok {
+			return i + brace + mixedJSONSpan(rest[i+brace:]), true
+		}
+	}
+	if (rest[i] == '<' || rest[i] == '[') && hasXMLToolMarker(rest[i:]) {
+		return i + mixedXMLSpan(rest[i:]), true
+	}
+	return 0, false
 }
 
 func isASCIIWordByte(c byte) bool {
