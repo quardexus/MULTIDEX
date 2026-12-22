@@ -558,6 +558,39 @@ func (s *Service) startMemoryWorker(ctx context.Context, record memoryOperationR
 	return s.startJobGuarded(ctx, scope, request, guard)
 }
 
+// runMemoryWorker starts a worker of an operation, records it and waits for its
+// answer. previous is the finished worker before it, if its end is not recorded
+// yet. A failure ends the operation; the last result is false then.
+func (s *Service) runMemoryWorker(operationID string, record memoryOperationRecord, request WorkerRequest, state string, previous *WorkerView) (job WorkerView, output string, ok bool) {
+	fail := func(err error) (WorkerView, string, bool) {
+		s.finishMemoryOperation(operationID, memoryFailureState(err), err)
+		return job, "", false
+	}
+	job, err := s.startMemoryWorker(s.ctx, record, request, state)
+	if err != nil {
+		return fail(err)
+	}
+	view, err := s.saveMemoryOperation(operationID, func(current *memoryOperationRecord) error {
+		if previous != nil && len(current.View.Jobs) > 0 {
+			current.View.Jobs[len(current.View.Jobs)-1] = cloneWorkerView(*previous)
+		}
+		current.View.Jobs = append(current.View.Jobs, cloneWorkerView(job))
+		return nil
+	})
+	if err != nil {
+		s.abortMemoryOperationStorage(operationID, err)
+		return job, "", false
+	}
+	s.publishMemoryOperation(view)
+	if job, err = s.WaitJob(s.ctx, memoryWorkerScope(record).SessionID, job.ID); err != nil {
+		return fail(err)
+	}
+	if output, err = memoryJobOutput(job); err != nil {
+		return fail(err)
+	}
+	return job, output, true
+}
+
 func memorySelectionBindings(tree MemoryTreePage) []memorySelectionBinding {
 	bindings := []memorySelectionBinding{}
 	index := 1
@@ -1003,28 +1036,8 @@ func (s *Service) executeMemoryOperation(operationID string) {
 			return
 		}
 		selector = s.withMemorySearchHints(record, selector)
-		job, err = s.startMemoryWorker(s.ctx, record, selector, "selecting")
-		if err != nil {
-			s.finishMemoryOperation(operationID, memoryFailureState(err), err)
-			return
-		}
-		view, err = s.saveMemoryOperation(operationID, func(current *memoryOperationRecord) error {
-			current.View.Jobs = append(current.View.Jobs, cloneWorkerView(job))
-			return nil
-		})
-		if err != nil {
-			s.abortMemoryOperationStorage(operationID, err)
-			return
-		}
-		s.publishMemoryOperation(view)
-		job, err = s.WaitJob(s.ctx, memoryWorkerScope(record).SessionID, job.ID)
-		if err != nil {
-			s.finishMemoryOperation(operationID, memoryFailureState(err), err)
-			return
-		}
-		output, err = memoryJobOutput(job)
-		if err != nil {
-			s.finishMemoryOperation(operationID, "failed", err)
+		var ok bool
+		if job, output, ok = s.runMemoryWorker(operationID, record, selector, "selecting", nil); !ok {
 			return
 		}
 		if memoryFirstNoteRequested(record) {
@@ -1072,32 +1085,11 @@ func (s *Service) executeMemoryOperation(operationID string) {
 		s.finishMemoryOperation(operationID, "failed", err)
 		return
 	}
-	job, err = s.startMemoryWorker(s.ctx, record, apply, "applying")
-	if err != nil {
-		s.finishMemoryOperation(operationID, memoryFailureState(err), err)
-		return
-	}
-	view, err = s.saveMemoryOperation(operationID, func(current *memoryOperationRecord) error {
-		current.View.Jobs = append(current.View.Jobs, cloneWorkerView(job))
-		return nil
-	})
-	if err != nil {
-		s.abortMemoryOperationStorage(operationID, err)
-		return
-	}
-	s.publishMemoryOperation(view)
-	job, err = s.WaitJob(s.ctx, memoryWorkerScope(record).SessionID, job.ID)
-	if err != nil {
-		s.finishMemoryOperation(operationID, memoryFailureState(err), err)
-		return
-	}
-	output, err = memoryJobOutput(job)
-	if err != nil {
-		s.finishMemoryOperation(operationID, "failed", err)
+	var ok bool
+	if job, output, ok = s.runMemoryWorker(operationID, record, apply, "applying", nil); !ok {
 		return
 	}
 	if apply.OutputSchema == inference.StructuredOutputMemoryRecordReview {
-		var ok bool
 		output, job, ok = s.reviewMemoryContradictions(operationID, record, windows, output, job)
 		if !ok {
 			return

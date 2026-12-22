@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -28,6 +29,47 @@ func (a *callArchive) openPrefix(p ArchivePrefix, field string) (archiveSource, 
 		return nil, fmt.Errorf("archive prefix is unavailable")
 	}
 	return file, nil
+}
+
+// sealedFields reads text fields of a finished call. It returns nil when the
+// record is open, damaged or larger than a recovery may load.
+func (a *callArchive) sealedFields(sessionID, callID string, names ...string) map[string]string {
+	info, err := a.stat(sessionID, callID)
+	if err != nil || info.Size() > 64<<20 {
+		return nil
+	}
+	prefix, err := a.Recover(sessionID, callID)
+	if err != nil || !prefix.Sealed || prefix.UnknownTail {
+		return nil
+	}
+	file, err := a.openPrefix(prefix, "input")
+	if err != nil {
+		return nil
+	}
+	defer file.Close()
+	fields := map[string]*strings.Builder{}
+	for _, name := range names {
+		fields[name] = &strings.Builder{}
+	}
+	reader := bufio.NewReaderSize(io.NewSectionReader(file, 0, prefix.Bytes), archiveRecordBytes)
+	for consumed := int64(0); consumed < prefix.Bytes; {
+		record, size, err := archiveLine(reader)
+		if err != nil {
+			return nil
+		}
+		consumed += size
+		if target := fields[record.Field]; record.Kind == "text" && target != nil {
+			if target.Len()+len(record.Text) > 32<<20 {
+				return nil
+			}
+			target.WriteString(record.Text)
+		}
+	}
+	texts := make(map[string]string, len(fields))
+	for name, text := range fields {
+		texts[name] = text.String()
+	}
+	return texts
 }
 
 // Read scans bounded records and allocates only the requested window, never the

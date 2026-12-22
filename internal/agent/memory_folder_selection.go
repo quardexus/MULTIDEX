@@ -541,30 +541,15 @@ func (s *Service) selectMemoryFolders(operationID string, record memoryOperation
 		if err != nil {
 			return fail("failed", err)
 		}
-		previous := job
-		job, err = s.startMemoryWorker(s.ctx, record, request, "selecting")
-		if err != nil {
-			return fail(memoryFailureState(err), err)
+		var previous *WorkerView
+		if step > 1 {
+			finished := job
+			previous = &finished
 		}
-		view, err := s.saveMemoryOperation(operationID, func(current *memoryOperationRecord) error {
-			if step > 1 && len(current.View.Jobs) > 0 {
-				current.View.Jobs[len(current.View.Jobs)-1] = cloneWorkerView(previous)
-			}
-			current.View.Jobs = append(current.View.Jobs, cloneWorkerView(job))
-			return nil
-		})
-		if err != nil {
-			s.abortMemoryOperationStorage(operationID, err)
+		var output string
+		var ok bool
+		if job, output, ok = s.runMemoryWorker(operationID, record, request, "selecting", previous); !ok {
 			return memorySelectionProposal{}, nil, job, nil, false
-		}
-		s.publishMemoryOperation(view)
-		job, err = s.WaitJob(s.ctx, memoryWorkerScope(record).SessionID, job.ID)
-		if err != nil {
-			return fail(memoryFailureState(err), err)
-		}
-		output, err := memoryJobOutput(job)
-		if err != nil {
-			return fail("failed", err)
 		}
 		proposal, err := parseMemorySelection(output, allowed)
 		if err != nil {

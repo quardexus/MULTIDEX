@@ -3,10 +3,8 @@
 package agent
 
 import (
-	"bufio"
 	"encoding/json"
 	"fmt"
-	"io"
 	"strings"
 	"time"
 
@@ -60,43 +58,19 @@ type nativeRecoveryCall struct {
 }
 
 func (s *Service) nativeRecoveryArchive(sessionID string, turn Turn) *nativeRecoveryCall {
-	info, err := s.archive.stat(sessionID, turn.CompletionID)
-	if err != nil || info.Size() > 64<<20 {
+	fields := s.archive.sealedFields(sessionID, turn.CompletionID, "input", "terminal", "final")
+	if fields == nil {
 		return nil
-	}
-	prefix, err := s.archive.Recover(sessionID, turn.CompletionID)
-	if err != nil || !prefix.Sealed || prefix.UnknownTail {
-		return nil
-	}
-	file, err := s.archive.openPrefix(prefix, "input")
-	if err != nil {
-		return nil
-	}
-	defer file.Close()
-	fields := map[string]*strings.Builder{"input": {}, "terminal": {}, "final": {}}
-	reader := bufio.NewReaderSize(io.NewSectionReader(file, 0, prefix.Bytes), archiveRecordBytes)
-	for consumed := int64(0); consumed < prefix.Bytes; {
-		record, size, err := archiveLine(reader)
-		if err != nil {
-			return nil
-		}
-		consumed += size
-		if target := fields[record.Field]; record.Kind == "text" && target != nil {
-			if target.Len()+len(record.Text) > 32<<20 {
-				return nil
-			}
-			target.WriteString(record.Text)
-		}
 	}
 	var call nativeRecoveryCall
-	if json.Unmarshal([]byte(fields["input"].String()), &call.Input) != nil || json.Unmarshal([]byte(fields["terminal"].String()), &call.Terminal) != nil ||
+	if json.Unmarshal([]byte(fields["input"]), &call.Input) != nil || json.Unmarshal([]byte(fields["terminal"]), &call.Terminal) != nil ||
 		call.Input.SessionID != sessionID || call.Input.TurnID != turn.ID || call.Input.TurnNumber != turn.Number ||
 		call.Input.Provider != turn.Provider || call.Input.Model != turn.Model || !call.Input.ManagedTools ||
 		call.Input.Context == nil || call.Input.Context.Native == nil || call.Terminal.Native == nil ||
 		!canonicalNativeID(call.Terminal.Native.ID) {
 		return nil
 	}
-	call.Final = fields["final"].String()
+	call.Final = fields["final"]
 	return &call
 }
 

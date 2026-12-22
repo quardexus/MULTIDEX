@@ -278,26 +278,9 @@ func (s *Service) reviewMemoryContradictions(operationID string, record memoryOp
 		return "", job, false
 	}
 	s.publishMemoryOperation(view)
-	job, err = s.startMemoryWorker(s.ctx, record, request, "reflecting")
-	if err != nil {
-		return fail(err)
-	}
-	view, err = s.saveMemoryOperation(operationID, func(current *memoryOperationRecord) error {
-		current.View.Jobs = append(current.View.Jobs, cloneWorkerView(job))
-		return nil
-	})
-	if err != nil {
-		s.abortMemoryOperationStorage(operationID, err)
+	var ok bool
+	if job, output, ok = s.runMemoryWorker(operationID, record, request, "reflecting", nil); !ok {
 		return "", job, false
-	}
-	s.publishMemoryOperation(view)
-	job, err = s.WaitJob(s.ctx, memoryWorkerScope(record).SessionID, job.ID)
-	if err != nil {
-		return fail(err)
-	}
-	output, err = memoryJobOutput(job)
-	if err != nil {
-		return fail(err)
 	}
 	output, err = memoryReflectionRecord(record, windows, conflicts, output)
 	if err != nil {

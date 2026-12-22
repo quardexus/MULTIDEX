@@ -3,9 +3,7 @@
 package agent
 
 import (
-	"bufio"
 	"encoding/json"
-	"io"
 	"strings"
 
 	"github.com/quardexus/multidex/internal/inference"
@@ -125,33 +123,9 @@ func (s *Service) recoverNativeHostRoot(sessionID string, binding *nativeBinding
 
 func (s *Service) nativeHostRootArchive(sessionID string, turn Turn, binding *nativeBinding, base string, flow *FlowPin) *nativeHostRoot {
 	turn = executionTurn(turn)
-	info, err := s.archive.stat(sessionID, turn.CompletionID)
-	if err != nil || info.Size() > 64<<20 {
+	fields := s.archive.sealedFields(sessionID, turn.CompletionID, "input", "terminal")
+	if fields == nil {
 		return nil
-	}
-	prefix, err := s.archive.Recover(sessionID, turn.CompletionID)
-	if err != nil || !prefix.Sealed || prefix.UnknownTail {
-		return nil
-	}
-	file, err := s.archive.openPrefix(prefix, "input")
-	if err != nil {
-		return nil
-	}
-	defer file.Close()
-	fields := map[string]*strings.Builder{"input": {}, "terminal": {}}
-	reader := bufio.NewReaderSize(io.NewSectionReader(file, 0, prefix.Bytes), archiveRecordBytes)
-	for consumed := int64(0); consumed < prefix.Bytes; {
-		record, size, readErr := archiveLine(reader)
-		if readErr != nil {
-			return nil
-		}
-		consumed += size
-		if target := fields[record.Field]; record.Kind == "text" && target != nil {
-			if target.Len()+len(record.Text) > 32<<20 {
-				return nil
-			}
-			target.WriteString(record.Text)
-		}
 	}
 	var input struct {
 		SessionID    string           `json:"session_id"`
@@ -167,7 +141,7 @@ func (s *Service) nativeHostRootArchive(sessionID string, turn Turn, binding *na
 	var terminal struct {
 		Native *inference.NativeSessionResult `json:"native"`
 	}
-	if json.Unmarshal([]byte(fields["input"].String()), &input) != nil || json.Unmarshal([]byte(fields["terminal"].String()), &terminal) != nil ||
+	if json.Unmarshal([]byte(fields["input"]), &input) != nil || json.Unmarshal([]byte(fields["terminal"]), &terminal) != nil ||
 		input.SessionID != sessionID || input.TurnID != turn.ID || input.TurnNumber != turn.Number ||
 		input.Provider != "cli:"+binding.Kind || input.Provider != turn.Provider || input.Model != turn.Model || input.Model != binding.Fingerprint.Model ||
 		(input.ManagedTools != (binding.Fingerprint.Policy == "managed")) || input.Context == nil || input.Context.Native == nil || terminal.Native == nil ||
