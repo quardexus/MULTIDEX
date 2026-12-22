@@ -141,7 +141,7 @@
   .agent-provider-row .agent-provider-name { white-space: normal; overflow-wrap: anywhere; }
   .agent-messages { min-height: 0; padding-inline: 10px; overscroll-behavior-y: contain; }
   .agent-msg { max-width: 100%; overflow-wrap: anywhere; }
-  .agent-msg pre, .agent-tool-details, .agent-file-content { max-width: 100%; overscroll-behavior-x: contain; }
+  .agent-msg pre, .agent-tool-details { max-width: 100%; overscroll-behavior-x: contain; }
   .agent-settings { padding: 10px; min-height: 0; }
   .agent-settings .panel { padding: 12px; }
   .agent-history { min-height: 0; padding: 10px 0; }

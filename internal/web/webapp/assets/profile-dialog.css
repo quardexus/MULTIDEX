@@ -1082,7 +1082,6 @@
 [data-mdx-theme="light"] .mdx-profile-title-trigger[data-swatch="true"]:hover:not(:disabled) { filter: brightness(0.86); }
 .mdx-profile-title-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mdx-profile-title-chevron { flex: 0 0 10px; width: 10px; height: 10px; line-height: 6px; text-align: center; }
-.mdx-profile-title-spinner { flex: 0 0 10px; width: 10px; height: 10px; box-sizing: border-box; border: 1px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: mdx-profile-title-spin .8s linear infinite; }
 @keyframes mdx-profile-title-spin { to { transform: rotate(360deg); } }
 .mdx-profile-title-menu {
   position: absolute;
@@ -1534,7 +1533,6 @@
   .mdx-profile-invite-copy { min-height: 34px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .mdx-profile-title-spinner { animation: none; }
   .mdx-profile-notification-skeleton { animation: none; }
   .mdx-profile-invites-chevron { transition: none; }
   .mdx-profile-invite-copy { transition: none; }

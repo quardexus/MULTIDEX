@@ -198,7 +198,6 @@ a { color: inherit; text-decoration: none; }
 
 .sidebar .footer-version,
 .sidebar .footer-copy,
-.sidebar .engine-status-text,
 .sidebar .nav-label,
 .sidebar .brand-subtitle {
   white-space: nowrap;
@@ -1666,8 +1665,6 @@ select option { font-weight: 400; }
   color: var(--neon-1);
   border-color: rgba(var(--mdx-accent), .24);
 }
-.app-card--running { }
-.app-card--stopped { }
 .app-card--busy {
   opacity: .88;
   pointer-events: none;
@@ -1853,8 +1850,6 @@ select option { font-weight: 400; }
   height: 32px;
 }
 .share-app-export svg { display: block; transform: translateY(-2px); }
-
-#btn-tunnel-toggle { height: 32px; }
 
 /* Remote catalog card: the icon spans only the title + status rows; badges
    and the version row below start flush with the card's left edge. */
@@ -3316,7 +3311,6 @@ select option { font-weight: 400; }
 .mt-6  { margin-top: 24px; }
 .flex  { display: flex; }
 .gap-2 { gap: 8px; }
-.items-center { align-items: center; }
 .text-sm { font-size: 12px; }
 .font-mono { font-family: 'IBM Plex Mono', monospace; }
 
@@ -3406,7 +3400,6 @@ select option { font-weight: 400; }
 }
 
 .agent-panel-inner.agent-history-open > .agent-provider-bar,
-.agent-panel-inner.agent-history-open > .agent-temperature-ab,
 .agent-panel-inner.agent-history-open > .agent-messages,
 .agent-panel-inner.agent-history-open > .agent-settings,
 .agent-panel-inner.agent-history-open > .agent-status,
@@ -4006,121 +3999,6 @@ select option { font-weight: 400; }
   .agent-history-time-absolute { display: none; }
 }
 
-/* Retained debug temperature presentation. It is deliberately separate from
-   .agent-messages: benchmark arms are metrics, never synthetic chat turns. */
-.agent-temperature-ab {
-  flex: 0 1 auto;
-  max-height: min(46vh, 420px);
-  margin: 10px 14px 0;
-  overflow: auto;
-  scrollbar-gutter: stable;
-  border: 1px solid rgba(var(--mdx-warn), .45);
-  border-radius: 4px;
-  background: rgba(var(--mdx-warn), .055);
-  color: var(--text);
-  box-shadow: inset 0 0 18px rgba(var(--mdx-warn), .025);
-}
-.agent-temperature-ab::-webkit-scrollbar-thumb { background: rgba(var(--mdx-warn), .32); border-radius: 3px; }
-.agent-temperature-ab-header {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 6px 9px 4px;
-  border-bottom: 1px solid rgba(var(--mdx-warn), .25);
-  background: rgb(var(--mdx-surface));
-  color: rgb(var(--mdx-warn));
-  font-family: Rajdhani, sans-serif;
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1.35;
-  text-transform: uppercase;
-}
-.agent-temperature-ab-title { min-width: 0; overflow-wrap: anywhere; }
-.agent-temperature-ab-status {
-  flex-shrink: 0;
-  padding: 1px 5px;
-  border: 1px solid currentColor;
-  border-radius: 3px;
-  font-size: 9px;
-  letter-spacing: .04em;
-}
-.agent-temperature-ab-status.is-running { animation: agent-temperature-pulse 1.3s ease-in-out infinite; }
-.agent-temperature-ab-status.is-final { color: var(--success); }
-.agent-temperature-ab-status.is-excluded,
-.agent-temperature-ab-status.is-failed { color: var(--danger); }
-@keyframes agent-temperature-pulse {
-  0%, 100% { opacity: .6; }
-  50% { opacity: 1; }
-}
-.agent-temperature-ab-body {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  padding: 7px 9px 8px;
-  font-family: Rajdhani, sans-serif;
-  font-size: 11px;
-  line-height: 1.35;
-}
-.agent-temperature-ab-metrics { display: grid; gap: 3px; }
-.agent-temperature-ab-metric {
-  display: grid;
-  grid-template-columns: minmax(74px, .42fr) minmax(0, 1fr);
-  gap: 8px;
-  min-width: 0;
-}
-.agent-temperature-ab-label {
-  color: var(--muted);
-  text-transform: uppercase;
-}
-.agent-temperature-ab-value { min-width: 0; overflow-wrap: anywhere; }
-.agent-temperature-ab-metric.is-mono .agent-temperature-ab-value,
-.agent-temperature-ab-tail pre,
-.agent-temperature-ab-arm { font-family: 'IBM Plex Mono', monospace; font-variant-numeric: tabular-nums; }
-.agent-temperature-ab-value.is-warning { color: rgb(var(--mdx-warn)); }
-.agent-temperature-ab-section-label {
-  margin-bottom: 3px;
-  color: var(--muted);
-  font-size: 10px;
-  font-weight: 600;
-  text-transform: uppercase;
-}
-.agent-temperature-ab-tail,
-.agent-temperature-ab-results {
-  padding-top: 5px;
-  border-top: 1px solid rgba(var(--mdx-warn), .18);
-}
-.agent-temperature-ab-tail pre {
-  max-height: 112px;
-  margin: 0;
-  overflow: auto;
-  color: rgba(var(--mdx-ink), .82);
-  font-size: 10px;
-  line-height: 1.35;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.agent-temperature-ab-arm {
-  padding: 3px 5px;
-  border-inline-start: 2px solid var(--border);
-  background: rgba(var(--mdx-field), .22);
-  font-size: 10px;
-  overflow-wrap: anywhere;
-}
-.agent-temperature-ab-arm + .agent-temperature-ab-arm { margin-top: 3px; }
-.agent-temperature-ab-arm.is-pass { border-inline-start-color: var(--success); color: var(--success); }
-.agent-temperature-ab-arm.is-fail { border-inline-start-color: var(--danger); color: var(--danger); }
-.agent-temperature-ab-arm.is-pending { color: var(--muted); }
-.agent-temperature-ab-detail {
-  padding-top: 5px;
-  border-top: 1px solid rgba(var(--mdx-danger), .22);
-  color: var(--danger);
-  overflow-wrap: anywhere;
-}
-
 /* Self-update download progress (inside the update modal) */
 .update-progress { margin-top: 12px; }
 .update-progress-track {
@@ -4171,12 +4049,6 @@ select option { font-weight: 400; }
   text-transform: uppercase;
   white-space: normal;
   overflow-wrap: anywhere;
-}
-.agent-mode-chip--create {
-  border-color: rgba(var(--mdx-success), .4);
-  background: rgba(var(--mdx-success), .07);
-  color: var(--success);
-  text-shadow: 0 0 6px rgba(var(--mdx-success), .35);
 }
 /* Loop-guard cut marker uses the same compact status-chip geometry as mode
    and instruction markers; only its warning palette is distinct. */
@@ -4237,20 +4109,6 @@ select option { font-weight: 400; }
   border-color: rgba(var(--mdx-accent-2), .45);
   background: rgba(var(--mdx-accent-2), .08);
   color: rgb(var(--mdx-accent-2));
-}
-
-.agent-pick .agent-pick-label {
-  font-family: Rajdhani, sans-serif;
-  font-weight: 600;
-  font-size: 13px;
-  color: var(--text);
-  margin-bottom: 8px;
-}
-.agent-pick .agent-pick-select {
-  width: 100%;
-  font-family: Rajdhani, sans-serif;
-  font-size: 12px;
-  padding: 6px 8px;
 }
 
 .agent-messages {
@@ -4547,7 +4405,6 @@ select option { font-weight: 400; }
 /* Package file blocks are compact, inline chips while closed. Opening one turns
    only that file into a full-width live editor-like surface; the other files
    remain in the compact wrapping row. */
-.agent-stream-text { min-width: 0; white-space: pre-wrap; }
 .agent-file {
   display: inline-block;
   max-width: 100%;
@@ -4597,31 +4454,6 @@ select option { font-weight: 400; }
   color: var(--muted);
   font-size: 10px;
   font-variant-numeric: tabular-nums;
-}
-.agent-file-live {
-  display: inline-flex;
-  align-items: center;
-  flex: 0 0 auto;
-  gap: 5px;
-  color: var(--muted);
-  font-size: 9px;
-  letter-spacing: .04em;
-  text-transform: uppercase;
-  /* The dot inherits currentColor, so one animation breathes both the word
-     and its dot from muted grey to success green and back while the file is
-     being appended. */
-  animation: agent-file-pulse 1.7s ease-in-out infinite;
-}
-.agent-file-live::before {
-  content: '';
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: currentColor;
-}
-@keyframes agent-file-pulse {
-  0%, 100% { color: var(--muted); }
-  50% { color: var(--success); }
 }
 .agent-file[open] {
   display: block;
@@ -4726,14 +4558,7 @@ select option { font-weight: 400; }
 .agent-patch-side--del .agent-patch-line { color: var(--danger); }
 .agent-patch-side--add { background: rgba(var(--mdx-success), .07); }
 .agent-patch-side--add .agent-patch-line { color: var(--success); }
-.agent-patch-raw {
-  margin: 0;
-  padding: 6px 12px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
 @media (prefers-reduced-motion: reduce) {
-  .agent-file-live::before { animation: none; }
   .agent-file > summary::before { transition: none; }
 }
 
@@ -4752,12 +4577,8 @@ select option { font-weight: 400; }
   min-height: 39px;
 }
 .agent-status.hidden { display: none; }
-.agent-status--error { color: var(--danger); background: rgba(var(--mdx-danger), .05); }
 .agent-status .btn-spinner { width: 10px; height: 10px; }
 .agent-status .agent-stop { padding-top: 2px; }
-.agent-status--final .btn-spinner,
-.agent-status--final #agentStatusText,
-.agent-status--final .agent-stop { display: none; }
 .agent-status .agent-tps {
   opacity: .75;
   white-space: nowrap;
@@ -4911,7 +4732,7 @@ select option { font-weight: 400; }
 .agent-schedule-fallback-toggle input { flex: 0 0 14px; width: 14px; height: 14px; margin: 0; accent-color: var(--neon-1); }
 .agent-schedule-fallback-fields { display: grid; gap: 8px; min-width: 0; margin-top: 8px; }
 .agent-schedule-fallback-hint { font-size: 11px; line-height: 1.45; }
-.agent-schedule-timing, .agent-schedule-calendar, .agent-schedule-route { display: grid; gap: 8px; min-width: 0; }
+.agent-schedule-timing, .agent-schedule-calendar { display: grid; gap: 8px; min-width: 0; }
 /* The canonical field keeps the same surface as the other scheduler inputs. */
 .agent-schedule-calendar input[type="datetime-local"] { color-scheme: var(--mdx-color-scheme); }
 .agent-calendar-field { position: relative; display: block; min-width: 0; }
@@ -5061,18 +4882,6 @@ select option { font-weight: 400; }
 }
 @media (prefers-reduced-motion: reduce) {
   .agent-memory-toggle--active svg { animation: none; }
-}
-/* While a message waits for the engine to finish loading, the plane yields
-   to a spinner; the click itself is blocked by the busy state's disabled. */
-.agent-send--waiting svg { display: none; }
-.agent-send--waiting::after {
-  content: '';
-  width: 14px;
-  height: 14px;
-  border: 2px solid currentColor;
-  border-right-color: transparent;
-  border-radius: 50%;
-  animation: spin .8s linear infinite;
 }
 
 .agent-settings {
@@ -5242,7 +5051,6 @@ html[data-mdx-theme='light'] .modal-title,
 html[data-mdx-theme='light'] .agent-title,
 html[data-mdx-theme='light'] .btn:hover:not(:disabled),
 html[data-mdx-theme='light'] .app-tab.active,
-html[data-mdx-theme='light'] .agent-mode-chip--create,
 html[data-mdx-theme='light'] .agent-mode-chip--edit { text-shadow: none; }
 
 html[data-mdx-theme='light'] .brand-subtitle {
@@ -5250,9 +5058,6 @@ html[data-mdx-theme='light'] .brand-subtitle {
   opacity: .78;
   letter-spacing: 2.52px;
   padding-left: 1px;
-}
-html[data-mdx-theme='light'] .brand-profile-caption {
-  color: rgba(var(--mdx-accent), .78);
 }
 html[data-mdx-theme='light'] .footer-copy {
   color: rgba(var(--mdx-ink-soft), .68);
