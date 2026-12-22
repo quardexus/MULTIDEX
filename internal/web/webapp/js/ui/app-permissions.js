@@ -10,7 +10,7 @@ import { initPermissionState, subscribeAppPermissions, getAppPermissionsSnapshot
 let initialized=false, loadGeneration=0, registryGeneration=0, previousFocus=null, uses=[], registryError=null;
 const rendered=new Map(), labels=new Map(), appGroups=new Map();
 const requested=[];
-let checkingRequests=false, requestVerificationError=false, pendingOnly=false;
+let checkingRequests=false, requestVerificationError=false, pendingOnly=false, hadPermissions=false;
 const groups=[['consent','consents','decisions_title','App permission decisions'],['grant_request','grant_requests','requests_title','Pending requests'],
   ['plan','plans','plans_title','Action approvals'],['grant','grants','grants_title','Saved access']];
 function el(tag,className,text) {
@@ -88,6 +88,11 @@ function renderPopup() {
         desired.push(row);
       }
     }
+    if(activeApps.size)hadPermissions=true;
+    if(!activeApps.size && !error && !requestVerificationError && !checkingRequests && (pendingOnly || (hadPermissions && !uses.length))){
+      closeAppPermissionsModal();
+      return;
+    }
     if(!activeApps.size&&(pendingOnly || !uses.length)&&!error)desired.push(el('div','api-empty',t('permissions.empty','No permissions requested.')));
   }
   for(const [id,card] of rendered)if(!active.has(id)){destroyPermissionCard(card);rendered.delete(id);}
@@ -121,7 +126,7 @@ async function refreshOpenUses() {
 }
 export function closeAppPermissionsModal() {
   ++loadGeneration;++registryGeneration;
-  requestVerificationError=false;pendingOnly=false;for(const item of requested.splice(0))item.resolve(false);
+  requestVerificationError=false;pendingOnly=false;hadPermissions=false;for(const item of requested.splice(0))item.resolve(false);
   const modal=document.getElementById('appPermissionsModal');modal?.classList.add('hidden');
   if(modal)delete modal.dataset.name;
   releaseCards();
@@ -132,7 +137,7 @@ export async function openAppPermissionsModal(name='',returnFocus=document.activ
   const modal=document.getElementById('appPermissionsModal');if(!modal)return;
   const wasHidden=modal.classList.contains('hidden');
   if(wasHidden)previousFocus=returnFocus;
-  const generation=++loadGeneration;++registryGeneration;releaseCards();uses=[];registryError=null;requestVerificationError=false;pendingOnly=false;
+  const generation=++loadGeneration;++registryGeneration;releaseCards();uses=[];registryError=null;requestVerificationError=false;pendingOnly=false;hadPermissions=false;
   for(const item of requested.splice(0))item.resolve(false);
   modal.dataset.name=name;modal.classList.remove('hidden');renderPopup();
   if(wasHidden)document.getElementById('appPermissionsModalClose')?.focus();
