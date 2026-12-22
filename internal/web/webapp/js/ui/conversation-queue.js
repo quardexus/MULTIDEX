@@ -74,7 +74,7 @@ export function createConversationQueue({composer,api,t,onChange,onError,onEffor
       row.cancel.title=t(item.delivery_uncertain?'agent.close':'agent.queue_cancel');row.cancel.setAttribute('aria-label',row.cancel.title);
       const claimed=['steering','dispatching','steer_dispatching'].includes(item.state);
       row.force.disabled=busy||!supported||claimed||item.delivery_uncertain===true||!!snapshot?.storage_error;
-      row.cancel.disabled=busy||['dispatching','steer_dispatching'].includes(item.state)||!!snapshot?.storage_error;
+      row.cancel.disabled=busy||['dispatching','steer_dispatching'].includes(item.state);
     }
     root.classList.toggle('hidden',!visible||!shown.length);root.setAttribute('aria-label',t('agent.queue'));
   }

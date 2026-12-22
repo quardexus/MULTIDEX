@@ -35,7 +35,8 @@ func deletionTurnUncertain(turn Turn) bool {
 		return true
 	}
 	for _, step := range turn.Steps {
-		if step.State == "dispatch_intent" || !answeredCallError(step) && (step.State == "uncertain" || step.Receipt != nil && step.Receipt.MayHaveExecuted && !step.Receipt.OK) {
+		unknown := step.State == "uncertain" || step.Receipt != nil && step.Receipt.MayHaveExecuted && !step.Receipt.OK
+		if step.State == "dispatch_intent" || unknown && toolStepMayMutate(step) && !answeredCallError(step) {
 			return true
 		}
 	}
