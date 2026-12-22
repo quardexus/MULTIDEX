@@ -632,22 +632,7 @@ func (b *Bus) Call(ctx context.Context, principal string, request CallRequest) C
 // The /api/v1/providers/ data plane reuses it so a raw HTTP request can never
 // reach a capability the same app's bus call would be denied.
 func (b *Bus) AuthorizeAppTool(caller, target, tool string) *CallError {
-	view, ok := b.registry.Capability(target, tool)
-	if !ok {
-		return errorOnly("unknown_tool", "capability is not declared by the target", "$.tool", "call apps.describe to refresh the contract")
-	}
-	return b.authorize("app:"+caller, target, view.Tool, CallMeta{})
-}
-
-// RevalidateAppTool checks the ordinary app policy. A host lifecycle preflight
-// uses it before waking a target; the eventual Bus.Call still performs its
-// complete authorization.
-func (b *Bus) RevalidateAppTool(caller, target, tool string) *CallError {
-	view, ok := b.registry.Capability(target, tool)
-	if !ok {
-		return errorOnly("unknown_tool", "capability is not declared by the target", "$.tool", "call apps.describe to refresh the contract")
-	}
-	return b.authorize("app:"+caller, target, view.Tool, CallMeta{})
+	return b.authorizeDeclared(caller, target, tool, CallMeta{})
 }
 
 // AuthorizeAppToolWithScopedGrant applies declaration, consent, signature,
@@ -655,22 +640,15 @@ func (b *Bus) RevalidateAppTool(caller, target, tool string) *CallError {
 // narrower backend scope. Provider inference uses this to avoid an uninformed
 // generic providers.infer grant before its exact provider/model fingerprint.
 func (b *Bus) AuthorizeAppToolWithScopedGrant(caller, target, tool string) *CallError {
-	view, ok := b.registry.Capability(target, tool)
-	if !ok {
-		return errorOnly("unknown_tool", "capability is not declared by the target", "$.tool", "call apps.describe to refresh the contract")
-	}
-	return b.authorize("app:"+caller, target, view.Tool, CallMeta{externalGrant: true})
+	return b.authorizeDeclared(caller, target, tool, CallMeta{externalGrant: true})
 }
 
-// RevalidateAppToolWithScopedGrant repeats the policy verdict. Long provider
-// bodies use it immediately before credential attachment so revocation/config
-// changes cannot cross the gap.
-func (b *Bus) RevalidateAppToolWithScopedGrant(caller, target, tool string) *CallError {
+func (b *Bus) authorizeDeclared(caller, target, tool string, meta CallMeta) *CallError {
 	view, ok := b.registry.Capability(target, tool)
 	if !ok {
 		return errorOnly("unknown_tool", "capability is not declared by the target", "$.tool", "call apps.describe to refresh the contract")
 	}
-	return b.authorize("app:"+caller, target, view.Tool, CallMeta{externalGrant: true})
+	return b.authorize("app:"+caller, target, view.Tool, meta)
 }
 
 func (b *Bus) authorize(principal, target string, tool appcontract.Tool, meta CallMeta) *CallError {
@@ -862,8 +840,8 @@ func (b *Bus) ConsentViews(callerFilter string) []ConsentView {
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {
-		return consentKey(out[i].Caller, out[i].App, out[i].Tool) <
-			consentKey(out[j].Caller, out[j].App, out[j].Tool)
+		return recordKey(out[i].Caller, out[i].App, out[i].Tool) <
+			recordKey(out[j].Caller, out[j].App, out[j].Tool)
 	})
 	return out
 }

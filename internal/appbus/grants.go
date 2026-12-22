@@ -4,18 +4,11 @@
 package appbus
 
 import (
-	"bytes"
-	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
-	"io/fs"
-	"sort"
+	"maps"
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/quardexus/multidex/internal/securematerial"
 )
 
 const maxGrantStoreBytes int64 = 2 << 20
@@ -44,58 +37,24 @@ const (
 )
 
 func NewGrantStore(path string) (*GrantStore, error) {
-	store := &GrantStore{path: path, grants: make(map[string]Grant)}
-	if path == "" {
-		return store, nil
-	}
-	raw, err := securematerial.ReadBounded(path, maxGrantStoreBytes)
-	if errors.Is(err, fs.ErrNotExist) {
-		return store, nil
-	}
+	grants, err := loadRecords[Grant](path, maxGrantStoreBytes)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("grant store: %w", err)
 	}
-	var grants []Grant
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&grants); err != nil {
-		return nil, err
-	}
-	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("grant store must contain one JSON array")
-	}
-	for _, grant := range grants {
-		if strings.TrimSpace(grant.Principal) == "" || strings.TrimSpace(grant.App) == "" || strings.TrimSpace(grant.Tool) == "" {
-			return nil, fmt.Errorf("grant store contains an empty principal, app, or tool")
-		}
-		key := grantKey(grant.Principal, grant.App, grant.Tool)
-		if _, exists := store.grants[key]; exists {
-			return nil, fmt.Errorf("grant store contains duplicate decision for %q", key)
-		}
-		store.grants[key] = grant
-	}
-	return store, nil
+	return &GrantStore{path: path, grants: grants}, nil
 }
 
 func (g *GrantStore) Allowed(principal, app, tool string) bool {
 	g.mu.RLock()
 	defer g.mu.RUnlock()
-	if grant, ok := g.grants[grantKey(principal, app, tool)]; ok {
-		return grant.Allowed
-	}
-	if grant, ok := g.grants[grantKey(principal, app, "*")]; ok {
-		return grant.Allowed
-	}
-	return false
+	return grantAllowed(g.grants, principal, app, tool)
 }
 
 func (g *GrantStore) Set(principal, app, tool string, allowed bool) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	next := cloneGrants(g.grants)
-	next[grantKey(principal, app, tool)] = Grant{
-		Principal: principal, App: app, Tool: tool, Allowed: allowed, UpdatedAt: time.Now().UTC(),
-	}
+	next := maps.Clone(g.grants)
+	setGrantDecision(next, principal, app, tool, allowed, time.Now().UTC())
 	if err := g.saveSnapshot(next); err != nil {
 		return err
 	}
@@ -130,7 +89,7 @@ func (g *GrantStore) PeerExportState(peerPrincipal, app, tool string) PeerExport
 func (g *GrantStore) SetPeerExport(peerPrincipal, app, tool string, allowed bool) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	next := cloneGrants(g.grants)
+	next := maps.Clone(g.grants)
 	updatedAt := time.Now().UTC()
 	setGrantDecision(next, peerPrincipal, app, tool, allowed, updatedAt)
 	if !allowed {
@@ -150,7 +109,7 @@ func (g *GrantStore) SetPeerExport(peerPrincipal, app, tool string, allowed bool
 func (g *GrantStore) RemovePrincipalFamily(principal string) (bool, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	next := cloneGrants(g.grants)
+	next := maps.Clone(g.grants)
 	changed := false
 	for key, grant := range next {
 		if grant.Principal == principal || strings.HasPrefix(grant.Principal, principal+"/") {
@@ -171,79 +130,27 @@ func (g *GrantStore) RemovePrincipalFamily(principal string) (bool, error) {
 func (g *GrantStore) List() []Grant {
 	g.mu.RLock()
 	defer g.mu.RUnlock()
-	out := make([]Grant, 0, len(g.grants))
-	for _, grant := range g.grants {
-		out = append(out, grant)
-	}
-	sort.Slice(out, func(i, j int) bool {
-		return grantKey(out[i].Principal, out[i].App, out[i].Tool) <
-			grantKey(out[j].Principal, out[j].App, out[j].Tool)
-	})
-	return out
-}
-
-func (g *GrantStore) RemoveApp(app string) error {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	next := cloneGrants(g.grants)
-	for key, grant := range next {
-		if grant.App == app || grant.Principal == "app:"+app || strings.HasPrefix(grant.Principal, "app:"+app+"@") {
-			delete(next, key)
-		}
-	}
-	if err := g.saveSnapshot(next); err != nil {
-		return err
-	}
-	g.grants = next
-	return nil
+	return sortedRecords(g.grants)
 }
 
 func (g *GrantStore) saveSnapshot(snapshot map[string]Grant) error {
 	if g.permissions != nil {
 		return g.permissions.save(snapshot, nil, nil)
 	}
-	if g.path == "" {
-		return nil
-	}
-	grants := listGrants(snapshot)
-	raw, err := json.MarshalIndent(grants, "", "  ")
-	if err != nil {
-		return err
-	}
-	return securematerial.AtomicWrite(g.path, raw, maxGrantStoreBytes)
-}
-
-func listGrants(snapshot map[string]Grant) []Grant {
-	grants := make([]Grant, 0, len(snapshot))
-	for _, grant := range snapshot {
-		grants = append(grants, grant)
-	}
-	sort.Slice(grants, func(i, j int) bool {
-		return grantKey(grants[i].Principal, grants[i].App, grants[i].Tool) <
-			grantKey(grants[j].Principal, grants[j].App, grants[j].Tool)
-	})
-	return grants
-}
-
-func cloneGrants(source map[string]Grant) map[string]Grant {
-	clone := make(map[string]Grant, len(source)+1)
-	for key, grant := range source {
-		clone[key] = grant
-	}
-	return clone
+	return saveRecords(g.path, maxGrantStoreBytes, snapshot)
 }
 
 func setGrantDecision(snapshot map[string]Grant, principal, app, tool string, allowed bool, updatedAt time.Time) {
-	snapshot[grantKey(principal, app, tool)] = Grant{
+	snapshot[recordKey(principal, app, tool)] = Grant{
 		Principal: principal, App: app, Tool: tool, Allowed: allowed, UpdatedAt: updatedAt,
 	}
 }
 
 func grantAllowed(snapshot map[string]Grant, principal, app, tool string) bool {
-	if grant, ok := snapshot[grantKey(principal, app, tool)]; ok {
+	if grant, ok := snapshot[recordKey(principal, app, tool)]; ok {
 		return grant.Allowed
 	}
-	if grant, ok := snapshot[grantKey(principal, app, "*")]; ok {
+	if grant, ok := snapshot[recordKey(principal, app, "*")]; ok {
 		return grant.Allowed
 	}
 	return false
@@ -258,8 +165,4 @@ func peerFamilyPrincipals(snapshot map[string]Grant, aggregate string) map[strin
 		}
 	}
 	return principals
-}
-
-func grantKey(principal, app, tool string) string {
-	return principal + "\x00" + app + "\x00" + tool
 }

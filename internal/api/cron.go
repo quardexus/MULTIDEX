@@ -362,7 +362,7 @@ func (c *moduleCron) dispatch(ctx context.Context, job cronJob) appbus.CallRespo
 	}
 	// Check the ordinary app policy before starting executable code. This
 	// preflight consumes no rate unit; the one Bus.Call below authorizes again.
-	if denied := c.server.appBus.RevalidateAppTool(job.Owner, job.To, job.Tool); denied != nil {
+	if denied := c.server.appBus.AuthorizeAppTool(job.Owner, job.To, job.Tool); denied != nil {
 		return appbus.CallResponse{Error: denied}
 	}
 	view, exists := c.server.appRegistry.Capability(job.To, job.Tool)

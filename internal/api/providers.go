@@ -1020,7 +1020,7 @@ func (s *Server) revalidateProviderAppDispatch(r *http.Request, caller string, a
 	if !ok || providerGrantTarget(current) != providerGrantTarget(admitted) {
 		return inference.ProviderConfig{}, errors.New("provider configuration changed after authorization")
 	}
-	if denied := s.appBus.RevalidateAppToolWithScopedGrant(caller, "providers", "infer"); denied != nil {
+	if denied := s.appBus.AuthorizeAppToolWithScopedGrant(caller, "providers", "infer"); denied != nil {
 		return inference.ProviderConfig{}, errors.New(denied.Message)
 	}
 	if !s.appBus.Grants().Allowed(s.appBus.GrantPrincipal(caller), providerGrantTarget(current), "infer") {

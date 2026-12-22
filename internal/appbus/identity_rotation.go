@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"sync"
 )
@@ -61,12 +62,12 @@ func (b *Bus) PrepareAppIdentityRotation(app string) (*AppIdentityRotation, erro
 	b.consents.mu.Lock()
 	b.seeds.mu.Lock()
 
-	previousGrants := cloneGrants(b.grants.grants)
-	previousConsents := cloneConsents(b.consents.consents)
-	previousSeeds := cloneSeeds(b.seeds.entries)
-	nextGrants := grantsWithoutApp(previousGrants, app)
-	nextConsents := consentsWithoutApp(previousConsents, app)
-	nextSeeds := seedsWithoutApp(previousSeeds, app)
+	previousGrants := maps.Clone(b.grants.grants)
+	previousConsents := maps.Clone(b.consents.consents)
+	previousSeeds := maps.Clone(b.seeds.entries)
+	nextGrants := withoutApp(previousGrants, app, "app:"+app)
+	nextConsents := withoutApp(previousConsents, app, app)
+	nextSeeds := withoutApp(previousSeeds, app, app)
 
 	grantSaved := false
 	consentSaved := false
@@ -295,36 +296,6 @@ func (b *Bus) AcquireAppIdentityLease(caller, target string) (func(), error) {
 		return nil, fmt.Errorf("caller or target identity changed before dispatch")
 	}
 	return b.identityGate.RUnlock, nil
-}
-
-func grantsWithoutApp(source map[string]Grant, app string) map[string]Grant {
-	next := cloneGrants(source)
-	for key, grant := range next {
-		if grant.App == app || principalReferencesApp(grant.Principal, app) {
-			delete(next, key)
-		}
-	}
-	return next
-}
-
-func consentsWithoutApp(source map[string]Consent, app string) map[string]Consent {
-	next := cloneConsents(source)
-	for key, entry := range next {
-		if entry.App == app || callerReferencesApp(entry.Caller, app) {
-			delete(next, key)
-		}
-	}
-	return next
-}
-
-func seedsWithoutApp(source map[string]Seed, app string) map[string]Seed {
-	next := cloneSeeds(source)
-	for key, entry := range next {
-		if entry.App == app || callerReferencesApp(entry.Caller, app) {
-			delete(next, key)
-		}
-	}
-	return next
 }
 
 func principalReferencesApp(principal, app string) bool {

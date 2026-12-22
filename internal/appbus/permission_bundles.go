@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 	"time"
@@ -136,10 +137,10 @@ func (b *Bus) permissionBundleLocked(registry *Registry, current map[string]bool
 		}
 		items[key] = item
 	}
-	decisions := listGrants(b.grants.grants)
+	decisions := sortedRecords(b.grants.grants)
 	grantUndecided := func(app, tool string) bool {
-		_, exact := b.grants.grants[grantKey(principal, app, tool)]
-		_, wildcard := b.grants.grants[grantKey(principal, app, "*")]
+		_, exact := b.grants.grants[recordKey(principal, app, tool)]
+		_, wildcard := b.grants.grants[recordKey(principal, app, "*")]
 		return !exact && !wildcard
 	}
 	if caller.API != nil {
@@ -188,7 +189,7 @@ func (b *Bus) permissionBundleLocked(registry *Registry, current map[string]bool
 					add(item)
 				}
 				if mode == "declared" && item.SideEffects != "read" {
-					if _, decided := b.consents.consents[consentKey(scoped, use.App, tool)]; !decided {
+					if _, decided := b.consents.consents[recordKey(scoped, use.App, tool)]; !decided {
 						item.Kind = "consent"
 						add(item)
 					}
@@ -254,14 +255,11 @@ func (b *Bus) permissionBundleLocked(registry *Registry, current map[string]bool
 			grants = append(grants, g)
 		}
 	}
-	for _, c := range b.consents.consents {
+	for _, c := range sortedRecords(b.consents.consents) {
 		if c.Caller == scoped {
 			consents = append(consents, c)
 		}
 	}
-	sort.Slice(consents, func(i, j int) bool {
-		return consentKey(consents[i].Caller, consents[i].App, consents[i].Tool) < consentKey(consents[j].Caller, consents[j].App, consents[j].Tool)
-	})
 	raw, _ := json.Marshal(struct {
 		Bundle   PermissionBundle
 		Identity map[string]identity
@@ -298,7 +296,7 @@ func (b *Bus) DecidePermissionBundle(app, revision string, allow bool) (BundleDe
 		if !ok || bundle.Revision != revision || len(bundle.Items) == 0 {
 			return ErrPermissionBundleChanged
 		}
-		grants, consents := cloneGrants(b.grants.grants), cloneConsents(b.consents.consents)
+		grants, consents := maps.Clone(b.grants.grants), maps.Clone(b.consents.consents)
 		now := time.Now().UTC()
 		for _, item := range bundle.Items {
 			if item.Tool == "*" {
@@ -315,7 +313,7 @@ func (b *Bus) DecidePermissionBundle(app, revision string, allow bool) (BundleDe
 				setGrantDecision(grants, item.Principal, item.App, item.Tool, allow, now)
 			case "consent":
 				scoped := strings.TrimPrefix(item.Principal, "app:")
-				key := consentKey(scoped, item.App, item.Tool)
+				key := recordKey(scoped, item.App, item.Tool)
 				consents[key] = Consent{Caller: scoped, App: item.App, Tool: item.Tool, Allowed: allow, UpdatedAt: now}
 			default:
 				return ErrPermissionBundleChanged

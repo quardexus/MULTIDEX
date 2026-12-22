@@ -10,8 +10,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"sort"
-	"strings"
+	"maps"
 	"sync"
 	"time"
 
@@ -70,8 +69,8 @@ func newPermissionStores(options Options) (*GrantStore, *ConsentStore, *permissi
 			if err = retireLegacyPermissionFiles(options); err != nil {
 				return nil, nil, nil, err
 			}
-			g := &GrantStore{path: options.GrantFile, grants: cloneGrants(p.grants), permissions: p}
-			c := &ConsentStore{path: options.ConsentFile, consents: cloneConsents(p.consents), permissions: p}
+			g := &GrantStore{path: options.GrantFile, grants: maps.Clone(p.grants), permissions: p}
+			c := &ConsentStore{path: options.ConsentFile, consents: maps.Clone(p.consents), permissions: p}
 			return g, c, p, nil
 		}
 		if !errors.Is(err, fs.ErrNotExist) {
@@ -86,7 +85,7 @@ func newPermissionStores(options Options) (*GrantStore, *ConsentStore, *permissi
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	p.grants, p.consents = cloneGrants(g.grants), cloneConsents(c.consents)
+	p.grants, p.consents = maps.Clone(g.grants), maps.Clone(c.consents)
 	if p.path != "" {
 		if err = p.save(p.grants, p.consents, nil); err != nil {
 			return nil, nil, nil, err
@@ -143,25 +142,11 @@ func (p *permissionPersistence) load(d permissionDisk) error {
 		return fmt.Errorf("invalid permission snapshot version or receipts")
 	}
 	p.grants, p.consents = map[string]Grant{}, map[string]Consent{}
-	for _, g := range d.Grants {
-		key := grantKey(g.Principal, g.App, g.Tool)
-		if strings.TrimSpace(g.Principal) == "" || strings.TrimSpace(g.App) == "" || strings.TrimSpace(g.Tool) == "" {
-			return fmt.Errorf("empty grant identity")
-		}
-		if _, exists := p.grants[key]; exists {
-			return fmt.Errorf("duplicate grant identity")
-		}
-		p.grants[key] = g
+	if err := addRecords(p.grants, d.Grants); err != nil {
+		return fmt.Errorf("grants: %w", err)
 	}
-	for _, c := range d.Consents {
-		key := consentKey(c.Caller, c.App, c.Tool)
-		if strings.TrimSpace(c.Caller) == "" || strings.TrimSpace(c.App) == "" || strings.TrimSpace(c.Tool) == "" {
-			return fmt.Errorf("empty consent identity")
-		}
-		if _, exists := p.consents[key]; exists {
-			return fmt.Errorf("duplicate consent identity")
-		}
-		p.consents[key] = c
+	if err := addRecords(p.consents, d.Consents); err != nil {
+		return fmt.Errorf("consents: %w", err)
 	}
 	seen := map[string]bool{}
 	for _, r := range d.Decisions {
@@ -190,13 +175,7 @@ func (p *permissionPersistence) save(grants map[string]Grant, consents map[strin
 			decisions = decisions[len(decisions)-maxBundleDecisions:]
 		}
 	}
-	d := permissionDisk{Version: 1, Grants: listGrants(grants), Consents: []Consent{}, Decisions: decisions}
-	for _, v := range consents {
-		d.Consents = append(d.Consents, v)
-	}
-	sort.Slice(d.Consents, func(i, j int) bool {
-		return consentKey(d.Consents[i].Caller, d.Consents[i].App, d.Consents[i].Tool) < consentKey(d.Consents[j].Caller, d.Consents[j].App, d.Consents[j].Tool)
-	})
+	d := permissionDisk{Version: 1, Grants: sortedRecords(grants), Consents: sortedRecords(consents), Decisions: decisions}
 	if p.path != "" {
 		raw, err := json.MarshalIndent(d, "", "  ")
 		if err != nil {
@@ -206,7 +185,7 @@ func (p *permissionPersistence) save(grants map[string]Grant, consents map[strin
 			return err
 		}
 	}
-	p.grants, p.consents, p.decisions = cloneGrants(grants), cloneConsents(consents), decisions
+	p.grants, p.consents, p.decisions = maps.Clone(grants), maps.Clone(consents), decisions
 	return nil
 }
 

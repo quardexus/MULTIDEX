@@ -99,7 +99,7 @@ func (b *Bus) RecordGrantRequest(request GrantRequest, current func() bool) {
 	entry.RequestID = randomID("permission")
 	entry.CreatedAt = now
 	entry.ExpiresAt = now.Add(grantRequestTTL)
-	key := grantKey(request.Principal, request.App, request.Tool)
+	key := recordKey(request.Principal, request.App, request.Tool)
 	b.grantNoticeMu.Lock()
 	if b.grantRequests == nil {
 		b.grantRequests = make(map[string]pendingGrantRequest)
@@ -188,7 +188,7 @@ func (b *Bus) grantRequestCurrent(entry pendingGrantRequest, now time.Time) bool
 func grantRequestDecided(entry pendingGrantRequest, decisions []Grant) bool {
 	snapshot := make(map[string]Grant, len(decisions))
 	for _, decision := range decisions {
-		snapshot[grantKey(decision.Principal, decision.App, decision.Tool)] = decision
+		snapshot[recordKey(decision.Principal, decision.App, decision.Tool)] = decision
 	}
 	if grantAllowed(snapshot, entry.Principal, entry.App, entry.Tool) {
 		return true
@@ -261,7 +261,7 @@ func (b *Bus) DecideGrantRequest(id, principal, app, tool string, allow bool) er
 	b.identityGate.RLock()
 	defer b.identityGate.RUnlock()
 	b.grantNoticeMu.Lock()
-	key := grantKey(principal, app, tool)
+	key := recordKey(principal, app, tool)
 	entry, ok := b.grantRequests[key]
 	if !ok || id == "" || entry.RequestID != id || !b.grantRequestCurrent(entry, time.Now()) || grantRequestDecided(entry, b.grants.List()) {
 		b.grantNoticeMu.Unlock()
