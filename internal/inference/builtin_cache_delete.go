@@ -19,7 +19,7 @@ func (h *BuiltinHost) DeleteVariantCache(ctx context.Context, id string) (int, e
 		return 0, fmt.Errorf("unknown built-in variant %q", id)
 	}
 	if !h.PageConnected() {
-		if err := h.StartEngineWindow(); err != nil {
+		if err := awaitEngineWork(ctx, h.StartEngineWindow); err != nil {
 			return 0, err
 		}
 	}
@@ -46,7 +46,7 @@ func (h *BuiltinHost) DeleteVariantCache(ctx context.Context, id string) (int, e
 		}
 		if restart {
 			// Only a fresh worker may touch the cache after an unsettled probe.
-			if err := h.replaceBlockedEngine(epoch); err != nil {
+			if err := awaitEngineWork(ctx, func() error { return h.replaceBlockedEngine(epoch) }); err != nil {
 				return 0, err
 			}
 			continue
@@ -68,6 +68,19 @@ func (h *BuiltinHost) DeleteVariantCache(ctx context.Context, id string) (int, e
 			return 0, ctx.Err()
 		case <-ticker.C:
 		}
+	}
+}
+
+// awaitEngineWork stops waiting when ctx ends. The work goes on: a worker
+// left halfway would be of no use to anybody.
+func awaitEngineWork(ctx context.Context, work func() error) error {
+	done := make(chan error, 1)
+	go func() { done <- work() }()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case err := <-done:
+		return err
 	}
 }
 
