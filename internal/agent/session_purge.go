@@ -370,7 +370,7 @@ func (s *Service) validateLegacySessionPurge(record sessionDeletionRecord) error
 		targets[id] = true
 	}
 	parents := map[string]string{}
-	present := map[string]bool{}
+	present, stopped := map[string]bool{}, map[string]bool{}
 	// Ephemeral intermediate controllers have no directory, but their indexed
 	// parent edge is still needed to prove a persisted descendant's ownership.
 	for id, entry := range s.store.readInternalIndex().entries {
@@ -463,10 +463,16 @@ func (s *Service) validateLegacySessionPurge(record sessionDeletionRecord) error
 					}
 				}
 			}
-			return s.store.validatePurgeWorkerJournal(id)
+			return s.store.validatePurgeWorkerJournal(id, stopped)
 		}()
 		if err != nil {
 			return err
+		}
+	}
+	// Only the turns checked above show what a stopped subagent did.
+	for id := range stopped {
+		if !present[id] {
+			return fmt.Errorf("stopped subagent %s has no session to verify", id)
 		}
 	}
 	for id := range present {
@@ -568,7 +574,7 @@ func (s *Service) startSessionDeletionMaintenance(ready <-chan struct{}) {
 	}()
 }
 
-func (s *diskStore) validatePurgeWorkerJournal(id string) error {
+func (s *diskStore) validatePurgeWorkerJournal(id string, stopped map[string]bool) error {
 	dir := filepath.Join(s.workerRoot(), id)
 	for _, path := range []string{s.workerRoot(), dir} {
 		if err := ensureMemoryDirectory(path, false); err != nil {
@@ -602,8 +608,11 @@ func (s *diskStore) validatePurgeWorkerJournal(id string) error {
 		if err := readJSON(filepath.Join(dir, name), &record); err != nil {
 			return err
 		}
-		if record.View.ID != jobID || validateWorkerRecord(record, id) != nil || !workerTerminal(record.View.State) || !record.View.Durable || record.View.Result.Uncertain {
+		if record.View.ID != jobID || validateWorkerRecord(record, id) != nil || !workerTerminal(record.View.State) || !record.View.Durable {
 			return fmt.Errorf("session %s has an unresolved worker journal", id)
+		}
+		if record.View.Result.Uncertain && record.Request.ToolScope == workerToolScopeAgent {
+			stopped[record.View.Child.SessionID] = true
 		}
 		records[jobID] = true
 	}
