@@ -2812,9 +2812,8 @@ select option { font-weight: 400; }
 .app-dock-sector--bottom span { bottom: 5%; left: 50%; transform: translateX(-50%); }
 .app-dock-preview { position: absolute; box-sizing: border-box; z-index: 1; pointer-events: none; border: 2px solid rgba(var(--mdx-accent), .5); background: rgba(var(--mdx-accent), .08); }
 .app-frames--docking .app-iframe { pointer-events: none; }
-/* A frame whose module another window took keeps its last picture, dimmed,
-   under the docking preview's fill without the direction sectors. */
-.app-frames .app-iframe.app-iframe--frozen { opacity: .45; pointer-events: none; }
+/* A frame whose module another window took keeps its last picture under a dark tinted veil. */
+.app-frames .app-iframe.app-iframe--frozen { pointer-events: none; }
 .app-frame-frozen {
   display: none;
   position: absolute;
@@ -2824,7 +2823,7 @@ select option { font-weight: 400; }
   padding: 16px;
   border: 1px solid rgb(var(--mdx-accent));
   border-radius: 0 0 3px 3px;
-  background: rgba(var(--mdx-accent), .18);
+  background: linear-gradient(rgba(var(--mdx-accent), .07), rgba(var(--mdx-accent), .07)), rgba(var(--mdx-abyss), .5);
   outline: none;
 }
 .app-frame-frozen.active { display: grid; }
