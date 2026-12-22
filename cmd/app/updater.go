@@ -318,7 +318,6 @@ func nativeCancelUpdater() string {
 	return ""
 }
 
-// runUpdateDownload is the background half of runHostUpdater.
 // updateLockStartupGrace bounds the wait for the per-installation update lock.
 // Startup artifact cleanup can hold it for most of a minute; a real concurrent
 // update holds it far longer, so this separates the two without hanging the UI.
@@ -337,87 +336,38 @@ func acquireUpdateLockWithGrace(target string, grace time.Duration) (*selfupdate
 	}
 }
 
+// runUpdateDownload is the background half of runHostUpdater.
 func runUpdateDownload(ctx context.Context, runID uint64, restart func(), publish func(string, interface{}), manifest selfupdate.Manifest, target string, updateLock *selfupdate.UpdateLock, observe func(string, string)) {
-	lockTransferred := false
-	terminalStage, terminalError := "", ""
+	run := &updateRun{id: runID, version: manifest.Version, size: manifest.Size, publish: publish, observe: observe}
+	staged, handedOver := "", false
 	defer func() {
-		if !lockTransferred {
+		if !handedOver {
+			if staged != "" {
+				if err := selfupdate.RemoveStagedDownload(staged); err != nil {
+					log.Printf("Unable to remove staged update: %v", err)
+				}
+			}
 			if err := updateLock.Close(); err != nil {
 				log.Printf("Unable to release update lock: %v", err)
 			}
 		}
-		finishUpdateDownload(runID)
-		// Only now can an orchestrator treat failure/cancellation as proof
-		// that no downloader or deferred apply remains behind this operation.
-		if observe != nil && terminalStage != "" {
-			observe(terminalStage, terminalError)
-		}
+		run.finish()
 	}()
-	emit := func(stage string, extra map[string]interface{}) {
-		if stage == "error" || stage == "cancelled" {
-			terminalStage = stage
-			if stage == "error" {
-				terminalStage = "failed"
-			}
-			if extra != nil {
-				terminalError, _ = extra["error"].(string)
-			}
-		} else if observe != nil {
-			observe(stage, "")
-		}
-		payload := map[string]interface{}{"stage": stage, "version": manifest.Version}
-		for k, v := range extra {
-			payload[k] = v
-		}
-		if publish != nil {
-			publish("self_update", payload)
-		}
-	}
-	fail := func(err error) {
-		log.Printf("Self-update failed: %v", err)
-		emit("error", map[string]interface{}{"error": err.Error()})
-	}
 
-	emit("downloading", map[string]interface{}{"done": int64(0), "total": manifest.Size})
-	var progress downloadProgressThrottle
-	staged, err := selfupdate.DownloadVerifiedWithProgress(ctx, manifest, target, func(done, total int64) {
-		if progress.allow(done, total) {
-			emit("downloading", map[string]interface{}{"done": done, "total": total})
-		}
-	})
+	run.startDownload()
+	var err error
+	staged, err = selfupdate.DownloadVerifiedWithProgress(ctx, manifest, target, run.downloaded)
+	if ctx.Err() != nil || errors.Is(err, context.Canceled) {
+		run.cancelled("during the download")
+		return
+	}
 	if err != nil {
-		if errors.Is(err, context.Canceled) {
-			log.Printf("Self-update download cancelled")
-			emit("cancelled", nil)
-			return
-		}
-		fail(err)
+		run.fail(err)
 		return
 	}
-	if ctx.Err() != nil {
-		if removeErr := selfupdate.RemoveStagedDownload(staged); removeErr != nil {
-			log.Printf("Unable to remove cancelled staged update: %v", removeErr)
-		}
-		log.Printf("Self-update download cancelled after staging")
-		emit("cancelled", nil)
+	if !run.showRestart(ctx) {
+		run.cancelled("before the restart")
 		return
-	}
-
-	log.Printf("Update v%s staged; waiting briefly before apply", manifest.Version)
-	emit("launching", nil)
-	// Give the UI a beat to render the restart notice. Later can still cancel
-	// during this grace period without leaving a staged executable behind.
-	timer := time.NewTimer(800 * time.Millisecond)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		if removeErr := selfupdate.RemoveStagedDownload(staged); removeErr != nil {
-			log.Printf("Unable to remove cancelled staged update: %v", removeErr)
-		}
-		log.Printf("Self-update cancelled before apply")
-		emit("cancelled", nil)
-		return
-	case <-timer.C:
 	}
 	if !claimPendingUpdate(runID, &pendingUpdate{
 		staged: staged, target: target, version: manifest.Version,
@@ -425,14 +375,10 @@ func runUpdateDownload(ctx context.Context, runID uint64, restart func(), publis
 		args: currentHostRestartArgs(), workDir: initialWorkingDirectory,
 		lock: updateLock,
 	}) {
-		if removeErr := selfupdate.RemoveStagedDownload(staged); removeErr != nil {
-			log.Printf("Unable to remove staged update after shutdown won the hand-off: %v", removeErr)
-		}
-		log.Printf("Self-update cancelled before pending hand-off")
-		emit("cancelled", nil)
+		run.cancelled("because the host is already stopping")
 		return
 	}
-	lockTransferred = true
+	handedOver = true
 	log.Printf("Update v%s staged; stopping the host to apply", manifest.Version)
 	// The host owns its lifecycle: desktop dispatches to the WebView thread,
 	// server/console leave their run loop. Both join this downloader before apply.

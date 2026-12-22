@@ -71,88 +71,54 @@ var (
 )
 
 func runDebUpdateDownload(ctx context.Context, runID uint64, restart func(), publish func(string, interface{}), manifest selfupdate.Manifest, executable string, observe func(string, string)) {
+	run := &updateRun{id: runID, version: manifest.Version, size: manifest.Size, publish: publish, observe: observe}
 	staged := ""
-	terminalStage, terminalError := "", ""
 	defer func() {
 		if staged != "" {
 			if err := selfupdate.RemoveStagedDownload(staged); err != nil {
 				log.Printf("Unable to remove staged package update: %v", err)
 			}
 		}
-		finishUpdateDownload(runID)
-		if observe != nil && terminalStage != "" {
-			observe(terminalStage, terminalError)
-		}
+		run.finish()
 	}()
-	emit := func(stage string, extra map[string]interface{}) {
-		if stage == "error" || stage == "cancelled" {
-			terminalStage = stage
-			if stage == "error" {
-				terminalStage = "failed"
-				terminalError, _ = extra["error"].(string)
-			}
-		} else if observe != nil {
-			observe(stage, "")
-		}
-		payload := map[string]interface{}{"stage": stage, "version": manifest.Version}
-		for key, value := range extra {
-			payload[key] = value
-		}
-		if publish != nil {
-			publish("self_update", payload)
-		}
-	}
-	fail := func(err error) {
-		log.Printf("Package update failed: %v", err)
-		emit("error", map[string]interface{}{"error": err.Error()})
-	}
 	dir, err := debUpdateStagingDirectory()
 	if err == nil {
 		err = os.MkdirAll(dir, 0o700)
 	}
 	if err != nil {
-		fail(fmt.Errorf("prepare package download: %w", err))
+		run.fail(fmt.Errorf("prepare package download: %w", err))
 		return
 	}
-	emit("downloading", map[string]interface{}{"done": int64(0), "total": manifest.Size})
-	var progress downloadProgressThrottle
+
+	run.startDownload()
 	// apt-get reads a local package only from an absolute path ending in .deb;
 	// any other argument is looked up as a package name.
-	staged, err = selfupdate.DownloadVerifiedPackage(ctx, manifest, dir, debPackageName+"-*.deb", func(done, total int64) {
-		if progress.allow(done, total) {
-			emit("downloading", map[string]interface{}{"done": done, "total": total})
-		}
-	})
-	if err != nil {
-		if errors.Is(err, context.Canceled) || ctx.Err() != nil {
-			emit("cancelled", nil)
-		} else {
-			fail(err)
-		}
+	staged, err = selfupdate.DownloadVerifiedPackage(ctx, manifest, dir, debPackageName+"-*.deb", run.downloaded)
+	if ctx.Err() != nil || errors.Is(err, context.Canceled) {
+		run.cancelled("during the download")
 		return
 	}
-	if ctx.Err() != nil {
-		emit("cancelled", nil)
+	if err != nil {
+		run.fail(err)
 		return
 	}
 	// From here the system package manager owns the change; it is not
 	// cancelled with the download context.
-	emit("installing", nil)
+	run.emit("installing", nil)
 	if err := debInstallPackage(context.Background(), staged); err != nil {
-		fail(err)
+		run.fail(err)
 		return
 	}
 	if installed, err := debInstalledVersion(); err != nil || installed != manifest.Version {
-		fail(fmt.Errorf("dpkg reports %q after installing %s", installed, manifest.Version))
+		run.fail(fmt.Errorf("dpkg reports %q after installing %s", installed, manifest.Version))
 		return
 	}
-	emit("launching", nil)
+	run.emit("launching", nil)
 	if !claimPendingUpdate(runID, &pendingUpdate{
 		target: executable, version: manifest.Version, deb: true,
 		args: currentHostRestartArgs(), workDir: initialWorkingDirectory,
 	}) {
-		// The new version is installed; it starts with the next launch.
-		emit("cancelled", nil)
+		run.cancelled("because the host is already stopping; the new version starts with the next launch")
 		return
 	}
 	log.Printf("Debian package v%s installed; restarting host", manifest.Version)

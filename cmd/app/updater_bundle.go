@@ -18,11 +18,11 @@ import (
 // Bundle preparation owns a separate installation lock and private namespace
 // outside the signed .app. A DMG never enters the portable executable path.
 func runBundleUpdateDownload(ctx context.Context, runID uint64, restart func(), publish func(string, interface{}), manifest selfupdate.Manifest, options selfupdate.BundleUpdateOptions, observe func(string, string)) {
+	run := &updateRun{id: runID, version: manifest.Version, size: manifest.Size, publish: publish, observe: observe}
 	var prepared *selfupdate.BundleUpdate
-	transferred := false
-	terminalStage, terminalError := "", ""
+	handedOver := false
 	defer func() {
-		if prepared != nil && !transferred {
+		if prepared != nil && !handedOver {
 			if err := prepared.DiscardStaged(); err != nil {
 				log.Printf("Bundle update staging cleanup failed: %v", err)
 			}
@@ -30,67 +30,32 @@ func runBundleUpdateDownload(ctx context.Context, runID uint64, restart func(), 
 				log.Printf("Bundle update lock release failed: %v", err)
 			}
 		}
-		finishUpdateDownload(runID)
-		if observe != nil && terminalStage != "" {
-			observe(terminalStage, terminalError)
-		}
+		run.finish()
 	}()
-	emit := func(stage string, extra map[string]interface{}) {
-		if stage == "error" || stage == "cancelled" {
-			terminalStage = stage
-			if stage == "error" {
-				terminalStage = "failed"
-				terminalError, _ = extra["error"].(string)
-			}
-		} else if observe != nil {
-			observe(stage, "")
-		}
-		payload := map[string]interface{}{"stage": stage, "version": manifest.Version}
-		for key, value := range extra {
-			payload[key] = value
-		}
-		if publish != nil {
-			publish("self_update", payload)
-		}
-	}
-	emit("downloading", map[string]interface{}{"done": int64(0), "total": manifest.Size})
-	var progress downloadProgressThrottle
+
+	run.startDownload()
 	var err error
-	prepared, err = selfupdate.PrepareBundleUpdate(ctx, manifest, options, func(done, total int64) {
-		if progress.allow(done, total) {
-			emit("downloading", map[string]interface{}{"done": done, "total": total})
-		}
-	})
+	prepared, err = selfupdate.PrepareBundleUpdate(ctx, manifest, options, run.downloaded)
+	if ctx.Err() != nil || errors.Is(err, context.Canceled) {
+		run.cancelled("during the download")
+		return
+	}
 	if err != nil {
-		if errors.Is(err, context.Canceled) || ctx.Err() != nil {
-			emit("cancelled", nil)
-		} else {
-			log.Printf("Bundle update preparation failed: %v", err)
-			emit("error", map[string]interface{}{"error": err.Error()})
-		}
+		run.fail(err)
 		return
 	}
-	if ctx.Err() != nil {
-		emit("cancelled", nil)
+	if !run.showRestart(ctx) {
+		run.cancelled("before the restart")
 		return
-	}
-	emit("launching", nil)
-	timer := time.NewTimer(800 * time.Millisecond)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		emit("cancelled", nil)
-		return
-	case <-timer.C:
 	}
 	if !claimPendingUpdate(runID, &pendingUpdate{
 		target: prepared.Executable(), version: manifest.Version, bundle: prepared,
 		args: currentHostRestartArgs(), workDir: initialWorkingDirectory,
 	}) {
-		emit("cancelled", nil)
+		run.cancelled("because the host is already stopping")
 		return
 	}
-	transferred = true
+	handedOver = true
 	log.Printf("Verified application bundle v%s staged; stopping host to apply", manifest.Version)
 	restart()
 }
