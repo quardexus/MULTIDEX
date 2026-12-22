@@ -19,6 +19,7 @@ import (
 	"github.com/quardexus/multidex/internal/atomicfs"
 	"github.com/quardexus/multidex/internal/installer"
 	"github.com/quardexus/multidex/internal/portableruntime"
+	"github.com/quardexus/multidex/internal/strictjson"
 )
 
 const ProviderPackageExtension = "multidex.stack-provider"
@@ -101,7 +102,7 @@ func checkProviderAdapter(ctx context.Context, p Provider, target Target) error 
 		Passed          bool     `json:"passed"`
 		Checks          []string `json:"checks"`
 	}
-	if metadataDecodeStrict(raw, &result) != nil || result.Protocol != acquisitionAdapterProtocol || result.ProviderID != p.ID || result.ProviderVersion != p.Version || result.Target != target.ID() || !result.Passed {
+	if strictjson.Decode(raw, &result) != nil || result.Protocol != acquisitionAdapterProtocol || result.ProviderID != p.ID || result.ProviderVersion != p.Version || result.Target != target.ID() || !result.Passed {
 		return &Failure{Code: "provider_conformance_failed", Message: "The provider did not complete its exact host-target self-check."}
 	}
 	for _, required := range []string{"prepare", "build", "cancel", "templates", "instructions"} {
@@ -215,7 +216,7 @@ func (m *Manager) importProviderPackage(ctx context.Context, rec operationRecord
 		return nil, false, &Failure{Code: "invalid_provider_package", Message: "A QBOX2 tool with a stack-provider extension is required."}
 	}
 	var descriptor ProviderPackageDescriptor
-	if err = metadataDecodeStrict(manifest.Package.Extensions[ProviderPackageExtension], &descriptor); err != nil || descriptor.Schema != ProviderPackageSchema || descriptor.Provider.Builtin || descriptor.Provider.Adapter != nil || len(descriptor.Adapters) == 0 || len(descriptor.Adapters) > 6 || len(descriptor.Arguments) > 32 {
+	if err = strictjson.Decode(manifest.Package.Extensions[ProviderPackageExtension], &descriptor); err != nil || descriptor.Schema != ProviderPackageSchema || descriptor.Provider.Builtin || descriptor.Provider.Adapter != nil || len(descriptor.Adapters) == 0 || len(descriptor.Adapters) > 6 || len(descriptor.Arguments) > 32 {
 		return nil, false, &Failure{Code: "invalid_provider_package", Message: "Invalid portable stack-provider descriptor."}
 	}
 	p := descriptor.Provider

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/quardexus/multidex/internal/processguard"
+	"github.com/quardexus/multidex/internal/strictjson"
 )
 
 const acquisitionAdapterProtocol = "mdx-stack-adapter/1"
@@ -98,7 +99,7 @@ func (a *ManagedAcquirer) resolveCustom(ctx context.Context, p Provider, version
 			Format    string `json:"format"`
 		} `json:"archive"`
 	}
-	if err := metadataDecodeStrict(raw, &result); err != nil || result.Protocol != acquisitionAdapterProtocol || result.Executable == "" {
+	if err := strictjson.Decode(raw, &result); err != nil || result.Protocol != acquisitionAdapterProtocol || result.Executable == "" {
 		return acquisitionArtifact{}, &Failure{Code: "invalid_adapter_result", Message: "The provider must return exactly one complete mdx-stack-adapter/1 archive descriptor."}
 	}
 	if err := validateAcquireVersion(result.Version); err != nil || result.Version == "" || version != "" && !acquireVersionMatches(version, result.Version) {

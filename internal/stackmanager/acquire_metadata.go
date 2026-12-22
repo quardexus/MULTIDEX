@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/url"
 	"path"
 	"regexp"
@@ -489,73 +488,4 @@ func (a *ManagedAcquirer) resolvePHP(ctx context.Context, version string) (acqui
 	}
 	selected := choices[0]
 	return acquireMetadataIdentity(acquisitionArtifact{Version: selected.version, URL: "https://windows.php.net/downloads/releases/" + selected.name, Algorithm: "sha256", Hash: selected.digest, Format: "zip", Vendor: "PHP project"}, u, raw), nil
-}
-
-func metadataDecodeStrict(raw []byte, dst any) error {
-	if err := acquisitionUniqueJSON(raw); err != nil {
-		return err
-	}
-	decoder := json.NewDecoder(strings.NewReader(string(raw)))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(dst); err != nil {
-		return err
-	}
-	var extra any
-	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
-		return errors.New("expected exactly one adapter result")
-	}
-	return nil
-}
-
-func acquisitionUniqueJSON(raw []byte) error {
-	decoder := json.NewDecoder(strings.NewReader(string(raw)))
-	var value func(int) error
-	value = func(depth int) error {
-		if depth > 64 {
-			return errors.New("adapter result nesting exceeds its bound")
-		}
-		token, err := decoder.Token()
-		if err != nil {
-			return err
-		}
-		delimiter, compound := token.(json.Delim)
-		if !compound {
-			return nil
-		}
-		switch delimiter {
-		case '{':
-			keys := map[string]bool{}
-			for decoder.More() {
-				key, err := decoder.Token()
-				if err != nil {
-					return err
-				}
-				name, ok := key.(string)
-				if !ok || keys[name] {
-					return errors.New("adapter result contains duplicate keys")
-				}
-				keys[name] = true
-				if err := value(depth + 1); err != nil {
-					return err
-				}
-			}
-		case '[':
-			for decoder.More() {
-				if err := value(depth + 1); err != nil {
-					return err
-				}
-			}
-		default:
-			return errors.New("invalid adapter result delimiter")
-		}
-		_, err = decoder.Token()
-		return err
-	}
-	if err := value(0); err != nil {
-		return err
-	}
-	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
-		return errors.New("adapter result must contain one JSON value")
-	}
-	return nil
 }

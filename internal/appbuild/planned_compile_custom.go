@@ -11,7 +11,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path"
@@ -22,6 +21,7 @@ import (
 	"github.com/quardexus/multidex/internal/installer"
 	"github.com/quardexus/multidex/internal/processguard"
 	"github.com/quardexus/multidex/internal/stackmanager"
+	"github.com/quardexus/multidex/internal/strictjson"
 )
 
 const customBuildProtocol = "mdx-stack-adapter/1"
@@ -135,7 +135,7 @@ func compileCustomPlannedWith(ctx context.Context, a *Artifact, e PlanExecution,
 		return fail("source_changed", err.Error())
 	}
 	var response customBuildResult
-	if err = decodeCustomBuildResult(raw, &response); err != nil {
+	if err = decodeBoundedBuildJSON(raw, &response); err != nil {
 		return fail("invalid_adapter_result", err.Error())
 	}
 	if response.Protocol != customBuildProtocol {
@@ -467,67 +467,10 @@ func runCustomPlannedAdapter(ctx context.Context, a Artifact, e PlanExecution, r
 	return append([]byte{}, stdout.Bytes()...), nil
 }
 
-func decodeCustomBuildResult(raw []byte, dst *customBuildResult) error {
-	return decodeBoundedBuildJSON(raw, dst)
-}
-
-// Shared by adapter receipts and authored provider metadata: duplicate keys
-// must not acquire different meanings at build time and installation time.
+// Shared by adapter receipts and authored provider metadata.
 func decodeBoundedBuildJSON(raw []byte, dst any) error {
 	if len(raw) == 0 || len(raw) > 1<<20 {
 		return fmt.Errorf("adapter result exceeds its bound")
 	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	var value func(int) error
-	value = func(depth int) error {
-		if depth > 64 {
-			return fmt.Errorf("adapter JSON nesting exceeds its bound")
-		}
-		token, err := decoder.Token()
-		if err != nil {
-			return err
-		}
-		delimiter, compound := token.(json.Delim)
-		if !compound {
-			return nil
-		}
-		switch delimiter {
-		case '{':
-			keys := map[string]bool{}
-			for decoder.More() {
-				key, err := decoder.Token()
-				if err != nil {
-					return err
-				}
-				name, ok := key.(string)
-				name = strings.ToLower(name)
-				if !ok || keys[name] {
-					return fmt.Errorf("adapter result contains duplicate keys")
-				}
-				keys[name] = true
-				if err := value(depth + 1); err != nil {
-					return err
-				}
-			}
-		case '[':
-			for decoder.More() {
-				if err := value(depth + 1); err != nil {
-					return err
-				}
-			}
-		default:
-			return fmt.Errorf("invalid adapter JSON delimiter")
-		}
-		_, err = decoder.Token()
-		return err
-	}
-	if err := value(0); err != nil {
-		return err
-	}
-	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
-		return fmt.Errorf("adapter must return exactly one JSON object")
-	}
-	decoder = json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	return decoder.Decode(dst)
+	return strictjson.Decode(raw, dst)
 }
