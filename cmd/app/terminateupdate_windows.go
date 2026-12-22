@@ -14,8 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unsafe"
 
+	"github.com/quardexus/multidex/internal/processguard"
 	"golang.org/x/sys/windows"
 )
 
@@ -130,32 +130,14 @@ func sameWindowsProcessImage(actual, expected string) bool {
 	return strings.EqualFold(filepath.Clean(actual), filepath.Clean(expected))
 }
 
-type updateJobAccounting struct {
-	TotalUserTime             int64
-	TotalKernelTime           int64
-	ThisPeriodTotalUserTime   int64
-	ThisPeriodTotalKernelTime int64
-	TotalPageFaultCount       uint32
-	TotalProcesses            uint32
-	ActiveProcesses           uint32
-	TotalTerminatedProcesses  uint32
-}
-
 func waitForTerminatedUpdateJob(job windows.Handle, grace time.Duration) error {
 	deadline := time.Now().Add(boundedUpdateTerminationGrace(grace))
 	for {
-		var accounting updateJobAccounting
-		err := windows.QueryInformationJobObject(
-			job,
-			windows.JobObjectBasicAccountingInformation,
-			uintptr(unsafe.Pointer(&accounting)),
-			uint32(unsafe.Sizeof(accounting)),
-			nil,
-		)
+		active, err := processguard.ActiveProcesses(job)
 		if err != nil {
 			return fmt.Errorf("confirm replacement job termination: %w", err)
 		}
-		if accounting.ActiveProcesses == 0 {
+		if active == 0 {
 			return nil
 		}
 		if time.Now().After(deadline) {

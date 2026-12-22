@@ -11,13 +11,13 @@ import (
 	"syscall"
 )
 
-func configureCompilerCommand(cmd *exec.Cmd) {
+func configureCommand(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 }
 
-func resumeCompilerCommand(*os.Process) error { return nil }
+func resumeCommand(*os.Process) error { return nil }
 
-func guardCompilerCommand(process *os.Process) (func() error, func(), error) {
+func guardCommand(process *os.Process) (func() error, func(), error) {
 	stop := func() error {
 		err := syscall.Kill(-process.Pid, syscall.SIGKILL)
 		if errors.Is(err, syscall.ESRCH) {

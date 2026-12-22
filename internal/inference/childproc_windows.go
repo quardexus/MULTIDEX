@@ -12,8 +12,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
-	"unsafe"
 
+	"github.com/quardexus/multidex/internal/processguard"
 	"golang.org/x/sys/windows"
 )
 
@@ -50,17 +50,6 @@ type windowsAgentCommandGuard struct {
 	job windows.Handle
 }
 
-type agentJobAccountingInformation struct {
-	TotalUserTime             int64
-	TotalKernelTime           int64
-	ThisPeriodTotalUserTime   int64
-	ThisPeriodTotalKernelTime int64
-	TotalPageFaultCount       uint32
-	TotalProcesses            uint32
-	ActiveProcesses           uint32
-	TotalTerminatedProcesses  uint32
-}
-
 func attachAgentCommandProcess(process *os.Process) (agentCommandGuard, error) {
 	job, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
@@ -73,14 +62,7 @@ func attachAgentCommandProcess(process *os.Process) (agentCommandGuard, error) {
 		}
 	}()
 
-	info := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
-	info.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-	if _, err = windows.SetInformationJobObject(
-		job,
-		windows.JobObjectExtendedLimitInformation,
-		uintptr(unsafe.Pointer(&info)),
-		uint32(unsafe.Sizeof(info)),
-	); err != nil {
+	if err = processguard.KillOnClose(job); err != nil {
 		return nil, fmt.Errorf("set command job limits: %w", err)
 	}
 
@@ -128,21 +110,15 @@ func (g *windowsAgentCommandGuard) waitForExit(timeout time.Duration) error {
 func (g *windowsAgentCommandGuard) waitForExitLocked(timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
 	for {
-		var info agentJobAccountingInformation
-		if err := windows.QueryInformationJobObject(
-			g.job,
-			windows.JobObjectBasicAccountingInformation,
-			uintptr(unsafe.Pointer(&info)),
-			uint32(unsafe.Sizeof(info)),
-			nil,
-		); err != nil {
+		active, err := processguard.ActiveProcesses(g.job)
+		if err != nil {
 			return err
 		}
-		if info.ActiveProcesses == 0 {
+		if active == 0 {
 			return nil
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("%d command processes still active after %s", info.ActiveProcesses, timeout)
+			return fmt.Errorf("%d command processes still active after %s", active, timeout)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}

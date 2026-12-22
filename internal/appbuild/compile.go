@@ -20,6 +20,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/quardexus/multidex/internal/processguard"
 )
 
 const goBuildTimeout = 15 * time.Minute
@@ -313,7 +315,7 @@ func runGoCompiler(ctx context.Context, program, directory string, env []string,
 	stderr := &compilerOutput{limit: 8 << 10, tail: true}
 	cmd := exec.Command(program, args...)
 	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = directory, env, stdout, stderr
-	err := runCompilerCommand(ctx, cmd)
+	err := processguard.Run(ctx, cmd)
 	if stdout.truncated && err == nil {
 		err = errors.New("compiler output exceeded its limit")
 	}

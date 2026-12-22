@@ -7,18 +7,21 @@ package processguard
 import (
 	"errors"
 	"fmt"
-	"golang.org/x/sys/windows"
 	"os"
 	"os/exec"
 	"syscall"
 	"time"
 	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
-func configureCompilerCommand(cmd *exec.Cmd) {
+func configureCommand(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW | windows.CREATE_SUSPENDED}
 }
-func resumeCompilerCommand(process *os.Process) error {
+
+// resumeCommand lets the suspended command run once it belongs to the job.
+func resumeCommand(process *os.Process) error {
 	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPTHREAD, 0)
 	if err != nil {
 		return err
@@ -40,22 +43,17 @@ func resumeCompilerCommand(process *os.Process) error {
 				return err
 			}
 			if previous != 1 {
-				return errors.New("compiler primary thread was not suspended exactly once")
+				return errors.New("primary thread was not suspended exactly once")
 			}
 			return nil
 		}
 		if err = windows.Thread32Next(snapshot, &entry); err != nil {
-			return fmt.Errorf("find suspended compiler thread: %w", err)
+			return fmt.Errorf("find suspended primary thread: %w", err)
 		}
 	}
 }
 
-type compilerJobAccounting struct {
-	TotalUserTime, TotalKernelTime, PeriodUserTime, PeriodKernelTime          int64
-	TotalPageFaultCount, TotalProcesses, ActiveProcesses, TerminatedProcesses uint32
-}
-
-func guardCompilerCommand(process *os.Process) (stop func() error, closeGuard func(), err error) {
+func guardCommand(process *os.Process) (stop func() error, closeGuard func(), err error) {
 	job, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
 		return nil, nil, err
@@ -65,9 +63,7 @@ func guardCompilerCommand(process *os.Process) (stop func() error, closeGuard fu
 			_ = windows.CloseHandle(job)
 		}
 	}()
-	info := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
-	info.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-	if _, err = windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info))); err != nil {
+	if err = KillOnClose(job); err != nil {
 		return nil, nil, err
 	}
 	handle, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE|windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(process.Pid))
@@ -84,15 +80,15 @@ func guardCompilerCommand(process *os.Process) (stop func() error, closeGuard fu
 		}
 		deadline := time.Now().Add(3 * time.Second)
 		for {
-			var accounting compilerJobAccounting
-			if err := windows.QueryInformationJobObject(job, windows.JobObjectBasicAccountingInformation, uintptr(unsafe.Pointer(&accounting)), uint32(unsafe.Sizeof(accounting)), nil); err != nil {
+			active, err := ActiveProcesses(job)
+			if err != nil {
 				return err
 			}
-			if accounting.ActiveProcesses == 0 {
+			if active == 0 {
 				return nil
 			}
 			if time.Now().After(deadline) {
-				return fmt.Errorf("%d compiler processes did not exit", accounting.ActiveProcesses)
+				return fmt.Errorf("%d processes did not exit", active)
 			}
 			time.Sleep(10 * time.Millisecond)
 		}

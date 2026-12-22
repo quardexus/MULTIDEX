@@ -9,18 +9,18 @@ import (
 	"time"
 )
 
-// A compiler owns a process tree (go, compile and link), not just its parent.
-// Cancellation joins that tree before the candidate can be discarded.
+// Run waits for cmd. A compiler starts further processes, so cancelling ends the
+// whole tree before Run returns and its files can be removed.
 func Run(ctx context.Context, cmd *exec.Cmd) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	configureCompilerCommand(cmd)
+	configureCommand(cmd)
 	cmd.WaitDelay = 3 * time.Second
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	stop, closeGuard, err := guardCompilerCommand(cmd.Process)
+	stop, closeGuard, err := guardCommand(cmd.Process)
 	if err != nil {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
@@ -32,7 +32,7 @@ func Run(ctx context.Context, cmd *exec.Cmd) error {
 		_ = cmd.Wait()
 		return err
 	}
-	if err := resumeCompilerCommand(cmd.Process); err != nil {
+	if err := resumeCommand(cmd.Process); err != nil {
 		_ = stop()
 		_ = cmd.Wait()
 		return err
