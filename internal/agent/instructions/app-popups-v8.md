@@ -10,7 +10,7 @@ Honor the user's brief and fit the host. Pick one focal point per view that answ
 
 Use the local RGB tokens below for the full interface, including charts and empty states. Keep the layout stable across themes. Redraw canvas marks on context changes.
 
-- Quardex uses a near-black canvas and cyan accents. Give related panels the same translucent glass, thin cyan rim and soft static top reflection. Let the focal area catch more light. Avoid wallpaper grids, multicolored frames and continuous blur effects.
+- Quardex uses a near-black canvas and cyan accents. Give related panels the same translucent glass, thin cyan rim and soft static top reflection. Let the focal area catch a little more light. Keep background and panel cyan washes restrained (shine .02-.035 over a deep near-black surface) so wide tables and dense views never look over-lit. Avoid wallpaper grids, multicolored frames and continuous blur effects.
 - Dark uses matte graphite surfaces, neutral dividers and restrained cyan controls. Omit decorative gradients and glow.
 - Light uses a soft grey canvas, raised light surfaces, slate accents and dark readable text. Check subtle labels, fields and focus rings against the light background.
 
@@ -75,15 +75,15 @@ html[data-mdx-theme='light'] {
   font: 600 14px/20px Inter, sans-serif;
 }
 [data-mdx-theme='quardex'] .module-view {
-  background: radial-gradient(ellipse 78% 530px at 32% 0%, rgba(var(--mdx-accent), .082), transparent), rgb(var(--mdx-bg));
+  background: radial-gradient(ellipse 72% 420px at 30% 0%, rgba(var(--mdx-accent), .032), transparent), rgb(var(--mdx-bg));
 }
 [data-mdx-theme='quardex'] .module-panel {
-  position: relative; --edge: .29; --shine: .055; --reflection: .54;
+  position: relative; --edge: .24; --shine: .018; --reflection: .36;
   border-color: rgba(var(--mdx-accent), var(--edge));
-  background: linear-gradient(165deg, rgba(var(--mdx-accent), var(--shine)), transparent 115px),
-    rgba(var(--mdx-surface), .85);
-  box-shadow: inset 0 1px rgba(var(--mdx-hairline), .09),
-    inset 0 0 18px rgba(var(--mdx-accent), var(--shine));
+  background: linear-gradient(175deg, rgba(var(--mdx-accent), var(--shine)), transparent 68px),
+    linear-gradient(145deg, rgba(5, 11, 17, .92), rgba(4, 7, 12, .97));
+  box-shadow: inset 0 1px 1px rgba(var(--mdx-hairline), .055),
+    inset 0 0 10px rgba(var(--mdx-accent), var(--shine)), 0 6px 22px rgba(var(--mdx-shadow), .28);
 }
 [data-mdx-theme='quardex'] .module-panel::before {
   content: ''; position: absolute; top: -1px; inset-inline-start: 3%; width: 67%; height: 1px;
@@ -92,7 +92,7 @@ html[data-mdx-theme='light'] {
 [data-mdx-theme='quardex'] .module-panel > h2 {
   color: color-mix(in srgb, var(--text) 74%, rgb(var(--mdx-accent)));
 }
-[data-mdx-theme='quardex'] .module-panel.is-primary { --edge: .48; --shine: .105; --reflection: .9; }
+[data-mdx-theme='quardex'] .module-panel.is-primary { --edge: .32; --shine: .028; --reflection: .42; }
 [data-mdx-theme='light'] .module-panel { box-shadow: 0 2px 5px rgba(var(--mdx-shadow), .05); }
 @media (max-width: 700px) { .module-view { gap: 12px; padding: 12px; } }
 
