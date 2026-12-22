@@ -72,6 +72,7 @@ type conversation struct {
 	loaded                    bool
 	revision, durable         uint64
 	storageError              string
+	checkpointError           string // the storageError set by a failed checkpoint proof
 	pendingWrite              *Turn
 	legacyActivity            time.Time
 	active                    *activeTurn

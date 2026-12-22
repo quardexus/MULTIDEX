@@ -205,7 +205,7 @@ func (s *Service) deleteSessionLogical(id string) (SessionDeletion, error) {
 		for _, turn := range conv.turns {
 			busy = busy || deletionTurnUncertain(turn)
 		}
-		unavailable := conv.legacy == nil && (conv.storageError != "" || conv.pendingWrite != nil)
+		unavailable := conv.legacy == nil && (conv.turnsUnavailableLocked() || conv.pendingWrite != nil)
 		queued := false
 		for _, item := range conv.queue.Items {
 			queued = queued || !queueTerminal(item.State)

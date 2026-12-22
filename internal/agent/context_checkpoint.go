@@ -1206,8 +1206,14 @@ func (s *Service) recoverContextCheckpoint(parent *conversation) {
 	defer parent.mu.Unlock()
 	parent.checkpointRecoveryPending = false
 	if err != nil && parent.storageError == "" {
-		parent.storageError = "context checkpoint recovery: " + err.Error()
+		parent.checkpointError = "context checkpoint recovery: " + err.Error()
+		parent.storageError = parent.checkpointError
 	}
+}
+
+// turnsUnavailableLocked ignores an invalid checkpoint: the turns themselves were read and saved.
+func (conv *conversation) turnsUnavailableLocked() bool {
+	return conv.storageError != "" && conv.storageError != conv.checkpointError
 }
 
 // Opening or admitting one owner proves its frozen checkpoint before it can
