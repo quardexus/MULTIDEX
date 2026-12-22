@@ -1149,12 +1149,13 @@ func (b *Bus) callNative(ctx context.Context, target string, tool appcontract.To
 		}
 		return failure("tool_error", message, "", "check the target process logs")
 	}
+	// An unusable answer leaves the outcome unknown, unlike a tool_error.
 	var result CallResponse
 	if err := json.Unmarshal(raw, &result); err != nil {
-		return failure("tool_error", "native target returned malformed JSON", "", "repair the target handler")
+		return failure("invalid_response", "native target returned malformed JSON", "", "repair the target handler")
 	}
 	if !result.OK && result.Error == nil {
-		return failure("tool_error", "native target returned no result or error", "", "repair the target handler")
+		return failure("invalid_response", "native target returned no result or error", "", "repair the target handler")
 	}
 	if result.Error != nil {
 		result.Error.Message = sanitizeAuthorText(result.Error.Message)
