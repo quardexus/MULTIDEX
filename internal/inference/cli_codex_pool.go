@@ -286,6 +286,8 @@ type codexAppRuntime struct {
 	cleanup     func() error
 	mu          sync.Mutex
 	call        *codexAppCall
+	last        *codexAppCall // the newest call, also after its detach
+	ended       bool          // no more events
 	changed     chan struct{}
 	closed      bool
 	lastTurn    string
@@ -342,7 +344,10 @@ func (runtime *codexAppRuntime) attach(provider *cliProvider, questions *codexQu
 	runtime.mu.Lock()
 	defer runtime.mu.Unlock()
 	call := &codexAppCall{nativeCodexForwarder: &nativeCodexForwarder{runtime.client}, runtime: runtime, events: make(chan codexapp.Notification, 256), stop: make(chan struct{}), questions: questions, provider: provider}
-	runtime.call = call
+	runtime.call, runtime.last = call, call
+	if runtime.ended {
+		close(call.events)
+	}
 	close(runtime.changed)
 	runtime.changed = make(chan struct{})
 	return call
@@ -389,8 +394,10 @@ func (call *codexAppCall) detach(turn string) {
 func (runtime *codexAppRuntime) pump() {
 	defer func() {
 		runtime.mu.Lock()
-		if runtime.call != nil {
-			close(runtime.call.events)
+		runtime.ended = true
+		// A stop detaches the call, whose turn still waits for the end.
+		if runtime.last != nil {
+			close(runtime.last.events)
 		}
 		close(runtime.changed)
 		runtime.changed = make(chan struct{})

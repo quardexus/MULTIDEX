@@ -331,7 +331,7 @@ func (p *cliProvider) runCodexAppAttempt(ctx context.Context, system string, mes
 			// could miss a terminal event that is still queued.
 			case eventValue, ok := <-client.Notifications():
 				if !ok {
-					err = errors.Join(ErrIncompleteResponse, client.Err())
+					err = errors.Join(ErrIncompleteResponse, codexAppExit(ctx, client))
 					continue
 				}
 				event = eventValue
@@ -392,6 +392,16 @@ func (p *cliProvider) recordCodexAppDispatch(ctx context.Context, method string,
 	return p.recordDispatch(ctx, "cli-rpc", map[string]any{"agent": "codex", "method": method, "params": params})
 }
 
+// codexAppExit returns why the app-server ended, which is known only a moment
+// after its last event.
+func codexAppExit(ctx context.Context, client nativeCodexClient) error {
+	select {
+	case <-client.Done():
+	case <-ctx.Done():
+	}
+	return client.Err()
+}
+
 // Drain notifications during bootstrap RPCs too: AgentKit's bounded output
 // channel must not block a large resumed thread before its RPC reply arrives.
 func codexAppRequest(ctx context.Context, client nativeCodexClient, method string, params, result any, pending *[]codexapp.Notification) error {
@@ -414,7 +424,7 @@ func codexAppRequest(ctx context.Context, client nativeCodexClient, method strin
 					return err
 				default:
 				}
-				return errors.Join(io.EOF, client.Err())
+				return errors.Join(io.EOF, codexAppExit(ctx, client))
 			}
 			bytes += len(event.Params)
 			if len(*pending) >= 1024 || bytes > 16<<20 {
