@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"time"
@@ -323,8 +324,14 @@ func (s *Service) completeNative(ctx context.Context, conv *conversation, run *a
 			return inference.Result{}, nativeSaveError(ctx, err)
 		}
 	}
-	if run.native == nil && run.quotaNative == nil {
-		s.recoverInterruptedNative(sessionID, slot.binding, prev, queue)
+	if run.native == nil && run.quotaNative == nil && slot.binding != nil {
+		recovered := cloneNativeBinding(*slot.binding)
+		s.recoverInterruptedNative(sessionID, &recovered, prev, queue)
+		if !reflect.DeepEqual(recovered, *slot.binding) {
+			if err := s.saveNativeSlot(sessionID, slot, &recovered); err != nil {
+				return inference.Result{}, nativeSaveError(ctx, err)
+			}
+		}
 	}
 	cwd := filepath.Join(s.nativeRoot, kind)
 	if origin != nil {

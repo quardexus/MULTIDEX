@@ -612,6 +612,7 @@ func (s *diskStore) validatePurgeWorkerJournal(id string, stopped map[string]boo
 		if record.View.ID != jobID || validateWorkerRecord(record, id) != nil || !workerTerminal(record.View.State) || !record.View.Durable {
 			return fmt.Errorf("session %s has an unresolved worker journal", id)
 		}
+		// Without tools a stopped job cannot have changed anything.
 		if record.View.Result.Uncertain && record.Request.ToolScope == workerToolScopeAgent {
 			stopped[record.View.Child.SessionID] = true
 		}
