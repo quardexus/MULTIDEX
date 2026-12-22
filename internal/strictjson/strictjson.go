@@ -13,18 +13,22 @@ import (
 	"strings"
 )
 
-const maxDepth = 128
+// How deep a value may be nested.
+const (
+	checkDepth  = 128
+	decodeDepth = 64
+)
 
 // Check refuses JSON in which a key repeats: readers disagree about the value
 // that counts then. Keys that differ only in case are two keys.
 func Check(raw []byte) error {
-	return check(raw, func(key string) string { return key })
+	return check(raw, checkDepth, func(key string) string { return key })
 }
 
 // Decode reads exactly one value into dst. It refuses unknown fields and keys
 // that repeat, also in another case: encoding/json would let the last one win.
 func Decode(raw []byte, dst any) error {
-	if err := check(raw, strings.ToLower); err != nil {
+	if err := check(raw, decodeDepth, strings.ToLower); err != nil {
 		return err
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
@@ -32,10 +36,10 @@ func Decode(raw []byte, dst any) error {
 	return decoder.Decode(dst)
 }
 
-func check(raw []byte, name func(key string) string) error {
+func check(raw []byte, depth int, name func(key string) string) error {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber()
-	if err := unique(decoder, name, 0); err != nil {
+	if err := unique(decoder, name, depth); err != nil {
 		return err
 	}
 	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
@@ -44,8 +48,8 @@ func check(raw []byte, name func(key string) string) error {
 	return nil
 }
 
-func unique(decoder *json.Decoder, name func(key string) string, depth int) error {
-	if depth > maxDepth {
+func unique(decoder *json.Decoder, name func(key string) string, left int) error {
+	if left < 0 {
 		return errors.New("the JSON is nested too deeply")
 	}
 	token, err := decoder.Token()
@@ -69,7 +73,7 @@ func unique(decoder *json.Decoder, name func(key string) string, depth int) erro
 			}
 			keys[known] = true
 		}
-		if err := unique(decoder, name, depth+1); err != nil {
+		if err := unique(decoder, name, left-1); err != nil {
 			return err
 		}
 	}
