@@ -15,6 +15,8 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"github.com/quardexus/multidex/internal/strictjson"
 )
 
 // VerifyContainerArchive accepts a single untagged docker-save image. Layer
@@ -101,7 +103,7 @@ func VerifyContainerArchive(ctx context.Context, r io.Reader, imageID, target st
 		}
 		sizes[name] = h.Size
 		if data.Len() > 0 && json.Valid(data.Bytes()) {
-			if err := uniqueJSON(data.Bytes()); err != nil {
+			if err := strictjson.Check(data.Bytes()); err != nil {
 				return fmt.Errorf("ambiguous image metadata %q: %w", name, err)
 			}
 			jsonFiles[name] = data.Bytes()

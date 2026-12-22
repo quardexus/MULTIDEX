@@ -6,16 +6,17 @@ package qboxstore
 
 import (
 	"archive/zip"
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/quardexus/multidex/internal/qdex"
 	"io"
 	"os"
 	"path"
 	"sort"
 	"strings"
+
+	"github.com/quardexus/multidex/internal/qdex"
+	"github.com/quardexus/multidex/internal/strictjson"
 )
 
 const MaxCatalogManifestSize = 1 << 20
@@ -169,7 +170,7 @@ func validateCatalogArchiveBounds(files []*zip.File, doc *qdex.ManifestDocument,
 }
 
 func decodeCatalogManifest(raw []byte) (*Manifest, error) {
-	if err := rejectDuplicateJSONKeys(raw); err != nil {
+	if err := strictjson.Check(raw); err != nil {
 		return nil, err
 	}
 	var fields map[string]json.RawMessage
@@ -233,62 +234,6 @@ func decodeCatalogManifest(raw []byte) (*Manifest, error) {
 		return nil, err
 	}
 	return &m, nil
-}
-
-// Duplicate JSON keys can make native and mirrored readers disagree. Reject
-// them at every level rather than allowing the last value to silently win.
-func rejectDuplicateJSONKeys(raw []byte) error {
-	d := json.NewDecoder(bytes.NewReader(raw))
-	d.UseNumber()
-	var consume func(int) error
-	consume = func(depth int) error {
-		if depth > 128 {
-			return errors.New("manifest nesting exceeds limit")
-		}
-		token, err := d.Token()
-		if err != nil {
-			return err
-		}
-		delim, ok := token.(json.Delim)
-		if !ok {
-			return nil
-		}
-		switch delim {
-		case '{':
-			seen := map[string]bool{}
-			for d.More() {
-				key, err := d.Token()
-				if err != nil {
-					return err
-				}
-				name, ok := key.(string)
-				if !ok || seen[name] {
-					return errors.New("duplicate or invalid JSON key")
-				}
-				seen[name] = true
-				if err := consume(depth + 1); err != nil {
-					return err
-				}
-			}
-		case '[':
-			for d.More() {
-				if err := consume(depth + 1); err != nil {
-					return err
-				}
-			}
-		default:
-			return errors.New("unexpected JSON delimiter")
-		}
-		_, err = d.Token()
-		return err
-	}
-	if err := consume(0); err != nil {
-		return err
-	}
-	if _, err := d.Token(); err != io.EOF {
-		return errors.New("trailing JSON data")
-	}
-	return nil
 }
 
 func validateManifest(m *Manifest) error {

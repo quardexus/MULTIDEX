@@ -7,9 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"reflect"
 	"strings"
+
+	"github.com/quardexus/multidex/internal/strictjson"
 )
 
 // DecodePackageManifest is the explicit dual-version reader. Legacy callers of
@@ -18,7 +19,7 @@ func DecodePackageManifest(raw []byte) (*ManifestDocument, error) {
 	if len(raw) == 0 || len(raw) > MaxManifestBytes {
 		return nil, errors.New("manifest size is outside limits")
 	}
-	if err := uniqueJSON(raw); err != nil {
+	if err := strictjson.Check(raw); err != nil {
 		return nil, err
 	}
 	var fields map[string]json.RawMessage
@@ -135,7 +136,7 @@ func EncodeManifestV2(base json.RawMessage, p PackageV2, c Compatibility) ([]byt
 	if len(base) == 0 || len(base) > MaxManifestBytes {
 		return nil, errors.New("invalid base manifest size")
 	}
-	if err := uniqueJSON(base); err != nil {
+	if err := strictjson.Check(base); err != nil {
 		return nil, err
 	}
 	var fields map[string]json.RawMessage
@@ -230,60 +231,6 @@ func requireFields(raw []byte, typ reflect.Type) error {
 				return err
 			}
 		}
-	}
-	return nil
-}
-
-func uniqueJSON(raw []byte) error {
-	d := json.NewDecoder(bytes.NewReader(raw))
-	d.UseNumber()
-	var read func(int) error
-	read = func(depth int) error {
-		if depth > 128 {
-			return errors.New("JSON nesting exceeds limit")
-		}
-		token, err := d.Token()
-		if err != nil {
-			return err
-		}
-		delim, ok := token.(json.Delim)
-		if !ok {
-			return nil
-		}
-		switch delim {
-		case '{':
-			seen := map[string]bool{}
-			for d.More() {
-				key, err := d.Token()
-				if err != nil {
-					return err
-				}
-				name, ok := key.(string)
-				if !ok || seen[name] {
-					return errors.New("duplicate JSON key")
-				}
-				seen[name] = true
-				if err := read(depth + 1); err != nil {
-					return err
-				}
-			}
-		case '[':
-			for d.More() {
-				if err := read(depth + 1); err != nil {
-					return err
-				}
-			}
-		default:
-			return errors.New("invalid JSON delimiter")
-		}
-		_, err = d.Token()
-		return err
-	}
-	if err := read(0); err != nil {
-		return err
-	}
-	if _, err := d.Token(); err != io.EOF {
-		return errors.New("trailing JSON data")
 	}
 	return nil
 }
