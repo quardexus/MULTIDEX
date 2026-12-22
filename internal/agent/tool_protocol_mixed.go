@@ -22,8 +22,9 @@ func scanMixedToolControl(text string, visit func(start, end int)) bool {
 	found := false
 	fenceLength, inlineLength := 0, 0
 	inBlockquote := false
-	// Quotes and fences opened inside a longer plain container still count.
-	containerEnd := 0
+	// Brackets of prose, as in [0, 1), may pair up lines later. Nothing between
+	// them is a call, but quotes and fences there still count.
+	proseEnd := 0
 	for rest := text; rest != ""; {
 		line, next, _ := strings.Cut(rest, "\n")
 		body := strings.TrimLeft(line, " ")
@@ -52,8 +53,8 @@ func scanMixedToolControl(text string, visit func(start, end int)) bool {
 			rest = next
 			continue
 		}
-		i := max(containerEnd-(len(text)-len(rest)), 0)
-		quotedLine := inBlockquote || i == 0 && (indent > 3 || strings.HasPrefix(line, "\t"))
+		i := 0
+		quotedLine := inBlockquote || indent > 3 || strings.HasPrefix(line, "\t")
 		for i < len(line) {
 			if line[i] == '`' {
 				run := repeatedToolDelimiter(line[i:])
@@ -65,7 +66,7 @@ func scanMixedToolControl(text string, visit func(start, end int)) bool {
 				i += run
 				continue
 			}
-			if quotedLine {
+			if quotedLine || len(text)-len(rest)+i < proseEnd {
 				i++
 				continue
 			}
@@ -117,12 +118,13 @@ func scanMixedToolControl(text string, visit func(start, end int)) bool {
 				}
 				offset := len(text) - len(rest)
 				visit(offset+i, offset+end)
-			} else if end > len(line) {
-				containerEnd = len(text) - len(rest) + end
-				break
+			} else if !json.Valid([]byte(rest[i:end])) {
+				proseEnd = len(text) - len(rest) + end
+				i++
+				continue
 			}
-			// Consume whole containers, even with duplicate keys or invalid JSON,
-			// so their nested values never become independent control candidates.
+			// Consume whole containers, even with duplicate keys, so their
+			// nested values never become independent control candidates.
 			rest = rest[end:]
 			if end <= len(line) {
 				line = line[end:]
