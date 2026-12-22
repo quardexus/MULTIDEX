@@ -3,13 +3,16 @@
 package agent
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"sort"
+	"maps"
+	"slices"
 	"strings"
+	"sync"
 )
 
 //go:embed instructions/*.md
@@ -48,19 +51,32 @@ func ToolContractForMode(name, mode string) (json.RawMessage, bool) {
 	if !isToolsMode(mode) {
 		return nil, false
 	}
-	if mode == legacyToolsMode && name == "apps.describe" {
-		return json.RawMessage(legacyDescribeContract), true
+	raw, known := toolContracts(mode)[name]
+	return bytes.Clone(raw), known
+}
+
+// The catalogue of a mode never changes, and building it takes milliseconds: a
+// reply with many JSON objects asks for a name in each of them.
+var builtToolContracts sync.Map // mode → contracts by name
+
+func toolContracts(mode string) map[string]json.RawMessage {
+	if built, ok := builtToolContracts.Load(mode); ok {
+		return built.(map[string]json.RawMessage)
 	}
+	contracts := map[string]json.RawMessage{}
 	for _, raw := range toolDefinitions(mode) {
 		var entry struct {
 			Name string `json:"tool"`
 		}
-		_ = json.Unmarshal(raw, &entry)
-		if entry.Name == name {
-			return raw, true
+		if json.Unmarshal(raw, &entry) == nil && entry.Name != "" && contracts[entry.Name] == nil {
+			contracts[entry.Name] = raw
 		}
 	}
-	return nil, false
+	if mode == legacyToolsMode {
+		contracts["apps.describe"] = json.RawMessage(legacyDescribeContract)
+	}
+	builtToolContracts.Store(mode, contracts)
+	return contracts
 }
 
 // toolNamesFor is toolNamesForMode for a call that runs the tool workflow.
@@ -78,22 +94,7 @@ func toolNamesForMode(mode string) []string {
 	if !isToolsMode(mode) {
 		return nil
 	}
-	seen := map[string]bool{}
-	var names []string
-	for _, raw := range toolDefinitions(mode) {
-		var entry struct {
-			Name string `json:"tool"`
-		}
-		if json.Unmarshal(raw, &entry) == nil && entry.Name != "" && !seen[entry.Name] {
-			seen[entry.Name] = true
-			names = append(names, entry.Name)
-		}
-	}
-	if mode == legacyToolsMode && !seen["apps.describe"] {
-		names = append(names, "apps.describe")
-	}
-	sort.Strings(names)
-	return names
+	return slices.Sorted(maps.Keys(toolContracts(mode)))
 }
 
 // Production passes zero: the host does not limit the number of tool actions.
