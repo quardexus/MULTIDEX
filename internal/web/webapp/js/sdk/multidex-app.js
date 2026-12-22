@@ -350,12 +350,27 @@
     if (event.source !== window.parent || event.origin === 'null') return;
     const data = event.data;
     if (!data || typeof data !== 'object' || data.type !== CONTEXT_TYPE || data.v !== 1) return;
-    if (!applyContext(data.theme, data.lang)) return;
-    const snapshot = Object.freeze({theme: context.theme, lang: context.lang});
-    contextListeners.forEach((listener) => {
-      try { listener(snapshot); } catch (_) { /* the listener's own problem */ }
-    });
+    if (applyContext(data.theme, data.lang)) {
+      const snapshot = Object.freeze({theme: context.theme, lang: context.lang});
+      contextListeners.forEach((listener) => {
+        try { listener(snapshot); } catch (_) { /* the listener's own problem */ }
+      });
+    }
+    if (data.repaint) reportRepaint(event.source, event.origin, data.repaint);
   });
+
+  // After a switch the shell renders a hidden module once and waits for this
+  // answer. Nobody sees the frame yet, so colour transitions jump to their end.
+  function reportRepaint(shell, origin, id) {
+    window.requestAnimationFrame(() => {
+      for (const animation of document.getAnimations?.() || []) {
+        if (window.CSSTransition && animation instanceof window.CSSTransition) {
+          try { animation.finish(); } catch (_) { /* already over */ }
+        }
+      }
+      window.requestAnimationFrame(() => shell.postMessage({type: 'multidex:ui:repainted', id}, origin));
+    });
+  }
 
   // ---- Application events (notification grade, delivery best-effort) -------
   // One fetch-streamed SSE connection to /api/v1/bus/stream carries every

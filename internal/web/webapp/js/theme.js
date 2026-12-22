@@ -3,14 +3,17 @@
 // __multidex_lang), live switches are a multidex:ui:context postMessage to
 // every open module frame. Only the theme NAME crosses the boundary — palettes
 // stay private to each app.
+import { repaintHiddenFrames } from './frame-repaint.js';
 import { currentLang, persistUIPreference } from './i18n.js';
 
 const STORAGE_KEY = 'mdx-theme';
 const THEMES = new Set(['quardex', 'dark', 'light']);
 const DEFAULT_THEME = 'quardex';
-const APP_FRAMES = '#app-frames iframe, #mdx-background-frames iframe';
+const TAB_FRAMES = '#app-frames iframe';
+const APP_FRAMES = `${TAB_FRAMES}, #mdx-background-frames iframe`;
 
 let _theme = DEFAULT_THEME;
+const loadedFrames = new WeakSet();
 
 export function currentTheme() { return _theme; }
 
@@ -24,6 +27,10 @@ export function initTheme() {
   document.addEventListener('mdx:lang-changed', broadcastUIContext);
   document.addEventListener('mdx:theme-changed', broadcastUIContext);
   document.addEventListener('load', sendLoadedFrameUIContext, true);
+  // Another window of this shell, such as a separate module window.
+  window.addEventListener('storage', event => {
+    if (event.key === STORAGE_KEY && THEMES.has(event.newValue) && event.newValue !== _theme) applyTheme(event.newValue);
+  });
 }
 
 // Called by the settings theme picker; persists the choice and repaints the
@@ -62,8 +69,8 @@ export function applyUIContext(url) {
   url.searchParams.set('__multidex_lang', currentLang());
 }
 
-function sendUIContext(frame) {
-  const message = { type: 'multidex:ui:context', v: 1, theme: _theme, lang: currentLang() };
+function sendUIContext(frame, repaint = 0) {
+  const message = { type: 'multidex:ui:context', v: 1, theme: _theme, lang: currentLang(), ...(repaint ? { repaint } : {}) };
   // Opaque sandbox origins cannot be named as targetOrigin. The payload is
   // non-secret and the SDK separately requires this exact parent window with
   // a non-null (shell) origin.
@@ -71,9 +78,12 @@ function sendUIContext(frame) {
 }
 
 function sendLoadedFrameUIContext(event) {
-  if (event.target?.matches?.(APP_FRAMES)) sendUIContext(event.target);
+  if (!event.target?.matches?.(APP_FRAMES)) return;
+  loadedFrames.add(event.target);
+  sendUIContext(event.target);
 }
 
 function broadcastUIContext() {
-  document.querySelectorAll(APP_FRAMES).forEach(sendUIContext);
+  document.querySelectorAll(APP_FRAMES).forEach(frame => sendUIContext(frame));
+  void repaintHiddenFrames(() => [...document.querySelectorAll(TAB_FRAMES)].filter(frame => loadedFrames.has(frame)), sendUIContext);
 }

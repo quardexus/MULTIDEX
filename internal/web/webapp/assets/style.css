@@ -635,6 +635,17 @@ a { color: inherit; text-decoration: none; }
   min-width: 420px;
 }
 .content-section.active { display: block; }
+/* Holds a module frame that is rendered unseen after a theme switch (js/frame-repaint.js). */
+.content-section--repainting:not(.active) {
+  display: block;
+  position: fixed;
+  z-index: -1;
+  top: 0;
+  left: 0;
+  width: var(--repaint-width);
+  opacity: 0;
+  pointer-events: none;
+}
 
 .section-header {
   display: flex;
@@ -2783,6 +2794,7 @@ select option { font-weight: 400; }
 }
 .app-frames .app-iframe { display: none; height: 100%; border-radius: 0 0 3px 3px; }
 .app-frames .app-iframe.active { display: block; }
+.app-frames .app-iframe--repainting:not(.active) { display: block; z-index: -1; opacity: 0; pointer-events: none; }
 .app-frames .app-iframe { position: absolute; box-sizing: border-box; }
 .app-frames--split .app-pane-focused { border-color: rgba(var(--mdx-accent), .7); }
 .app-tab--visible:not(.active) { box-shadow: inset 0 -2px 0 rgba(var(--mdx-accent), .5); }
