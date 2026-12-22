@@ -76,13 +76,6 @@ type profiledChatProvider interface {
 	StreamProfile(ctx context.Context, system string, msgs []Message, profile GenerationProfile, onDelta func(string)) (string, error)
 }
 
-// samplingIdentityProvider exposes the provider identity that actually owns
-// the wire. A hosted legacy picker id may canonicalize to q1, so tracing the
-// raw session id would otherwise disagree with the engine request.
-type samplingIdentityProvider interface {
-	samplingProviderID() string
-}
-
 // CompletionResult preserves the provider's authoritative reason for ending a
 // generation. Text is always visible assistant content; hidden reasoning is a
 // separate side-channel and must never be placed here.

@@ -1046,7 +1046,7 @@ func (s *Service) executeMemoryOperation(operationID string) {
 		s.finishMemoryOperation(operationID, memoryFailureState(err), err)
 		return
 	}
-	view, err = s.saveMemoryOperation(operationID, func(current *memoryOperationRecord) error {
+	_, err = s.saveMemoryOperation(operationID, func(current *memoryOperationRecord) error {
 		current.View.State = "applying"
 		current.FirstNoteRef = record.FirstNoteRef
 		current.View.Jobs[len(current.View.Jobs)-1] = cloneWorkerView(job)

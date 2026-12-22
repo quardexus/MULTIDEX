@@ -165,7 +165,7 @@ func stagePackage(dexPath, modulesDir string, options *InstallOptions, sourceOnl
 	var selection *qdex.TargetSelection
 	if manifest.FormatVersion == qdex.Version2 {
 		if options == nil {
-			return nil, &AdmissionError{Code: "host_capabilities_required", Detail: "QBOX2 installation requires StageInstallWithOptions"}
+			return nil, &AdmissionError{Code: "host_capabilities_required", Detail: "QBOX2 installation requires explicit install options"}
 		}
 		document, err := qdex.ReadPackageManifest(&r.Reader)
 		if err != nil {

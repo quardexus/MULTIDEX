@@ -3579,8 +3579,7 @@ func cleanupStagedModuleRemoval(entry stagedModuleRemovalEntry) error {
 	return nil
 }
 
-// packageRemovalRoot is the folder an uninstall removes: a signed launch may
-// run from a subfolder of its package.
+// packageRemovalRoot: a signed launch may run from a subfolder of its package.
 func packageRemovalRoot(installRoot, alias, workDir string) string {
 	packageRoot := filepath.Join(installRoot, alias)
 	if inside, _, err := managedModuleRemovalPath(packageRoot, workDir); err == nil && inside {

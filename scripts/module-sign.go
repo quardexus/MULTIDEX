@@ -219,7 +219,7 @@ func run(stage, output, like string) error {
 	}
 	defer clear(key)
 	// The package carries the key's attestation when the installation that
-	// keeps the key has one (QBOX1 and QBOX2; installer.AttachesAttestation).
+	// keeps the key has one (QBOX1 and QBOX2).
 	attested, err := installer.SignDirWithAttestation(stage, previous.AuthorName, key, att)
 	if err != nil {
 		return err

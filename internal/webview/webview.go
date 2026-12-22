@@ -334,10 +334,6 @@ func Available() bool {
 	return C.CgoWebViewAvailable() != 0
 }
 
-// New creates a new window and a new webview instance. If debug
-// is non-zero - developer tools will be enabled (if the platform supports them).
-func New(debug bool) WebView { return NewWithOptions(Options{Debug: debug}) }
-
 // NewWithOptions creates a WebView with explicit native creation options.
 func NewWithOptions(options Options) WebView {
 	folder := C.CString(options.UserDataFolder)

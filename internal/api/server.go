@@ -141,8 +141,6 @@ type Server struct {
 	providerQuotas         map[string]*providerAppQuota
 	providerQuotaPath      string
 	uiPreferencesMu        sync.Mutex
-	providerGrantMu        sync.Mutex
-	providerGrantNotices   map[string]time.Time
 	cron                   *moduleCron
 	providerAdmissionMu    sync.Mutex
 	providerAdmissions     map[string]int

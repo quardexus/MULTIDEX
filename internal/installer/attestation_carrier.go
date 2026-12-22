@@ -16,7 +16,7 @@
 // the installed copy keeps verifying, and nothing reads it. QBOX2 is the
 // exception: its verifier (dexus qdex.VerifyPackageArtifacts) refuses any file
 // the manifest does not declare as an artifact, so the signer never adds the
-// file to a QBOX2 package (see AttachesAttestation).
+// file to a QBOX2 package (see SignDirWithAttestation).
 package installer
 
 import (
@@ -245,21 +245,6 @@ func settleQBOX2ManifestAttestation(manifestPath, token string) (attached bool, 
 		return false, false, nil, fmt.Errorf("update manifest.json attestation: %w", err)
 	}
 	return token != "", true, raw, nil
-}
-
-// AttachesAttestation reports whether a package built from dir can carry the
-// attestation: QBOX1 (format 1.0 or unset, via publisher-attestation.json) and
-// QBOX2 (format 2.0 with a package object, via package.extensions).
-func AttachesAttestation(dir string) (bool, error) {
-	raw, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
-	if err != nil {
-		return false, err
-	}
-	isV1, isV2, err := manifestFormatKind(raw)
-	if err != nil {
-		return false, err
-	}
-	return isV1 || isV2, nil
 }
 
 // SignDirWithAttestation signs dir like SignDir after settling the reserved
