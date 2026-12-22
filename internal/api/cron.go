@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"reflect"
 	"sort"
@@ -98,15 +99,19 @@ func (c *moduleCron) Close() { c.closeOnce.Do(func() { close(c.done) }) }
 func (c *moduleCron) RemoveOwner(owner string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	changed := false
+	removed := map[string]cronJob{}
 	for id, job := range c.jobs {
 		if job.Owner == owner {
+			removed[id] = job
 			delete(c.jobs, id)
-			changed = true
 		}
 	}
-	if changed {
-		return c.saveLocked()
+	if len(removed) == 0 {
+		return nil
+	}
+	if err := c.saveLocked(); err != nil {
+		maps.Copy(c.jobs, removed) // a repeated removal must save again
+		return err
 	}
 	return nil
 }

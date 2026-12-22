@@ -448,7 +448,7 @@ func (s *Server) handleAgentBuiltinLoad(w http.ResponseWriter, r *http.Request) 
 
 func (s *Server) handleAgentUpsertProvider(w http.ResponseWriter, r *http.Request) {
 	var cfg inference.ProviderConfig
-	if err := json.NewDecoder(r.Body).Decode(&cfg); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&cfg); err != nil {
 		jsonErr(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -472,7 +472,7 @@ func (s *Server) handleAgentIdentity(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		AuthorName string `json:"author_name"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil {
 		jsonErr(w, err.Error(), http.StatusBadRequest)
 		return
 	}
