@@ -612,6 +612,8 @@ func NewServer(cfg *config.Config, webFS fs.FS, options ...ServerOption) (*Serve
 	if finishDexusP2P != nil {
 		finishDexusP2P(dexus)
 	}
+	// Whoever holds this token controls Multidex.
+	dexus.HideEnvironment("MULTIDEX_ADMIN_TOKEN")
 	legacyDexusConfig := resolveAppPath(baseDir, cfg.DexusConfigPath)
 	legacyBootstrapAliases, err := bootstrapLegacyDexusLibrary(
 		dexus,
