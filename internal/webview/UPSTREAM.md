@@ -54,6 +54,14 @@ host windows remain responsible for their own message/visibility lifecycle.
 Keep this delta when updating the pinned wrapper. It follows Microsoft's
 [WebView2 controller visibility guidance](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2controller#put_isvisible).
 
+For mixed-DPI multi-monitor resizing on Windows, the owned Win32 window lets
+`DefWindowProcW` handle `WM_GETDPISCALEDSIZE` under Per-Monitor V2 instead of
+returning an unframed client size, applies the system-suggested anchor-preserving
+`RECT` in `WM_DPICHANGED` (updating `m_dpi` before `SetWindowPos` and guarding
+against re-entrant `WM_DPICHANGED`), refreshes widget/controller bounds, and
+forwards `WM_MOVE` to `NotifyParentWindowPositionChanged()`. Keep this delta
+when updating the pinned wrapper.
+
 The desktop tray bridge adds an optional user-close handler to the existing
 owned-window delegates. `Terminate` and `Destroy` bypass that policy; Win32
 termination posts `WM_QUIT` to the owning thread. `ConfigureTray`,

@@ -3510,6 +3510,9 @@ public:
         case WM_SIZE:
           w->on_window_size(wp);
           break;
+        case WM_MOVE:
+          w->notify_parent_window_position_changed();
+          break;
         case WM_CLOSE:
           if (!w->on_window_close()) DestroyWindow(hwnd);
           break;
@@ -3528,18 +3531,10 @@ public:
             lpmmi->ptMinTrackSize = w->m_minsz;
           }
         } break;
-        case 0x02E4 /*WM_GETDPISCALEDSIZE*/: {
-          auto dpi = static_cast<int>(wp);
-          auto *size{reinterpret_cast<SIZE *>(lp)};
-          *size = w->get_scaled_size(w->m_dpi, dpi);
-          return TRUE;
-        }
         case 0x02E0 /*WM_DPICHANGED*/: {
-          // Windows 10: The size we get here is exactly what we supplied to WM_GETDPISCALEDSIZE.
-          // Windows 11: The size we get here is NOT what we supplied to WM_GETDPISCALEDSIZE.
-          // Due to this difference, don't use the suggested bounds.
           auto dpi = static_cast<int>(HIWORD(wp));
-          w->on_dpi_changed(dpi);
+          auto *suggested = reinterpret_cast<const RECT *>(lp);
+          w->on_dpi_changed(dpi, suggested);
           break;
         }
         case WM_SETTINGCHANGE: {
@@ -3955,13 +3950,39 @@ private:
     return ok;
   }
 
-  void on_dpi_changed(int dpi) {
-    auto scaled_size = get_scaled_size(m_dpi, dpi);
-    auto frame_size =
-        make_window_frame_size(m_window, scaled_size.cx, scaled_size.cy, dpi);
-    SetWindowPos(m_window, nullptr, 0, 0, frame_size.cx, frame_size.cy,
-                 SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOMOVE | SWP_FRAMECHANGED);
+  void notify_parent_window_position_changed() {
+    if (m_controller) {
+      m_controller->NotifyParentWindowPositionChanged();
+    }
+  }
+
+  void on_dpi_changed(int dpi, const RECT *suggested) {
+    if (dpi <= 0) {
+      dpi = get_window_dpi(m_window);
+    }
+    int old_dpi = m_dpi > 0 ? m_dpi : get_default_window_dpi();
     m_dpi = dpi;
+    if (m_in_dpi_change) {
+      return;
+    }
+    m_in_dpi_change = true;
+    if (suggested && suggested->right > suggested->left &&
+        suggested->bottom > suggested->top) {
+      SetWindowPos(m_window, nullptr, suggested->left, suggested->top,
+                   suggested->right - suggested->left,
+                   suggested->bottom - suggested->top,
+                   SWP_NOZORDER | SWP_NOACTIVATE);
+    } else if (old_dpi != dpi) {
+      auto scaled_size = get_scaled_size(old_dpi, dpi);
+      auto frame_size =
+          make_window_frame_size(m_window, scaled_size.cx, scaled_size.cy, dpi);
+      SetWindowPos(m_window, nullptr, 0, 0, frame_size.cx, frame_size.cy,
+                   SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOMOVE | SWP_FRAMECHANGED);
+    }
+    resize_widget();
+    resize_webview();
+    notify_parent_window_position_changed();
+    m_in_dpi_change = false;
   }
 
   SIZE get_size() const {
@@ -4020,6 +4041,7 @@ private:
   bool m_owns_window{};
   bool m_ready{};
   bool m_window_minimized{};
+  bool m_in_dpi_change{};
 };
 
 } // namespace detail
