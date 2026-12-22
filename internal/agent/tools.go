@@ -204,6 +204,13 @@ func (s *Service) runTools(ctx context.Context, conv *conversation, run *activeT
 	} else if cp := run.quotaResume; cp != nil {
 		savedLoop, nextProfile = cp.Loop, cp.Profile
 	}
+	progress := func() *quotaToolLoop {
+		loop := &quotaToolLoop{Actions: actions, Corrections: corrections, ReadRetries: readRetries, PreviousSchemaInvalid: previousSchemaInvalid,
+			Uncertain: uncertain, DiscoverySeen: discovery.seen, DiscoveryFailed: discovery.failed, ReadKey: reads.key, ReadResult: reads.result, ReadRef: reads.ref, ReadRepeats: reads.repeats,
+			AutomaticAttempted: automaticAttempted, AutomaticBlocked: automaticBlocked}
+		planReview.save(loop)
+		return loop
+	}
 	// Capture the counters after the last receipt, including terminal tool
 	// errors. A different provider retains progress and the recovery state.
 	defer func() {
@@ -214,10 +221,9 @@ func (s *Service) runTools(ctx context.Context, conv *conversation, run *activeT
 		conv.mu.Lock()
 		stepCount := len(conv.turns[len(conv.turns)-1].Steps)
 		conv.mu.Unlock()
-		run.quotaLoop = &quotaToolLoop{Actions: max(actions, stepCount), Corrections: corrections, ReadRetries: readRetries, PreviousSchemaInvalid: previousSchemaInvalid,
-			Uncertain: uncertain, DiscoverySeen: discovery.seen, DiscoveryFailed: discovery.failed, ReadKey: reads.key, ReadResult: reads.result, ReadRef: reads.ref, ReadRepeats: reads.repeats,
-			AutomaticAttempted: automaticAttempted, AutomaticBlocked: automaticBlocked, FinalCode: finalCode, FinalDetail: finalDetail}
-		planReview.save(run.quotaLoop)
+		run.quotaLoop = progress()
+		run.quotaLoop.Actions = max(actions, stepCount)
+		run.quotaLoop.FinalCode, run.quotaLoop.FinalDetail = finalCode, finalDetail
 		if strings.TrimSpace(finalResult.Text) == "" && planReview.candidate != "" {
 			// Preserve earlier findings as a draft when review/finalization
 			// produces no text. Do not replace Result: empty/incomplete/error
@@ -315,15 +321,12 @@ func (s *Service) runTools(ctx context.Context, conv *conversation, run *activeT
 			callContext = context.WithValue(ctx, automaticContextAttemptKey{}, true)
 		}
 		inputMark := currentRunInputMark(conv, run)
-		run.quotaLoop = &quotaToolLoop{Actions: actions, Corrections: corrections, ReadRetries: readRetries, PreviousSchemaInvalid: previousSchemaInvalid,
-			Uncertain: uncertain, DiscoverySeen: discovery.seen, DiscoveryFailed: discovery.failed, ReadKey: reads.key, ReadResult: reads.result, ReadRef: reads.ref, ReadRepeats: reads.repeats,
-			AutomaticAttempted: automaticAttempted, AutomaticBlocked: automaticBlocked}
+		run.quotaLoop = progress()
 		if retiredBudgetRetry {
 			// A second quota pause must retain the pending migration across a
 			// restart. The obsolete finalization disappears only after success.
 			run.quotaLoop.FinalCode, run.quotaLoop.FinalDetail = savedLoop.FinalCode, savedLoop.FinalDetail
 		}
-		planReview.save(run.quotaLoop)
 		result, err := s.generate(callContext, conv, run, attempt, system, messages, true)
 		inputs := newRunInputs(conv, run, inputMark)
 		if len(inputs) > 0 {
@@ -475,11 +478,7 @@ func (s *Service) runTools(ctx context.Context, conv *conversation, run *activeT
 				code, rejected = "tool_no_progress", fmt.Errorf("the same read already returned identical evidence twice; use saved result_ref %q and choose a different next step. This repeat was not executed", reads.ref)
 			}
 			if rejected != nil {
-				failed := toolReplyFailure(code, rejected)
-				step.Receipt, step.State = &failed, "rejected"
-				now := time.Now().UTC()
-				step.FinishedAt = &now
-				if err := s.persistToolStep(ctx, conv, run, step, false); err != nil {
+				if err := s.rejectToolStep(ctx, conv, run, &step, toolReplyFailure(code, rejected)); err != nil {
 					return result, err
 				}
 				messages = appendToolObservation(messages, step, "The rejected call was not executed. Correct it or choose another way to complete the user's request.")
@@ -509,10 +508,7 @@ func (s *Service) runTools(ctx context.Context, conv *conversation, run *activeT
 		} else {
 			if hasContextTools(turn.Mode) && request != nil && parseErr == nil && discovery.repeated(*request) {
 				failed := toolFailure("discovery_no_progress", fmt.Errorf("repeated identical failed discovery request without new relevant catalogue or capability data; the tool was not called"))
-				step.Receipt, step.State = &failed, "rejected"
-				now := time.Now().UTC()
-				step.FinishedAt = &now
-				if err := s.persistToolStep(ctx, conv, run, step, false); err != nil {
+				if err := s.rejectToolStep(ctx, conv, run, &step, failed); err != nil {
 					return result, err
 				}
 				return result, &Error{Code: "discovery_no_progress", Detail: failed.Error.Message}
@@ -521,11 +517,7 @@ func (s *Service) runTools(ctx context.Context, conv *conversation, run *activeT
 				requestKey = normalizedToolRequest(*request)
 				if previousSchemaInvalid != "" && requestKey == previousSchemaInvalid {
 					failed := toolFailure("invalid_tool_args", fmt.Errorf("repeated identical tool request after invalid_args; the tool was not called"))
-					step.Receipt = &failed
-					step.State = "rejected"
-					now := time.Now().UTC()
-					step.FinishedAt = &now
-					if err := s.persistToolStep(ctx, conv, run, step, false); err != nil {
+					if err := s.rejectToolStep(ctx, conv, run, &step, failed); err != nil {
 						return result, err
 					}
 					return result, &Error{Code: "invalid_tool_args", Detail: failed.Error.Message}
@@ -540,11 +532,7 @@ func (s *Service) runTools(ctx context.Context, conv *conversation, run *activeT
 					code = "fallback_completed_action"
 				}
 				failed := toolReplyFailure(code, parseErr)
-				step.Receipt = &failed
-				step.State = "rejected"
-				now := time.Now().UTC()
-				step.FinishedAt = &now
-				if err := s.persistToolStep(ctx, conv, run, step, false); err != nil {
+				if err := s.rejectToolStep(ctx, conv, run, &step, failed); err != nil {
 					return result, err
 				}
 				corrections++
@@ -556,50 +544,8 @@ func (s *Service) runTools(ctx context.Context, conv *conversation, run *activeT
 			}
 		}
 		actions++
-		scope := CallScope{SessionID: conv.meta.ID, TurnID: turn.ID, StepID: step.ID, Mode: turn.Mode}
-		committed, called := false, false
-		var commitErr error
-		response := s.callTool(ctx, conv, scope, *request, func(intent ToolIntent) error {
-			if called {
-				commitErr = fmt.Errorf("tool intent callback called more than once")
-				return commitErr
-			}
-			called = true
-			step.Intent = &intent
-			step.State = "dispatch_intent"
-			commitErr = s.persistToolStep(ctx, conv, run, step, true)
-			committed = commitErr == nil
-			return commitErr
-		})
-		if response.OK && !committed {
-			response = toolFailure("unrecorded_execution", fmt.Errorf("tool returned success without a durable intent"))
-			response.MayHaveExecuted = true
-		}
-		if response.OK && len(response.Result) > 0 && (!json.Valid(response.Result) || len(response.Result) > 128<<10) {
-			response = toolFailure("invalid_tool_result", fmt.Errorf("tool result is invalid JSON or exceeds 128 KiB"))
-			response.MayHaveExecuted = committed
-		}
-		if !response.OK && response.Error == nil {
-			response = toolFailure("invalid_tool_receipt", fmt.Errorf("tool returned neither success nor an error"))
-			response.MayHaveExecuted = committed
-		}
-		if len(response.Result) > 0 && json.Valid(response.Result) {
-			response.Result, _ = json.Marshal(response.Result)
-		}
-		step.Receipt = &response
-		step.State = "completed"
-		if len(response.Result) > 0 {
-			step.ResultRef = turn.ID + "/" + step.ID
-		}
-		if !response.OK {
-			step.State = "failed"
-			if response.MayHaveExecuted {
-				step.State = "uncertain"
-			}
-		}
-		now := time.Now().UTC()
-		step.FinishedAt = &now
-		if err := s.persistToolStep(ctx, conv, run, step, false); err != nil {
+		response, committed, commitErr, err := s.executeToolStep(ctx, conv, run, turn, &step)
+		if err != nil {
 			return result, err
 		}
 		if shouldPauseForProjectPlan(step) {
@@ -667,6 +613,62 @@ func (s *Service) runTools(ctx context.Context, conv *conversation, run *activeT
 			messages = append(messages, inference.Message{Role: "assistant", Content: step.Reply}, inference.Message{Role: "user", Content: toolObservationWithProgress(step, progressNotice)})
 		}
 	}
+}
+
+// rejectToolStep records a call that was not executed.
+func (s *Service) rejectToolStep(ctx context.Context, conv *conversation, run *activeTurn, step *ToolStep, receipt ToolReceipt) error {
+	now := time.Now().UTC()
+	step.Receipt, step.State, step.FinishedAt = &receipt, "rejected", &now
+	return s.persistToolStep(ctx, conv, run, *step, false)
+}
+
+// executeToolStep runs the call of a step. Its intent is saved before anything
+// can happen (committed), its receipt afterwards.
+func (s *Service) executeToolStep(ctx context.Context, conv *conversation, run *activeTurn, turn Turn, step *ToolStep) (response ToolReceipt, committed bool, commitErr, err error) {
+	scope := CallScope{SessionID: conv.meta.ID, TurnID: turn.ID, StepID: step.ID, Mode: turn.Mode}
+	called := false
+	response = s.callTool(ctx, conv, scope, *step.Request, func(intent ToolIntent) error {
+		if called {
+			commitErr = fmt.Errorf("tool intent callback called more than once")
+			return commitErr
+		}
+		called = true
+		step.Intent = &intent
+		step.State = "dispatch_intent"
+		commitErr = s.persistToolStep(ctx, conv, run, *step, true)
+		committed = commitErr == nil
+		return commitErr
+	})
+	if response.OK && !committed {
+		response = toolFailure("unrecorded_execution", fmt.Errorf("tool returned success without a durable intent"))
+		response.MayHaveExecuted = true
+	}
+	if response.OK && len(response.Result) > 0 && (!json.Valid(response.Result) || len(response.Result) > 128<<10) {
+		response = toolFailure("invalid_tool_result", fmt.Errorf("tool result is invalid JSON or exceeds 128 KiB"))
+		response.MayHaveExecuted = committed
+	}
+	if !response.OK && response.Error == nil {
+		response = toolFailure("invalid_tool_receipt", fmt.Errorf("tool returned neither success nor an error"))
+		response.MayHaveExecuted = committed
+	}
+	if len(response.Result) > 0 && json.Valid(response.Result) {
+		response.Result, _ = json.Marshal(response.Result)
+	}
+	step.Receipt = &response
+	step.State = "completed"
+	if len(response.Result) > 0 {
+		step.ResultRef = turn.ID + "/" + step.ID
+	}
+	if !response.OK {
+		step.State = "failed"
+		if response.MayHaveExecuted {
+			step.State = "uncertain"
+		}
+	}
+	now := time.Now().UTC()
+	step.FinishedAt = &now
+	err = s.persistToolStep(ctx, conv, run, *step, false)
+	return response, committed, commitErr, err
 }
 
 func incompleteFinish(reason string) bool {
