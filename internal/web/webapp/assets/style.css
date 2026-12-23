@@ -5405,6 +5405,7 @@ html[data-mdx-theme='light'] .development-variant-badge.is-missing .development-
 .agent-tool-sequence:empty { display: none; }
 .agent-tool-sequence > div:not(.agent-tool-step):not(.agent-tool-response) { display: flex !important; flex: 0 0 100%; flex-direction: column; gap: 8px; min-width: 0; }
 .agent-tool-sequence > .agent-question-card { flex: 0 0 100%; min-width: 0; box-sizing: border-box; }
+.agent-tool-sequence > .agent-mode-tag { align-items: flex-start; }
 .agent-tool-step > .agent-msg:not(.agent-step-card) { flex: 0 0 100%; width: 100%; max-width: 100%; }
 .agent-tool-step > .agent-msg--assistant:not(.agent-step-card):has(> .agent-think):not(:has(> .agent-think[open], > :not(.agent-think))) { flex: 0 1 auto; width: fit-content; }
 .agent-tool-sequence > .agent-tool-step > .agent-step-card { flex: 0 1 auto; width: auto; max-width: 100%; min-width: 0; }

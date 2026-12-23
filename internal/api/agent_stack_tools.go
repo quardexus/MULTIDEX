@@ -12,10 +12,11 @@ import (
 	"strings"
 
 	"github.com/quardexus/multidex/internal/agent"
+	"github.com/quardexus/multidex/internal/appbuild"
 	"github.com/quardexus/multidex/internal/stackmanager"
 )
 
-func (s *Server) agentStackTool(ctx context.Context, scope agent.CallScope, name string, args map[string]interface{}, contract json.RawMessage, commit func(agent.ToolIntent) error) agent.ToolReceipt {
+func (s *Server) agentStackTool(ctx context.Context, workspace *appbuild.Workspace, scope agent.CallScope, name string, args map[string]interface{}, contract json.RawMessage, commit func(agent.ToolIntent) error) agent.ToolReceipt {
 	raw, err := json.Marshal(args)
 	if err != nil {
 		return agentToolInputFailure(scope.Mode, name, contract, err)
@@ -105,6 +106,7 @@ func (s *Server) agentStackTool(ctx context.Context, scope agent.CallScope, name
 		revision, err = manager.SetDefaults(preferences.Revision, preferences.Defaults)
 		result = map[string]any{"revision": revision}
 	case "projects.plan":
+		plan.BaseTargets = packageTargets(ctx, workspace, owner, plan.BaseRef)
 		result, err = planReceipt(manager.Plan(ctx, owner, requestID, plan))
 	case "projects.configure":
 		result, err = planReceipt(manager.Configure(ctx, owner, configure))
@@ -148,6 +150,23 @@ func (s *Server) agentStackTool(ctx context.Context, scope agent.CallScope, name
 	}
 	receipt.CallID = callID
 	return receipt
+}
+
+// packageTargets returns the exact platforms of a saved package; an older format records none.
+func packageTargets(ctx context.Context, workspace *appbuild.Workspace, owner, ref string) []string {
+	if workspace == nil || ref == "" {
+		return nil
+	}
+	base, err := workspace.Load(ctx, owner, ref)
+	switch {
+	case err != nil:
+		return nil
+	case base.BuildSpec != nil && len(base.BuildSpec.Targets) > 0:
+		return base.BuildSpec.Targets
+	case base.Manifest.Compatibility != nil:
+		return base.Manifest.Compatibility.Targets
+	}
+	return nil
 }
 
 // readyPlanReceipt is a ready plan with the host's next step: the instruction

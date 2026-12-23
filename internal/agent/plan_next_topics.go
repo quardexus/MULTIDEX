@@ -31,7 +31,7 @@ const PlanNoOptionStep = "A choice without options cannot be answered yet: for e
 // chat preview, and with it the stack card and the turn's pause on that card
 // (shouldPauseForProjectPlan, projectToolStep). The host adds a waiting plan's
 // guidance only where it keeps a receipt that fits within this size.
-const PlanReceiptPreviewBytes = resultPreviewBytes
+const PlanReceiptPreviewBytes = planReceiptBytes
 
 // The placeholders of next_call's answers. The native action takes one string
 // per choice; a multiple choice joins its option ids with commas. They avoid

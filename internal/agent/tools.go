@@ -224,6 +224,11 @@ func (s *Service) runTools(ctx context.Context, conv *conversation, run *activeT
 		run.quotaLoop = progress()
 		run.quotaLoop.Actions = max(actions, stepCount)
 		run.quotaLoop.FinalCode, run.quotaLoop.FinalDetail = finalCode, finalDetail
+		if run.pause.said != "" && finalErr == nil {
+			finalResult.Text = run.pause.reply(finalResult.Text)
+		} else if run.pause.said != "" {
+			s.update(conv, run, func(current *Turn, _ *LiveState) { current.Draft = run.pause.reply(current.Draft) })
+		}
 		if strings.TrimSpace(finalResult.Text) == "" && planReview.candidate != "" {
 			// Preserve earlier findings as a draft when review/finalization
 			// produces no text. Do not replace Result: empty/incomplete/error
@@ -285,6 +290,7 @@ func (s *Service) runTools(ctx context.Context, conv *conversation, run *activeT
 	}
 	if resumingFallback {
 		messages = planReview.withPendingNotice(messages)
+		run.pause.asked = false // the new provider has not seen the question
 	}
 	for {
 		if err := ctx.Err(); err != nil {
@@ -307,7 +313,7 @@ func (s *Service) runTools(ctx context.Context, conv *conversation, run *activeT
 		}
 		if run.quotaResume == nil {
 			s.update(conv, run, func(current *Turn, live *LiveState) {
-				current.Draft = ""
+				current.Draft = run.pause.said
 				current.PendingReply = ""
 				*live = LiveState{Stopping: live.Stopping}
 			})
@@ -343,6 +349,7 @@ func (s *Service) runTools(ctx context.Context, conv *conversation, run *activeT
 			}
 			canContinue := automaticContextSeriesContinues(conv, run, turn.Context, messages, working)
 			messages = planReview.withPendingNotice(working.Messages)
+			run.pause.asked = false
 			assembly := working.Assembly
 			// The compressible prior-turn prefix cannot grow within this turn.
 			// An invalid/non-reducing summary must not be retried after every tool.
@@ -386,17 +393,20 @@ func (s *Service) runTools(ctx context.Context, conv *conversation, run *activeT
 			}
 		}
 		if request == nil && parseErr == nil {
+			reply := result.Text
+			result.Text = run.pause.reply(reply)
 			continuedMessages, continued, steeringErr := s.applyQueuedSteeringBoundary(ctx, conv, run, messages, &result, false)
 			if steeringErr != nil {
 				return result, steeringErr
 			}
 			if continued {
+				run.pause.settle(conv)
 				planReview.userInput()
 				messages = continuedMessages
 				continue
 			}
 			// One retry when the call was left in the reasoning; that call itself never runs.
-			if recoverTools && !emptyReplyRetried && strings.TrimSpace(result.Text) == "" && ctx.Err() == nil && subagents.ProviderMode(executionTurn(attempt).Provider) == subagents.Own {
+			if recoverTools && !emptyReplyRetried && strings.TrimSpace(reply) == "" && ctx.Err() == nil && subagents.ProviderMode(executionTurn(attempt).Provider) == subagents.Own {
 				if tool := reasoningToolCall(liveReasoning(conv, run), turn.Mode); tool != "" {
 					emptyReplyRetried = true
 					messages = append(messages, emptyReplyCallNotice(tool))
@@ -414,12 +424,17 @@ func (s *Service) runTools(ctx context.Context, conv *conversation, run *activeT
 					continue
 				}
 			}
+			if !planReview.pending && ctx.Err() == nil && run.pause.due(conv, run, turn.Mode, result.Text) {
+				messages = run.pause.ask(conv, run, messages, result.Text)
+				continue
+			}
 			// Recheck under the queue gate: a Force may have arrived while
 			// inspecting the plan. Only now is steering admission closed.
 			continuedMessages, continued, steeringErr = s.applyQueuedSteeringAfter(ctx, conv, run, messages, &result)
 			if steeringErr != nil {
 				return result, steeringErr
 			}
+			run.pause.settle(conv)
 			if continued {
 				planReview.userInput()
 				messages = continuedMessages
@@ -444,6 +459,11 @@ func (s *Service) runTools(ctx context.Context, conv *conversation, run *activeT
 					step.Commentary, step.CommentaryTruncated = clipUTF8(commentary, viewFieldBytes)
 				}
 			}
+		}
+		run.pause.asked = false
+		if run.pause.said != "" && request != nil {
+			step.Commentary, step.CommentaryTruncated = clipUTF8(joinReplies(run.pause.said, step.Commentary), viewFieldBytes)
+			run.pause.settle(conv)
 		}
 		result.Text = "" // Control text is diagnostic, never a normal final answer.
 		requestKey := ""

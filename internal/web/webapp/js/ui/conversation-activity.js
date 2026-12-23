@@ -11,11 +11,10 @@ export function activityKey(activity) {
 }
 
 export function activityTimeline(turn, previous, durable) {
-  const steps = new Map();
+  const steps = new Map(), done = step => step.state === 'completed' && step.receipt?.ok === true && !step.receipt.may_have_executed &&
+    Number.isSafeInteger(step.revision) && step.revision > 0 && step.revision <= durable;
   for (const step of turn.steps || []) {
-    if (step.request?.tool !== 'activity.set' || step.intent?.capability !== 'activity.set' ||
-        step.state !== 'completed' || step.receipt?.ok !== true || step.receipt.may_have_executed ||
-        !Number.isSafeInteger(step.revision) || step.revision <= 0 || step.revision > durable) continue;
+    if (step.request?.tool !== 'activity.set' || step.intent?.capability !== 'activity.set' || !done(step)) continue;
     const key = activityKey(step.receipt.result);
     if (!key) continue;
     steps.set(step.id, {activity: step.receipt.result, changed: previous !== key});
@@ -23,8 +22,10 @@ export function activityTimeline(turn, previous, durable) {
   }
   const key = activityKey(turn.activity);
   const rowChanged = !steps.size && !!key && key !== previous;
+  // Without activity.set the host switches the mode when a plan is finished: the label belongs after that step.
+  const after = rowChanged ? (turn.steps || []).find(step => step.request?.tool === 'projects.plan' && done(step))?.id || '' : '';
   if (!steps.size && key) previous = key;
-  return {steps, rowChanged, previous, stamp: [...steps].map(([id, item]) => `${id}:${activityKey(item.activity)}:${item.changed}`).join('|')};
+  return {steps, rowChanged, after, previous, stamp: [...steps].map(([id, item]) => `${id}:${activityKey(item.activity)}:${item.changed}`).join('|') + after};
 }
 
 export function renderActivity(row, activity, t, changed = true) {

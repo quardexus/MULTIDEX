@@ -646,7 +646,7 @@ export function initConversationPanel() {
     if (accepted || answer) return 'chat.tool_format_corrected';
     return active && turn.state === 'running' ? 'chat.tool_format_correcting' : '';
   }
-  function renderTools(row, turn, durable, active, activitySteps = new Map(), {superseded = false, pendingNextTurn = false} = {}) {
+  function renderTools(row, turn, durable, active, activitySteps = new Map(), {superseded = false, pendingNextTurn = false, activityAfter = ''} = {}) {
     const keep = new Set((turn.steps || []).map(step => step.id));
     for (const [id, view] of row.steps) if (!keep.has(id)) { view.commentary.dispose(); view.build.dispose(); view.project.dispose(); view.worker.dispose(); view.context.dispose(); view.details.dispose(); view.group.remove(); row.steps.delete(id); }
     row.steering.update(selected, turn);
@@ -712,9 +712,12 @@ export function initConversationPanel() {
       const topic = step.request?.tool === 'instructions.read' && step.state === 'completed' && step.receipt?.ok === true &&
         !step.receipt.error && step.receipt.may_have_executed !== true && Number.isSafeInteger(step.revision) &&
         step.revision > 0 && step.revision <= durable && typeof deliveredTopic === 'string' && deliveredTopic;
-      view.project.update(selected, turn, step, durable);
+      view.project.update(selected, turn, step, durable, !active && step === turn.steps.at(-1));
       const hasProjectCard = view.project.hasCard();
       previous = row.toolLayout.step(view, step, previous, !!activitySteps.get(step.id)?.changed, !!topic, hasProjectCard);
+      if (step.id === activityAfter) {
+        if (hasProjectCard) place(view.group, row.activity, view.host); else previous = place(row.tools, row.activity, previous);
+      }
       view.commentary.update(selected, turn, step);
       previous = placeConversationInputs(row.tools,++stepIndex,previous,place,row.steering,row.questions,row.loopRecovery,row.fallback);
       const selection = activitySteps.get(step.id);
@@ -833,7 +836,8 @@ export function initConversationPanel() {
       if (!hiddenUser) paintText(row.user, turn, 'text', row.userContent);
       renderConversationFiles(row.files, selected, turn.attachments || []);
       renderActivity(row, turn.activity, t, activityChanged);
-      const toolTail = renderTools(row, turn, state.snapshot?.durable_revision, activeTurn, timeline.steps, {superseded, pendingNextTurn});
+      if (!timeline.after) place(row.host, row.activity, row.user);
+      const toolTail = renderTools(row, turn, state.snapshot?.durable_revision, activeTurn, timeline.steps, {superseded, pendingNextTurn, activityAfter: timeline.after});
       row.wasActive = activeTurn;
       const field = turn.state === 'completed' || turn.output || turn.output_truncated ? 'output' : 'draft';
       paintText(row.answer, turn, field, row.content);

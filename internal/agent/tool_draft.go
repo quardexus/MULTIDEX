@@ -36,7 +36,7 @@ func visibleToolDraft(text string) string {
 		if inlineTick == 0 && text[offset] == '{' && (inlineToolJSONPrefix(text[offset:]) || opensArguments(text[:offset], text[offset:])) {
 			return strings.TrimRightFunc(trimTrailingToolCallPrefix(text[:offset]), unicode.IsSpace)
 		}
-		if inlineTick == 0 && (text[offset] == '<' || text[offset] == '[') && hasXMLToolMarker(text[offset:]) {
+		if inlineTick == 0 && (text[offset] == '<' || text[offset] == '[') && possibleXMLToolReply(text[offset:]) {
 			return strings.TrimRightFunc(text[:offset], unicode.IsSpace)
 		}
 		offset++

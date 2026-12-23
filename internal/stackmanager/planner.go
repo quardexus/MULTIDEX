@@ -48,6 +48,8 @@ type PlanRequest struct {
 	// agents. It selects no build choice; the agent host uses it to name
 	// the instruction topics a ready plan needs next.
 	API bool `json:"api,omitempty"`
+	// BaseTargets are the platforms of the package behind base_ref, set by the host.
+	BaseTargets []string `json:"-"`
 }
 
 // SourceDecision is intentionally absent from PlanRequest: neither a default
@@ -365,6 +367,13 @@ func (m *Manager) Plan(ctx context.Context, owner, requestID string, request Pla
 	}
 	if err := m.normalizeSpecLocked(&spec); err != nil {
 		return PlanView{}, err
+	}
+	if spec.BaseRef != "" && spec.ProfileID != "" && len(spec.Targets)+len(spec.PreserveTargets) == 0 && len(request.BaseTargets) > 0 {
+		kept := spec
+		kept.Targets = slices.Clone(request.BaseTargets)
+		if m.normalizeSpecLocked(&kept) == nil {
+			spec = kept
+		}
 	}
 	recRecommendation := m.sanitizeRecommendationLocked(request.Recommendation)
 	view, err := m.planViewLocked(spec, recRecommendation, appCounts)

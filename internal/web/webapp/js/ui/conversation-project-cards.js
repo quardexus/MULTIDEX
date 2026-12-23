@@ -883,9 +883,10 @@ export function createConversationProjectCards(host, {api, t, current, preserveL
   }
   return {
     hasCard() { return !!root; },
-    update(session, turn, step, durable) {
+    // waiting: the turn has stopped on this step. A plan the agent goes on with is not a question to the user.
+    update(session, turn, step, durable, waiting = true) {
       const tool = step.request?.tool;
-      const eligible = projectCardTools.has(tool) && step.state === 'completed' && step.receipt?.ok === true && !step.receipt.error && step.receipt.may_have_executed !== true && !step.result_truncated && Number.isSafeInteger(step.revision) && step.revision > 0 && step.revision <= durable && isProjectPlan(step.receipt.result) && !(tool === 'projects.status' && step.receipt.result.state === 'ready');
+      const eligible = projectCardTools.has(tool) && step.state === 'completed' && step.receipt?.ok === true && !step.receipt.error && step.receipt.may_have_executed !== true && !step.result_truncated && Number.isSafeInteger(step.revision) && step.revision > 0 && step.revision <= durable && isProjectPlan(step.receipt.result) && (waiting || step.receipt.result.state === 'ready') && !(tool === 'projects.status' && step.receipt.result.state === 'ready');
       if (!eligible) { if (saved) { saved = null; reset(); } return; }
       const key = `${session}:${turn.id}:${step.id}:${step.revision}`;
       if (saved?.key !== key) {

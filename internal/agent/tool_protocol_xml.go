@@ -5,20 +5,37 @@ package agent
 import (
 	"encoding/json"
 	"fmt"
-	"io"
+	"regexp"
 	"strings"
 )
 
 const toolReplyFormatHint = `Return one complete JSON object as the entire reply, for example {"type":"tool_call","tool":"instructions.read","args":{"topic":"tools"}}. Use the intended tool's exact name and argument schema. No XML, code fences or surrounding prose.`
 
-// Leading tags of the call dialects local models write instead of JSON, also
-// without a <tool_call> wrapper: <invoke name=...> and <function=name>, plus
-// special-token markers such as <|tool_call|> and [TOOL_CALLS].
+// Leading tags and special tokens of the call dialects models fall back to instead of JSON.
 var xmlToolMarkers = [...]string{"<tool_call", "<tool_calls", "<function_calls", "<invoke", "<function=", "<|tool_call", "<|tool_calls", "[TOOL_CALLS]"}
+
+var xmlNamespace = regexp.MustCompile(`(</?)[A-Za-z][\w.-]*:`)
+
+// plainXMLTag drops the namespace of the leading tag; open means that its name is still arriving.
+func plainXMLTag(text string) (plain string, open bool) {
+	if len(text) < 2 || text[0] != '<' || !isASCIIWordByte(text[1]) {
+		return text, false
+	}
+	for i := 2; i < len(text); i++ {
+		if text[i] == ':' {
+			return "<" + text[i+1:min(len(text), i+33)], false
+		}
+		if !isASCIIWordByte(text[i]) && text[i] != '-' && text[i] != '.' {
+			return text, false
+		}
+	}
+	return text, true
+}
 
 // Reserve only a leading tool-control envelope, including an unfinished tag.
 // Quoted examples, ordinary HTML and similarly named tags remain ordinary text.
 func hasXMLToolMarker(text string) bool {
+	text, _ = plainXMLTag(text)
 	for _, marker := range xmlToolMarkers {
 		if strings.HasPrefix(text, marker) {
 			rest := text[len(marker):]
@@ -34,10 +51,13 @@ func hasXMLToolMarker(text string) bool {
 	return false
 }
 
+// possibleXMLToolReply also holds a tag whose name is still arriving.
 func possibleXMLToolReply(text string) bool {
-	if hasXMLToolMarker(text) {
+	plain, open := plainXMLTag(text)
+	if open || hasXMLToolMarker(text) {
 		return true
 	}
+	text = plain
 	for _, marker := range xmlToolMarkers {
 		if marker == "[TOOL_CALLS]" && !strings.HasPrefix(text, "[T") {
 			continue
@@ -59,370 +79,57 @@ func xmlToolRejection(text, mode string) error {
 	return fmt.Errorf("unsupported XML tool-call format; nothing was executed. %s", toolReplyFormatHint)
 }
 
-// parseXMLToolReply accepts ONLY complete, balanced, single-call XML or
-// special-token tool envelopes in tools/8, strictly typed against the tool's
-// declared JSON schema. Anything truncated, malformed, ambiguous, or unknown
-// falls back to xmlToolRejection without executing.
+// parseXMLToolReply reads one JSON call inside a wrapper tag; a call written in tags is refused.
 func parseXMLToolReply(text, mode string) (*ToolRequest, error) {
+	text = strings.TrimSpace(text)
 	if !hasAutomaticMemory(mode) {
 		return nil, xmlToolRejection(text, mode)
 	}
-	trimmed := strings.TrimSpace(text)
-	// Special-token JSON wrapper: <|tool_call|>... (optional close token)
-	if strings.HasPrefix(trimmed, "<|tool_call|>") {
-		inner := strings.TrimSpace(strings.TrimPrefix(trimmed, "<|tool_call|>"))
+	inner := ""
+	plain, _ := plainXMLTag(text)
+	switch {
+	case strings.HasPrefix(text, "<|tool_call|>"):
+		inner = strings.TrimSpace(strings.TrimPrefix(text, "<|tool_call|>"))
 		for _, closer := range []string{"</|tool_call|>", "<|tool_call_end|>", "<|call_end|>"} {
 			if strings.HasSuffix(inner, closer) {
 				inner = strings.TrimSpace(strings.TrimSuffix(inner, closer))
 				break
 			}
 		}
-		if strings.HasPrefix(inner, "{") {
-			if req, err := parseToolReplyForMode(inner, mode); err == nil && req != nil {
-				return req, nil
-			} else if err != nil {
-				return nil, err
-			}
-		}
-		return nil, xmlToolRejection(text, mode)
-	}
-	// Mistral [TOOL_CALLS] followed by single JSON object or 1-element array
-	if strings.HasPrefix(trimmed, "[TOOL_CALLS]") {
-		inner := strings.TrimSpace(strings.TrimPrefix(trimmed, "[TOOL_CALLS]"))
-		if strings.HasPrefix(inner, "{") {
-			if req, err := parseToolReplyForMode(inner, mode); err == nil && req != nil {
-				return req, nil
-			} else if err != nil {
-				return nil, err
-			}
-		}
+	case strings.HasPrefix(text, "[TOOL_CALLS]"):
+		inner = strings.TrimSpace(strings.TrimPrefix(text, "[TOOL_CALLS]"))
 		if strings.HasPrefix(inner, "[") {
-			dec := json.NewDecoder(strings.NewReader(inner))
-			dec.UseNumber()
-			val, err := uniqueValue(dec, 0)
-			if err == nil {
-				if _, eofErr := dec.Token(); eofErr == io.EOF {
-					if arr, ok := val.([]interface{}); ok {
-						if len(arr) > 1 {
-							return nil, fmt.Errorf("tool reply must contain exactly one object (multiple JSON objects found in [TOOL_CALLS]); nothing was executed. Send only ONE tool_call JSON object per reply and wait for its receipt before sending the next call")
-						}
-						if len(arr) == 1 {
-							if encoded, mErr := json.Marshal(arr[0]); mErr == nil {
-								if req, pErr := parseToolReplyForMode(string(encoded), mode); pErr == nil && req != nil {
-									return req, nil
-								} else if pErr != nil {
-									return nil, pErr
-								}
-							}
-						}
-					}
-				}
+			var calls []json.RawMessage
+			if json.Unmarshal([]byte(inner), &calls) != nil || len(calls) == 0 {
+				break
 			}
-		}
-		return nil, xmlToolRejection(text, mode)
-	}
-	// Optional outer wrapper: <tool_call>...</tool_call> or <function_calls>...</function_calls>
-	inner := trimmed
-	if strings.HasPrefix(inner, "<tool_call>") {
-		if !strings.HasSuffix(inner, "</tool_call>") {
-			return nil, xmlToolRejection(text, mode)
-		}
-		inner = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(inner, "<tool_call>"), "</tool_call>"))
-		if strings.HasPrefix(inner, "{") {
-			if req, err := parseToolReplyForMode(inner, mode); err == nil && req != nil {
-				return req, nil
-			} else if err != nil {
-				return nil, err
+			if len(calls) > 1 {
+				return nil, fmt.Errorf("tool reply must contain exactly one object (multiple JSON objects found in [TOOL_CALLS]); nothing was executed. Send only ONE tool_call JSON object per reply and wait for its receipt before sending the next call")
 			}
-			return nil, xmlToolRejection(text, mode)
+			inner = string(calls[0])
+		}
+	case strings.HasPrefix(plain, "<tool_call>"):
+		open, body, _ := strings.Cut(text, ">")
+		if closer := "</" + open[1:] + ">"; strings.HasSuffix(body, closer) {
+			inner = strings.TrimSpace(strings.TrimSuffix(body, closer))
 		}
 	}
-	if strings.HasPrefix(inner, "<function_calls>") {
-		if !strings.HasSuffix(inner, "</function_calls>") {
-			return nil, xmlToolRejection(text, mode)
-		}
-		inner = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(inner, "<function_calls>"), "</function_calls>"))
-	}
-	// Parse exactly one <function=NAME>...</function> or <invoke name="NAME">...</invoke>
-	name, body, ok := parseXMLSingleCallBlock(inner)
-	if !ok {
-		return nil, xmlToolRejection(text, mode)
-	}
-	params, ok := parseXMLParameters(body)
-	if !ok {
-		return nil, xmlToolRejection(text, mode)
-	}
-	if name == "tool_call" {
-		toolName, hasTool := params["tool"]
-		rawArgs, hasArgs := params["args"]
-		if !hasTool || !hasArgs || len(params) != 2 {
-			return nil, xmlToolRejection(text, mode)
-		}
-		toolName = strings.TrimSpace(toolName)
-		if toolName == "" {
-			return nil, xmlToolRejection(text, mode)
-		}
-		argsVal, err := decodeStrictXMLJSON(rawArgs)
-		if err != nil {
-			return nil, xmlToolRejection(text, mode)
-		}
-		if _, isObj := argsVal.(map[string]interface{}); !isObj {
-			return nil, xmlToolRejection(text, mode)
-		}
-		quotedName, _ := json.Marshal(toolName)
-		encodedArgs, err := json.Marshal(argsVal)
-		if err != nil {
-			return nil, xmlToolRejection(text, mode)
-		}
-		canonical := `{"type":"tool_call","tool":` + string(quotedName) + `,"args":` + string(encodedArgs) + `}`
-		return parseToolReplyForMode(canonical, mode)
-	}
-	contract, known := ToolContractForMode(name, mode)
-	if !known {
-		return nil, xmlToolRejection(text, mode)
-	}
-	props := schemaProperties(contract)
-	argsObj := map[string]interface{}{}
-	if _, schemaHasArgs := props["args"]; !schemaHasArgs {
-		if rawArgs, hasArgs := params["args"]; hasArgs {
-			onlyArgs := len(params) == 1 || (len(params) == 2 && strings.TrimSpace(params["tool"]) == name)
-			if onlyArgs {
-				val, err := decodeStrictXMLJSON(rawArgs)
-				if err != nil {
-					return nil, xmlToolRejection(text, mode)
-				}
-				obj, isObj := val.(map[string]interface{})
-				if !isObj {
-					return nil, xmlToolRejection(text, mode)
-				}
-				argsObj = obj
-				goto marshal
-			}
+	if strings.HasPrefix(inner, "{") {
+		if request, err := parseToolReplyForMode(inner, mode); request != nil || err != nil {
+			return request, err
 		}
 	}
-	for k, v := range params {
-		typ := schemaPropertyType(props, k)
-		coerced, err := coerceXMLParam(v, typ)
-		if err != nil {
-			return nil, xmlToolRejection(text, mode)
-		}
-		argsObj[k] = coerced
-	}
-marshal:
-	quotedName, _ := json.Marshal(name)
-	encodedArgs, err := json.Marshal(argsObj)
-	if err != nil {
-		return nil, xmlToolRejection(text, mode)
-	}
-	canonical := `{"type":"tool_call","tool":` + string(quotedName) + `,"args":` + string(encodedArgs) + `}`
-	return parseToolReplyForMode(canonical, mode)
+	return nil, xmlToolRejection(text, mode)
 }
 
-func parseXMLSingleCallBlock(s string) (name, body string, ok bool) {
-	if strings.HasPrefix(s, "<function=") {
-		if !strings.HasSuffix(s, "</function>") {
-			return "", "", false
+// mixedXMLCall returns the first call written with tags among ordinary text.
+func mixedXMLCall(text string) (call string) {
+	scanMixedToolControl(text, func(start, end int) {
+		if call == "" && hasXMLToolMarker(text[start:end]) {
+			call = text[start:end]
 		}
-		rest := s[len("<function="):]
-		gt := strings.IndexByte(rest, '>')
-		if gt <= 0 {
-			return "", "", false
-		}
-		name = strings.TrimSpace(rest[:gt])
-		if name == "" || strings.ContainsAny(name, " \t\r\n<>/=\"'") {
-			return "", "", false
-		}
-		body = rest[gt+1 : len(rest)-len("</function>")]
-		if strings.Contains(body, "<function=") || strings.Contains(body, "</function>") {
-			return "", "", false
-		}
-		return name, body, true
-	}
-	if strings.HasPrefix(s, "<invoke ") {
-		if !strings.HasSuffix(s, "</invoke>") {
-			return "", "", false
-		}
-		rest := s[len("<invoke "):]
-		gt := strings.IndexByte(rest, '>')
-		if gt <= 0 {
-			return "", "", false
-		}
-		attr := strings.TrimSpace(rest[:gt])
-		var parsed string
-		switch {
-		case strings.HasPrefix(attr, `name="`) && strings.HasSuffix(attr, `"`):
-			parsed = strings.TrimSuffix(strings.TrimPrefix(attr, `name="`), `"`)
-		case strings.HasPrefix(attr, `name='`) && strings.HasSuffix(attr, `'`):
-			parsed = strings.TrimSuffix(strings.TrimPrefix(attr, `name='`), `'`)
-		default:
-			return "", "", false
-		}
-		name = strings.TrimSpace(parsed)
-		if name == "" || strings.ContainsAny(name, " \t\r\n<>/=\"'") {
-			return "", "", false
-		}
-		body = rest[gt+1 : len(rest)-len("</invoke>")]
-		if strings.Contains(body, "<invoke ") || strings.Contains(body, "</invoke>") {
-			return "", "", false
-		}
-		return name, body, true
-	}
-	return "", "", false
-}
-
-func parseXMLParameters(body string) (map[string]string, bool) {
-	out := map[string]string{}
-	rest := body
-	for {
-		rest = strings.TrimLeft(rest, " \t\r\n")
-		if rest == "" {
-			return out, true
-		}
-		var key string
-		var afterOpen string
-		if strings.HasPrefix(rest, "<parameter=") {
-			r := rest[len("<parameter="):]
-			gt := strings.IndexByte(r, '>')
-			if gt <= 0 {
-				return nil, false
-			}
-			key = strings.TrimSpace(r[:gt])
-			afterOpen = r[gt+1:]
-		} else if strings.HasPrefix(rest, "<parameter ") {
-			r := rest[len("<parameter "):]
-			gt := strings.IndexByte(r, '>')
-			if gt <= 0 {
-				return nil, false
-			}
-			attr := strings.TrimSpace(r[:gt])
-			switch {
-			case strings.HasPrefix(attr, `name="`) && strings.HasSuffix(attr, `"`):
-				key = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(attr, `name="`), `"`))
-			case strings.HasPrefix(attr, `name='`) && strings.HasSuffix(attr, `'`):
-				key = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(attr, `name='`), `'`))
-			default:
-				return nil, false
-			}
-			afterOpen = r[gt+1:]
-		} else {
-			return nil, false
-		}
-		if key == "" || strings.ContainsAny(key, " \t\r\n<>/=\"'") {
-			return nil, false
-		}
-		if _, dup := out[key]; dup {
-			return nil, false
-		}
-		closeIdx := strings.Index(afterOpen, "</parameter>")
-		if closeIdx < 0 {
-			return nil, false
-		}
-		val := afterOpen[:closeIdx]
-		if strings.Contains(val, "<parameter=") || strings.Contains(val, "<parameter ") {
-			return nil, false
-		}
-		// Strip at most one leading newline and one trailing newline.
-		if strings.HasPrefix(val, "\r\n") {
-			val = val[2:]
-		} else if strings.HasPrefix(val, "\n") {
-			val = val[1:]
-		}
-		if strings.HasSuffix(val, "\r\n") {
-			val = val[:len(val)-2]
-		} else if strings.HasSuffix(val, "\n") {
-			val = val[:len(val)-1]
-		}
-		out[key] = val
-		rest = afterOpen[closeIdx+len("</parameter>"):]
-	}
-}
-
-func decodeStrictXMLJSON(raw string) (interface{}, error) {
-	dec := json.NewDecoder(strings.NewReader(strings.TrimSpace(raw)))
-	dec.UseNumber()
-	val, err := uniqueValue(dec, 0)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := dec.Token(); err != io.EOF {
-		return nil, fmt.Errorf("trailing tokens in XML JSON parameter")
-	}
-	return val, nil
-}
-
-func schemaProperties(contract json.RawMessage) map[string]interface{} {
-	var parsed struct {
-		Input struct {
-			Properties map[string]interface{} `json:"properties"`
-		} `json:"input"`
-	}
-	if json.Unmarshal(contract, &parsed) != nil || parsed.Input.Properties == nil {
-		return nil
-	}
-	return parsed.Input.Properties
-}
-
-func schemaPropertyType(props map[string]interface{}, key string) string {
-	if props == nil {
-		return ""
-	}
-	entry, ok := props[key].(map[string]interface{})
-	if !ok {
-		return ""
-	}
-	typ, _ := entry["type"].(string)
-	return typ
-}
-
-func coerceXMLParam(raw, typ string) (interface{}, error) {
-	switch typ {
-	case "string":
-		return raw, nil
-	case "object":
-		val, err := decodeStrictXMLJSON(raw)
-		if err != nil {
-			return nil, err
-		}
-		if _, ok := val.(map[string]interface{}); !ok {
-			return nil, fmt.Errorf("expected object")
-		}
-		return val, nil
-	case "array":
-		val, err := decodeStrictXMLJSON(raw)
-		if err != nil {
-			return nil, err
-		}
-		if _, ok := val.([]interface{}); !ok {
-			return nil, fmt.Errorf("expected array")
-		}
-		return val, nil
-	case "integer", "number":
-		val, err := decodeStrictXMLJSON(raw)
-		if err != nil {
-			return nil, err
-		}
-		if _, ok := val.(json.Number); !ok {
-			return nil, fmt.Errorf("expected number")
-		}
-		return val, nil
-	case "boolean":
-		switch strings.TrimSpace(raw) {
-		case "true":
-			return true, nil
-		case "false":
-			return false, nil
-		default:
-			return nil, fmt.Errorf("expected boolean")
-		}
-	default:
-		trimmed := strings.TrimSpace(raw)
-		if strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[") || trimmed == "true" || trimmed == "false" || trimmed == "null" {
-			if val, err := decodeStrictXMLJSON(trimmed); err == nil {
-				return val, nil
-			}
-		}
-		return raw, nil
-	}
+	})
+	return call
 }
 
 // detectedXMLToolName inspects an already-rejected XML-like envelope only to
@@ -439,10 +146,11 @@ func detectedXMLToolName(text, mode string) string {
 		}
 		return ""
 	}
-	for _, prefix := range []string{"<function=", `<invoke name="`, `<invoke name='`} {
+	text = xmlNamespace.ReplaceAllString(text, "$1")
+	for _, prefix := range []string{"<function=", `<invoke name="`, `<invoke name='`, "<parameter=tool>", `<parameter name="tool">`} {
 		if idx := strings.Index(text, prefix); idx >= 0 {
-			rest := text[idx+len(prefix):]
-			end := strings.IndexAny(rest, `>"' /	`+"\r\n")
+			rest := strings.TrimSpace(text[idx+len(prefix):])
+			end := strings.IndexAny(rest, `<>"' /	`+"\r\n")
 			if end > 0 {
 				if name := check(rest[:end]); name != "" {
 					return name

@@ -41,7 +41,7 @@ func (h *agentDevelopmentTools) call(ctx context.Context, scope agent.CallScope,
 	}
 	switch name {
 	case "stacks.list", "stacks.probe", "stacks.attach", "stacks.prepare", "stacks.status", "stacks.cancel", "stacks.remove", "stacks.preferences", "stacks.register", "stacks.update", "stacks.import", "stacks.resource", "projects.plan", "projects.configure", "projects.status":
-		return h.server.agentStackTool(ctx, scope, name, args, contract, commit)
+		return h.server.agentStackTool(ctx, h.workspace, scope, name, args, contract, commit)
 	case "schedules.list", "schedules.put", "schedules.remove":
 		return h.server.agentScheduleTool(ctx, scope, name, args, contract, commit)
 	case "sources.versions":

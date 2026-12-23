@@ -57,14 +57,16 @@ func projectPlanActivity(step ToolStep) *Activity {
 // continue in the same turn so single-turn scripted builds stay compatible.
 func shouldPauseForProjectPlan(step ToolStep) bool {
 	plan, ok := decodeProjectPlanStep(step)
-	if !ok || len(step.Receipt.Result) > resultPreviewBytes || plan.State != "input_required" || plan.Spec.BaseRef != "" {
+	if !ok || len(step.Receipt.Result) > planReceiptBytes || plan.State != "input_required" {
 		return false
 	}
-	if plan.Spec.ProfileID != "" && (plan.Spec.Backend || plan.Recommendation == nil) {
+	change := plan.Spec.BaseRef != ""
+	if !change && plan.Spec.ProfileID != "" && (plan.Spec.Backend || plan.Recommendation == nil) {
 		return false
 	}
 	for _, choice := range plan.Choices {
-		if len(choice.Options) > 0 {
+		// The platforms of an existing app are the user's to choose; the agent settles the rest of a change.
+		if len(choice.Options) > 0 && (!change || choice.ID == "targets") {
 			return true
 		}
 	}

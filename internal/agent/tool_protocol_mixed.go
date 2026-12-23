@@ -4,6 +4,7 @@ package agent
 
 import (
 	"encoding/json"
+	"regexp"
 	"strings"
 )
 
@@ -130,18 +131,27 @@ func isASCIIWordByte(c byte) bool {
 	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_'
 }
 
-var xmlToolClosers = [...]string{"</tool_call>", "</tool_calls>", "</function_calls>", "</invoke>", "</function>", "<|tool_call_end|>", "<tool_call|>"}
+const xmlToolClosers = `(?:</(?:[A-Za-z][\w.-]*:)?(?:tool_calls?|function_calls|invoke|function)>|<\|tool_call_end\|>|<tool_call\|>)`
 
+var (
+	xmlTagName        = regexp.MustCompile(`^<([A-Za-z][\w.:-]*)`)
+	firstXMLCloser    = regexp.MustCompile(xmlToolClosers)
+	leadingXMLClosers = regexp.MustCompile(`^(?:\s*` + xmlToolClosers + `)+`)
+)
+
+// mixedXMLSpan ends at the closing tag of the opening one, else after the first closing tags or with the text.
 func mixedXMLSpan(text string) int {
-	earliest := len(text)
-	for _, closer := range xmlToolClosers {
-		if idx := strings.Index(text, closer); idx >= 0 {
-			if end := idx + len(closer); end < earliest {
-				earliest = end
-			}
+	if name := xmlTagName.FindStringSubmatch(text); name != nil {
+		closer := "</" + name[1] + ">"
+		if at := strings.Index(text, closer); at >= 0 {
+			end := at + len(closer)
+			return end + len(leadingXMLClosers.FindString(text[end:]))
 		}
 	}
-	return earliest
+	if at := firstXMLCloser.FindStringIndex(text); at != nil {
+		return at[0] + len(leadingXMLClosers.FindString(text[at[0]:]))
+	}
+	return len(text)
 }
 
 // Keep the model's ordinary prose around misplaced control blocks. The full

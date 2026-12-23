@@ -110,6 +110,9 @@ func parseToolReplyForMode(reply, mode string) (*ToolRequest, error) {
 			if _, call := trailingNamelessCall(text); call != nil {
 				return nil, call
 			}
+			if call := mixedXMLCall(text); call != "" {
+				return nil, fmt.Errorf("%w If you are only explaining a call, put the example in a code fence.", xmlToolRejection(call, mode))
+			}
 			return nil, fmt.Errorf("tool control was mixed with ordinary text; nothing was executed. If you intend to call a tool, return one complete tool_call JSON object as the entire reply, without commentary. If you are explaining or quoting a call, put the example in a code fence")
 		}
 		return nil, nil

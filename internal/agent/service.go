@@ -51,6 +51,7 @@ type activeTurn struct {
 	fallbackBootstrap       bool
 	fallbackDispatched      bool // read/written with conversation.mu
 	fallbackInferenceFailed bool // only the generation owner uses this
+	pause                   buildPause
 }
 type conversation struct {
 	mu                        sync.Mutex
@@ -1265,7 +1266,7 @@ func (s *Service) generateAttempt(ctx context.Context, conv *conversation, run *
 				}
 				current.Draft = text
 				if tools {
-					current.Draft = visibleToolDraft(text)
+					current.Draft = run.pause.draft(visibleToolDraft(text))
 				}
 			}) {
 				return

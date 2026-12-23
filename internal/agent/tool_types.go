@@ -5,6 +5,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/quardexus/multidex/internal/inference"
@@ -34,6 +35,16 @@ func isToolsMode(mode string) bool {
 }
 
 const resultPreviewBytes = 6 << 10
+
+// planReceiptBytes keeps a plan that lists many stacks whole: a cut one loses its card and next_call.
+const planReceiptBytes = 32 << 10
+
+func resultPreviewLimit(step ToolStep) int {
+	if step.Request != nil && strings.HasPrefix(step.Request.Name, "projects.") {
+		return planReceiptBytes
+	}
+	return resultPreviewBytes
+}
 
 // Trusted built-in host instruction documents (such as build and environments)
 // are bounded by Multidex itself. Delivering a complete verified instruction
