@@ -474,6 +474,13 @@ func (c *profileStyleCache) ReconcilePendingReads(origin, userID string, notes p
 	}
 }
 
+// Appearance returns the titles IAM last told for this account.
+func (c *profileStyleCache) Appearance(origin, userID string) (profileAppearance, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.readStateLocked(origin, userID)
+}
+
 func (c *profileStyleCache) readStateLocked(origin, userID string) (profileAppearance, bool) {
 	if c.rootDir == "" {
 		key, ok := c.scopeKey(origin, userID)

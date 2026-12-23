@@ -407,6 +407,7 @@ func (s *Server) handleProfileAppearance(w http.ResponseWriter, r *http.Request)
 	}
 	if hasIdentity && s.profileAuth.presentationLifecycleMatches(origin, lifecycle) && s.profileAuth.styleCache != nil {
 		s.profileAuth.styleCache.ReconcileAppearance(origin, lifecycle.userID, appearance)
+		s.profileAuth.titlesChanged()
 	}
 	jsonOK(w, appearance)
 }
@@ -438,6 +439,7 @@ func (m *profileAuthManager) warmTitles() {
 			return
 		}
 		m.styleCache.ReconcileAppearance(origin, lifecycle.userID, appearance)
+		m.titlesChanged()
 		active := appearance.ActiveTitle
 		if active == nil || active.PackageHash == nil || *active.PackageHash == "" {
 			return

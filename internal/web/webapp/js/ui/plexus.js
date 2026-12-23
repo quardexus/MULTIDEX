@@ -1,7 +1,7 @@
 // The Plexus page: the owner's devices as one contour.
 import { api, listen } from '../api.js';
 import { currentLang, t } from '../i18n.js';
-import { currentSection } from '../router.js';
+import { currentSection, showSection } from '../router.js';
 import { showToast } from '../components/toast.js';
 import { confirmDialog } from './confirm-dialog.js';
 import { choose, form, showText } from './plexus-dialogs.js';
@@ -121,7 +121,18 @@ export async function loadPlexus() {
   }
   badge();
   offerModels();
+  sight();
   if (currentSection() === 'plexus') draw();
+}
+
+// sight keeps the page away from accounts that may not use Plexus.
+function sight() {
+  const link = document.querySelector('.nav-item[data-section="plexus"]');
+  if (link) link.hidden = !settings.allowed;
+  if (settings.allowed) return;
+  document.getElementById('plexusBody')?.replaceChildren();
+  drawn = '';
+  if (currentSection() === 'plexus') showSection('home');
 }
 
 // offerModels tells the chat when the models of the other devices change.
@@ -155,7 +166,7 @@ function badge() {
 
 function draw(force = false) {
   const body = document.getElementById('plexusBody');
-  if (!body || !settings) return;
+  if (!body || !settings?.allowed) return;
   const next = JSON.stringify([settings, status, [...expanded], Math.floor(Date.now() / 60000)]);
   if (!force && next === drawn) return;
   drawn = next;

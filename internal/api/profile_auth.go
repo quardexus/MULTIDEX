@@ -267,6 +267,7 @@ type profileAuthManager struct {
 	onSignIn      func()
 	onRefresh     func(*profileUserInfo)
 	onSignOut     func()
+	onTitles      func() // the account or its titles may have changed
 	publisherView func() publisherAttestationView
 
 	// warmTitlesOnSignIn caches the titles right after an interactive sign-in (the server turns it on); background
@@ -960,6 +961,7 @@ func (m *profileAuthManager) notifyProfileChanged() {
 		payload["session_file"] = m.currentSessionFile()
 	}
 	m.publishEvent("profile_changed", payload)
+	m.titlesChanged()
 }
 
 func (m *profileAuthManager) notifyOAuthUpdate() {

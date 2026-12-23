@@ -105,6 +105,9 @@ func mcpRootTools() []map[string]interface{} {
 }
 
 func mcpSpecialArgs(name string, args map[string]interface{}) (map[string]interface{}, error) {
+	if topic, _ := args["topic"].(string); name == "instructions__read" && len(args) == 1 && agent.UnlistedInstructionTopic(topic) {
+		return args, nil
+	}
 	for _, tool := range mcpRootTools() {
 		if tool["name"] != name {
 			continue

@@ -51,6 +51,10 @@ type plexusLayer struct {
 	fail string // why it is not running although it is on
 	shut bool   // the host is going down
 
+	reviewMu sync.Mutex
+	begun    bool        // the modules are verified, Plexus may start
+	shown    atomic.Bool // what the open pages were told last
+
 	tools func() agent.ToolHost
 
 	choiceMu sync.Mutex
@@ -109,7 +113,7 @@ func (l *plexusLayer) apply() error {
 	choice := l.chooses()
 	l.stop()
 	l.fail = ""
-	if !choice.Enabled || l.shut {
+	if !choice.Enabled || l.shut || !l.allowed() {
 		return nil
 	}
 	if err := l.start(choice.Host, choice.Port); err != nil {
@@ -299,6 +303,7 @@ type plexusRule struct {
 // Multidex refuses settings with names it does not know.
 type plexusChoice struct {
 	Enabled    bool       `json:"enabled"`
+	Allowed    bool       `json:"allowed,omitempty"` // what the titles of the account said last
 	Port       int        `json:"port,omitempty"`
 	Host       string     `json:"host,omitempty"` // listen on this address only, for example inside a VPN
 	Current    plexusRule `json:"current,omitzero"`
@@ -307,6 +312,7 @@ type plexusChoice struct {
 
 type plexusSettings struct {
 	plexusChoice
+	Allowed bool   `json:"allowed"` // now
 	Running bool   `json:"running"`
 	Error   string `json:"error,omitempty"`
 	Device  string `json:"device"` // the name this computer has now
@@ -339,7 +345,7 @@ func (l *plexusLayer) chooses() plexusChoice {
 }
 
 func (l *plexusLayer) settings() plexusSettings {
-	out := plexusSettings{plexusChoice: l.chooses()}
+	out := plexusSettings{plexusChoice: l.chooses(), Allowed: l.allowed()}
 	out.Device, _ = os.Hostname()
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -368,6 +374,10 @@ func (l *plexusLayer) choose(change func(*plexusChoice)) error {
 }
 
 func (s *Server) handleGetPlexusSettings(w http.ResponseWriter, _ *http.Request) {
+	if !s.plexus.allowed() {
+		jsonOK(w, map[string]bool{"allowed": false})
+		return
+	}
 	jsonOK(w, s.plexus.settings())
 }
 
@@ -414,6 +424,7 @@ func (s *Server) handlePutPlexusSettings(w http.ResponseWriter, r *http.Request)
 	}
 	before := s.plexus.chooses()
 	err := s.plexus.choose(func(c *plexusChoice) {
+		c.Allowed = true
 		if body.Enabled != nil {
 			c.Enabled = *body.Enabled
 		}
@@ -440,12 +451,13 @@ func (s *Server) handlePutPlexusSettings(w http.ResponseWriter, r *http.Request)
 			log.Printf("Plexus: %v", err)
 		}
 	}
+	s.plexus.tell()
 	jsonOK(w, s.plexus.settings())
 }
 
 func (s *Server) registerPlexusRoutes() {
 	s.mux.HandleFunc("GET "+plexusHTTPMount+"/settings", s.handleGetPlexusSettings)
-	s.mux.HandleFunc("PUT "+plexusHTTPMount+"/settings", s.handlePutPlexusSettings)
-	s.mux.HandleFunc("POST "+plexusHTTPMount+"/tools/{tool}", s.handlePlexusTool)
-	s.mux.Handle(plexusHTTPMount+"/", s.dexus.PlexusHandler(plexusHTTPMount))
+	s.mux.HandleFunc("PUT "+plexusHTTPMount+"/settings", s.plexus.gate(s.handlePutPlexusSettings))
+	s.mux.HandleFunc("POST "+plexusHTTPMount+"/tools/{tool}", s.plexus.gate(s.handlePlexusTool))
+	s.mux.HandleFunc(plexusHTTPMount+"/", s.plexus.gate(s.dexus.PlexusHandler(plexusHTTPMount).ServeHTTP))
 }

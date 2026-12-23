@@ -43,7 +43,6 @@ var featureInstructionTopics = []struct{ ID, When string }{
 	{"features/apps", "Installing, configuring, starting, stopping, versions and removing apps."},
 	{"features/store", "Remote Store catalogues, installs, app updates and Add OS support."},
 	{"features/sharing", "Sharing installed apps with other Multidex instances."},
-	{"features/devices", "Plexus: one agent on all devices of the owner: contours, orders, tasks, moving apps and shared models."},
 	{"features/permissions", "App-to-app API policy, permission requests and one-time action approvals."},
 	{"features/security", "Where secrets are kept, What to restore, secret transfer files and the publisher identity."},
 	{"features/building", "Creating and editing apps with the agent, the stack choice card and Development environments."},
@@ -53,6 +52,23 @@ var featureInstructionTopics = []struct{ ID, When string }{
 	{"features/mcp", "The MCP server for external agents: port, permissions, tools, resources and prompts."},
 	{"features/updates", "How Multidex updates itself."},
 	{"features/remote", "Local-network access and the admin token, launch options and diagnostics."},
+}
+
+// unlistedInstructionTopics can be read, but no list, map or link names them:
+// the host does, where they apply. Plexus is known only to the accounts that
+// try it out.
+var unlistedInstructionTopics = []struct{ ID, When string }{
+	{"features/devices", "Plexus: one agent on all devices of the owner: contours, orders, tasks, moving apps and shared models."},
+}
+
+// UnlistedInstructionTopic reports a topic that is read only by its exact name.
+func UnlistedInstructionTopic(topic string) bool {
+	for _, entry := range unlistedInstructionTopics {
+		if topic == entry.ID {
+			return true
+		}
+	}
+	return false
 }
 
 var stackInstructionLeaves = []struct{ ID, When string }{
@@ -70,7 +86,7 @@ var stackInstructionLeaves = []struct{ ID, When string }{
 var instructionGraph = map[string][]InstructionLink{
 	"create":          {{"build", "Package and install the implemented app."}, {"build/server", "The plan has a backend: HTTP server contract."}, {"app-integration", "Prefer the Multidex main-menu API for the app's main navigation."}, {"app-api", "Add callable capabilities, integrations or an app-owned agent."}, {"ui", "When current host Results review policy or an explicit user request calls for runtime verification."}},
 	"edit":            {{"sources", "Capture and inspect the existing app and exact version."}, {"build", "Build/install changes with source hashes."}, {"build/server", "The app has or gains a backend: HTTP server contract."}, {"build/legacy", "A QBOX 1 package without a project plan (manifest format_version 1.0)."}, {"app-integration", "Prefer the Multidex main-menu API when adding or changing main navigation."}, {"app-api", "Change capabilities, integrations or an app-owned agent."}, {"ui", "When current host Results review policy or an explicit user request calls for runtime verification."}},
-	"control":         {{"tools", "Discover and call existing capabilities."}, {"ui", "Observe or operate a live window."}, {"schedules", "Manage requested future or recurring work."}, {"features/devices", "The work concerns another device of the owner (Plexus)."}},
+	"control":         {{"tools", "Discover and call existing capabilities."}, {"ui", "Observe or operate a live window."}, {"schedules", "Manage requested future or recurring work."}},
 	"build":           {{"build/server", "The app has a backend or another server."}, {"app-integration", "Prefer the Multidex main-menu API for the app's sections."}, {"app-api", "Author or change an API or integration."}, {"sources", "Read or edit existing source."}, {"ui", "When current host Results review policy or an explicit user request calls for runtime verification."}},
 	"build/server":    {{"build", "Stage, build and install the package."}, {"app-tools", "Declare HTTP tool handlers."}, {"app-integration", "Call host APIs and other apps."}, {"app-popups", "Theme and language bootstrap of the served interface."}},
 	"build/legacy":    {{"build", "Shared stage, build and install contract."}, {"build/server", "HTTP server contract of a Go or Node backend."}, {"edit", "The edit workflow."}},
@@ -151,7 +167,7 @@ func isFeatureInstructionTopic(topic string) bool {
 			return true
 		}
 	}
-	return false
+	return UnlistedInstructionTopic(topic)
 }
 
 // isFeatureAreaTopic reports one of the nested areas of the feature guide.

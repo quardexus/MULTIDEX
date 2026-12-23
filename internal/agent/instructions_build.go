@@ -211,6 +211,7 @@ func instructionTopics(mode string) []struct{ ID, When string } {
 			{"control", "Inspect or operate existing apps without creating or editing code."},
 		}
 		branches = append(branches, featureInstructionTopics...)
+		branches = append(branches, unlistedInstructionTopics...)
 		topics = append(branches, topics...)
 	}
 	if hasHistoryTools(mode) {
@@ -302,7 +303,7 @@ const rootBudgetBytes = 7168
 // rendered from their pinned flow profile; a native CLI session, which keeps
 // the system text it started with, receives the current root once when the
 // version it last received differs (native_host_policy.go).
-const rootVersion = 6
+const rootVersion = 7
 
 func toolsSystemForMode(base, mode string) string {
 	return toolsSystemForModeWithLimit(base, mode, 0)
@@ -485,7 +486,10 @@ func readDevelopmentInstruction(topic, mode string) (json.RawMessage, error) {
 		path, version = "instructions/"+strings.ReplaceAll(topic, "/", "-")+"-v8.md", "r8-"+topic+"/1"
 		switch topic {
 		case "features":
-			version = "r8-features/4"
+			version = "r8-features/5"
+		case "features/devices":
+			// 2: which accounts see Plexus.
+			version = "r8-features/devices/2"
 		case "features/building":
 			version = "r8-features/building/2"
 		case "features/automation":

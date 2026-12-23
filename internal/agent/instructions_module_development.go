@@ -33,7 +33,7 @@ func moduleDevelopmentTopic(topic string) bool {
 func ModuleDevelopmentInstructionIndex() []ModuleDevelopmentInstructionTopic {
 	var topics []ModuleDevelopmentInstructionTopic
 	for _, entry := range instructionTopics(memoryAutoToolsMode) {
-		if moduleDevelopmentTopic(entry.ID) {
+		if moduleDevelopmentTopic(entry.ID) && !UnlistedInstructionTopic(entry.ID) {
 			topics = append(topics, ModuleDevelopmentInstructionTopic{Topic: entry.ID, When: entry.When})
 		}
 	}

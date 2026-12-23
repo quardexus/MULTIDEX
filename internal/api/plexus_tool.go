@@ -520,15 +520,18 @@ func (s *Server) plexusRule(kind string, asked plexus.Rule) plexus.Rule {
 	return rule
 }
 
-// plexusSummary names the owner's other devices to the agent. It is empty
-// while Plexus is off or this device is alone.
+// plexusSummary names the owner's other devices to the agent. Without them it
+// says only that Plexus is there, and nothing to accounts that may not use it.
 func (s *Server) plexusSummary() string {
-	node := s.plexus.running()
-	if node == nil {
+	if !s.plexus.allowed() {
 		return ""
 	}
+	node, contours := s.plexus.running(), []string{}
+	if node != nil {
+		contours = node.Contours()
+	}
 	var lines []string
-	for _, id := range node.Contours() {
+	for _, id := range contours {
 		o, err := node.Overview(id)
 		if err != nil || !o.Readable || len(o.Nodes) < 2 {
 			continue
@@ -551,6 +554,9 @@ func (s *Server) plexusSummary() string {
 			}
 		}
 		lines = append(lines, fmt.Sprintf("Other devices of the owner (Plexus contour %q, this device is %s): %s. Act on them with apps.call, app \"plexus\": devices, look, act, send_app, give_task; read features/devices first.\n", o.Name, self, strings.Join(others, ", ")))
+	}
+	if len(lines) == 0 {
+		return "Plexus (the owner's computers work as one) is available here, no other device has joined yet: read features/devices to explain or use it.\n"
 	}
 	return strings.Join(lines, "")
 }

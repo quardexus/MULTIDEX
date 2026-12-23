@@ -880,6 +880,7 @@ func NewServer(cfg *config.Config, webFS fs.FS, options ...ServerOption) (*Serve
 
 	s.initConversations()
 	s.plexus = newPlexusLayer(s)
+	s.profileAuth.onTitles = s.plexus.review
 	s.mux = http.NewServeMux()
 	s.setupRoutes(webFS)
 	s.startAppBuildMigration()
@@ -903,9 +904,7 @@ func NewServer(cfg *config.Config, webFS fs.FS, options ...ServerOption) (*Serve
 		}
 		s.runStartupVerification(autostartModules)
 		// Orders of other devices wait until the modules here are verified.
-		if err := s.plexus.apply(); err != nil {
-			log.Printf("Plexus: %v", err)
-		}
+		s.plexus.begin()
 	}()
 	go s.pollModuleStatus()
 

@@ -4,6 +4,7 @@ Plexus joins the owner's computers that run Multidex into a contour. Each of the
 
 ## In the interface
 
+- Plexus is being tried out: a device shows it only while the Quardexus account signed in there has the title Wave1 or Super Admin. Sign in on every device before it joins.
 - Sidebar > Plexus > "Join this device with my others" turns it on. The port (8017 by default) must be allowed in the firewall of the computer.
 - "Create a contour" on one device, then "Invite a device": the invitation works once and for one device. On the other device "Join a contour", paste it, and compare the code on both screens before "Let it in". Rights are chosen there and later in Manage: gives orders, carries out orders, lends its models, confirms dangerous actions, sees the records.
 - Only the keeper (the creator until it hands the role over) invites and removes devices.

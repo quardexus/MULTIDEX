@@ -24,9 +24,13 @@ func memoryTopicRequested(args json.RawMessage) bool {
 // request only while Smart Memory is on (memoryCapabilityText). Older modes
 // keep their frozen root.
 func rootInstructionTopicIDs(mode string) []string {
+	return listedInstructionTopicIDs(mode, !hasAutomaticMemory(mode))
+}
+
+func listedInstructionTopicIDs(mode string, memory bool) []string {
 	var ids []string
 	for _, topic := range instructionTopics(mode) {
-		if topic.ID != "memory" || !hasAutomaticMemory(mode) {
+		if (memory || topic.ID != "memory") && !UnlistedInstructionTopic(topic.ID) {
 			ids = append(ids, topic.ID)
 		}
 	}
@@ -34,6 +38,10 @@ func rootInstructionTopicIDs(mode string) []string {
 }
 
 func rootInstructionsReadContract(mode string) json.RawMessage {
+	return listedInstructionsReadContract(mode, false)
+}
+
+func listedInstructionsReadContract(mode string, memory bool) json.RawMessage {
 	contract, _ := ToolContractForMode("instructions.read", mode)
 	if !hasAutomaticMemory(mode) {
 		return contract
@@ -41,7 +49,7 @@ func rootInstructionsReadContract(mode string) json.RawMessage {
 	var descriptor map[string]interface{}
 	_ = json.Unmarshal(contract, &descriptor)
 	properties := descriptor["input"].(map[string]interface{})["properties"].(map[string]interface{})
-	properties["topic"].(map[string]interface{})["enum"] = rootInstructionTopicIDs(mode)
+	properties["topic"].(map[string]interface{})["enum"] = listedInstructionTopicIDs(mode, memory)
 	encoded, _ := json.Marshal(descriptor)
 	return encoded
 }
@@ -79,8 +87,7 @@ func memoryCapabilityText(mode string, lessons bool) string {
 	if lessons {
 		out.WriteString(memoryLessonsHint)
 	}
-	contract, _ := ToolContractForMode("instructions.read", mode)
 	out.WriteString("\nInstruction topic contract while Smart Memory is on:\n")
-	out.Write(contract)
+	out.Write(listedInstructionsReadContract(mode, true))
 	return out.String()
 }
