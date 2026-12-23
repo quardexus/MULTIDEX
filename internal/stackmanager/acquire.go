@@ -555,6 +555,10 @@ func (a *ManagedAcquirer) download(ctx context.Context, artifact acquisitionArti
 			return readErr
 		}
 	}
+	// A cancelled stream can end like a complete one.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if !strings.EqualFold(hex.EncodeToString(digest.Sum(nil)), artifact.Hash) {
 		return &Failure{Code: "archive_integrity", Message: "The downloaded SDK does not match its release checksum; it was not extracted or executed."}
 	}

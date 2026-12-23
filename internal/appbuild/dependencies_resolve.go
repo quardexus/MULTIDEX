@@ -220,6 +220,9 @@ func captureDependencyDigest(ctx context.Context, address string, client *http.C
 	}
 	hash := sha256.New()
 	n, err := io.Copy(hash, io.LimitReader(response.Body, (128<<20)+1))
+	if err == nil {
+		err = ctx.Err() // a cancelled stream can end like a complete one
+	}
 	if err != nil {
 		return "", n, err
 	}

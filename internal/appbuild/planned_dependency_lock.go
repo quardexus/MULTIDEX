@@ -114,6 +114,11 @@ func downloadPlannedDependencies(ctx context.Context, root string, lock plannedD
 		count, copyErr := io.Copy(io.MultiWriter(output, hash), io.LimitReader(response.Body, (128<<20)+1))
 		closeErr := output.Close()
 		response.Body.Close()
+		// A cancelled stream can end like a complete one.
+		if err := ctx.Err(); err != nil {
+			_ = os.Remove(file)
+			return err
+		}
 		total += count
 		if copyErr != nil || closeErr != nil || count > 128<<20 || total > 1<<30 || hex.EncodeToString(hash.Sum(nil)) != artifact.SHA256 {
 			_ = os.Remove(file)
