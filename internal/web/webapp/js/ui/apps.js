@@ -14,7 +14,7 @@ import { openConfigEditor } from './config-editor.js';
 import {choosePackageExecution} from './module-execution.js';
 import { confirmDialog } from './confirm-dialog.js';
 import { setAppNavTarget, clearAppNav } from './app-nav.js';
-import { executeAppDebugTool, getAppDebugBridgeRevision, installAppDebugProbe, prepareAppDebugProbe, readSameOriginDocument, rejectAppDebugPending, releaseAppDebugProbe } from './app-debug.js';
+import { executeAppDebugTool, getAppDebugBridgeRevision, installAppDebugProbe, prepareAppDebugProbe, readSameOriginDocument, rejectAppDebugPending, releaseAppDebugProbe, waitForAppDebugBridge } from './app-debug.js';
 import { clearPending, effectiveState, getPending, hasPending, reconcilePending, setPending, setVerifyRunning } from './module-state.js';
 import { forgetModuleIcon, moduleIconMarkup, retainModuleIcons, revalidateModuleIcon } from './icon-cache.js';
 import { staleOpenAppNames } from './app-tab-state.js';
@@ -2020,8 +2020,10 @@ function reloadAppFrame(entry, { ifUnowned = false } = {}) {
     // is pending. Only mark it unavailable once replacement navigation starts.
     entry.documentRevision = (entry.documentRevision || 0) + 1;
     entry.loaded = false;
+    const bridge = getAppDebugBridgeRevision(entry.iframe);
     entry.lastURL = publicAppFrameURL(setAppFrameSource(entry.iframe, nextURL));
     await loaded;
+    if (entry.debug) await waitForAppDebugBridge(entry.iframe, bridge);
     return { reloaded: true, url: entry.lastURL };
   });
 }

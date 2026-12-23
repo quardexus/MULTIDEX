@@ -44,7 +44,7 @@ function serialize(value, depth = 0, seen = new WeakSet()) {
 function stateFor(iframe, app) {
   let state = frameStates.get(iframe);
   if (!state) {
-    state = { app, document: null, console: [], seq: 0, bridgeRevision: 0, captureStartedAt: null, pending: new Map() };
+    state = { app, document: null, console: [], seq: 0, bridgeRevision: 0, bridgeWaiters: new Set(), captureStartedAt: null, pending: new Map() };
     frameStates.set(iframe, state);
   }
   state.app = app;
@@ -53,6 +53,17 @@ function stateFor(iframe, app) {
 
 export function getAppDebugBridgeRevision(iframe) {
   return frameStates.get(iframe)?.bridgeRevision || 0;
+}
+
+// The bridge of a new document can report after the frame's load event.
+export function waitForAppDebugBridge(iframe, previousRevision, timeoutMs = 1000) {
+  const state = frameStates.get(iframe);
+  if (!state || state.bridgeRevision > previousRevision) return Promise.resolve();
+  return new Promise(resolve => {
+    const done = () => { clearTimeout(timer); state.bridgeWaiters.delete(done); resolve(); };
+    const timer = setTimeout(done, timeoutMs);
+    state.bridgeWaiters.add(done);
+  });
 }
 
 export function rejectAppDebugPending(iframe, reason = 'App frame became unavailable during debug request') {
@@ -86,6 +97,7 @@ export function prepareAppDebugProbe(iframe, app) {
     if (!message || message.type !== 'multidex:debug:console') return;
     if (message.bridge) {
       state.bridgeRevision = (state.bridgeRevision || 0) + 1;
+      for (const done of [...state.bridgeWaiters]) done();
       state.console = [];
       state.seq = 0;
       state.captureStartedAt = message.time || new Date().toISOString();
@@ -112,6 +124,7 @@ export function releaseAppDebugProbe(iframe) {
     clearTimeout(pending.timer);
     pending.reject(new Error('App frame closed during debug request'));
   });
+  if (state) for (const done of [...state.bridgeWaiters]) done();
   frameStates.delete(iframe);
 }
 
