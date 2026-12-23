@@ -181,6 +181,8 @@ func (s *Server) callVirtualApp(ctx context.Context, principal, target, tool str
 		return s.callProviderTool(ctx, principal, target, tool, args)
 	case "cron":
 		return s.callCronTool(ctx, principal, tool, args)
+	case "plexus":
+		return s.callPlexusTool(ctx, principal, tool, args)
 	}
 	return appbus.CallResponse{Error: &appbus.CallError{
 		Code: "unknown_target", Message: "unknown platform application", Hint: "Choose an application listed by apps.list.",

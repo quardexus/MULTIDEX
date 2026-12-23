@@ -49,12 +49,12 @@ export function createScheduleRoute({parent, api, t, inherit = () => ({}), idPre
     const entries = groups.flatMap(group => group.entries);
     const unavailable = route.provider && !entries.some(entry => entry.id === route.provider) ? route.provider : '';
     const inheritProvider = allowInheritance ? t('agent.schedule_inherit_provider', 'Same as agent') : t('agent.schedule_choose_provider', 'Choose a provider');
-    const providerKey = JSON.stringify([inheritProvider, unavailable, groups.map(group => [group.label, group.entries.map(entry => [entry.id, entry.shortLabel || entry.label])])]);
+    const providerKey = JSON.stringify([inheritProvider, unavailable, groups.map(group => [group.label, group.entries.map(entry => [entry.id, entry.shortLabel || entry.label, entry.unavailable])])]);
     if (providerKey !== providerMarkup) {
       providerMarkup = providerKey; controls.provider.innerHTML = ''; option(controls.provider, '', inheritProvider);
       for (const group of groups.filter(group => group.entries.length)) {
         const node = document.createElement('optgroup'); node.label = group.label;
-        for (const entry of group.entries) option(node, entry.id, entry.shortLabel || entry.label);
+        for (const entry of group.entries) option(node, entry.id, entry.shortLabel || entry.label).disabled = !!entry.unavailable && entry.id !== route.provider;
         controls.provider.appendChild(node);
       }
       if (unavailable) {

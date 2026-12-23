@@ -358,7 +358,7 @@ func normalizeOptimizationRequest(request OptimizationRequest) (OptimizationRequ
 	}
 	kind, route, ok := strings.Cut(request.Provider, ":")
 	if !legacyIDPattern.MatchString(request.RequestID) || !ok || strings.TrimSpace(route) == "" ||
-		(kind != "api" && kind != "builtin" && kind != "local") || !utf8.ValidString(request.Provider) || len(request.Provider) > 256 ||
+		(kind != "api" && kind != "builtin" && kind != "local" && kind != "device") || !utf8.ValidString(request.Provider) || len(request.Provider) > 256 ||
 		!utf8.ValidString(request.Model) || len(request.Model) > 256 || len(request.Preserve) > maxContextProtectedSpans {
 		return OptimizationRequest{}, &Error{Code: "invalid", Detail: "context optimization requires a bounded request and api, builtin or local provider"}
 	}

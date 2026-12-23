@@ -105,6 +105,12 @@ func mcpHostContract(name string) (json.RawMessage, bool) {
 }
 
 func (s *Server) executeMCPHostOperation(ctx context.Context, scope agent.CallScope, name string, args map[string]interface{}, commit func(agent.ToolIntent) error) (agent.ToolReceipt, bool) {
+	return s.executeHostOperation(ctx, scope, name, args, commit, s.requireMCPPermission)
+}
+
+// executeHostOperation runs one native operation if the caller's own
+// permission rule lets it.
+func (s *Server) executeHostOperation(ctx context.Context, scope agent.CallScope, name string, args map[string]interface{}, commit func(agent.ToolIntent) error, permit func(string) *agent.ToolError) (agent.ToolReceipt, bool) {
 	actions := mcpHostActions(name)
 	if actions == nil {
 		return agent.ToolReceipt{}, false
@@ -114,7 +120,7 @@ func (s *Server) executeMCPHostOperation(ctx context.Context, scope agent.CallSc
 	if !ok {
 		return agentToolFailure("invalid_args", "Unknown native action"), true
 	}
-	if denied := s.requireMCPPermission(definition.permission); denied != nil {
+	if denied := permit(definition.permission); denied != nil {
 		return agent.ToolReceipt{Error: denied}, true
 	}
 	raw, _ := json.Marshal(definition.schema)
@@ -151,7 +157,7 @@ func (s *Server) executeMCPHostOperation(ctx context.Context, scope agent.CallSc
 	if err := ctx.Err(); err != nil {
 		return agentToolFailure("cancelled", err.Error()), true
 	}
-	if denied := s.requireMCPPermission(definition.permission); denied != nil {
+	if denied := permit(definition.permission); denied != nil {
 		return agent.ToolReceipt{Error: denied}, true
 	}
 	if name == "main_agent.call" {

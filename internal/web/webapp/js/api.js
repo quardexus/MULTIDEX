@@ -67,6 +67,8 @@ const SSE_EVENTS = [
   'bus_permissions_changed',
   'bus_frame_start_required',
   'bus_registry_changed',
+  // Devices of the owner, their orders, tasks and models changed.
+  'plexus_changed',
   'peer_paired',
   'peer_removed',
   // Background startup signature progress changed.

@@ -45,7 +45,7 @@ func ValidateFallbackRoute(route *FallbackRoute) error {
 		}
 	}
 	kind, id, ok := strings.Cut(route.Provider, ":")
-	if !ok || id == "" || (kind != "api" && kind != "local" && kind != "builtin" && kind != "cli") || len(route.Effort) > 32 {
+	if !ok || id == "" || (kind != "api" && kind != "local" && kind != "builtin" && kind != "cli" && kind != "device") || len(route.Effort) > 32 {
 		return &Error{Code: "invalid", Detail: "fallback requires a provider and an effort of at most 32 bytes"}
 	}
 	if _, err := subagents.ResolveMode("", route.Provider); err != nil {

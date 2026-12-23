@@ -9,6 +9,7 @@ import { initAppsSection, loadApps, openInstalledApp, reloadAppView } from './ui
 import { initEngineSearch, initLibrarySearch } from './ui/library-search.js';
 import { initSettings, loadSettings } from './ui/settings.js';
 import { initSharingSection, loadSharing } from './ui/sharing.js';
+import { initPlexus, loadPlexus } from './ui/plexus.js';
 import { initConfigEditor } from './ui/config-editor.js';
 import { initUpdates, startUpdateWatch } from './ui/updates.js';
 import { initAppNav } from './ui/app-nav.js';
@@ -304,6 +305,7 @@ async function bootstrap() {
   initLibrarySearch();
   initSettings();
   initSharingSection();
+  initPlexus();
   initConfigEditor();
   initUpdates();
   initAppNav();
@@ -490,6 +492,7 @@ function navigate(section) {
   if (section === 'home') loadDashboard();
   if (section === 'apps') loadApps();
   if (section === 'modules') Promise.all([loadModules(), loadSharing()]);
+  if (section === 'plexus') loadPlexus();
   if (section === 'settings') loadSettings();
 }
 

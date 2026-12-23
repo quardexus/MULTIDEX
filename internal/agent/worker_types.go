@@ -159,7 +159,7 @@ func validateWorkerRequest(request WorkerRequest) (WorkerRequest, error) {
 		request.Material = []WorkerMaterial{}
 	}
 	kind, route, ok := strings.Cut(request.Provider, ":")
-	providerAllowed := kind == "api" || kind == "builtin" || kind == "local" || kind == "cli" && (route == "claude" || route == "codex" || route == "agy" &&
+	providerAllowed := kind == "api" || kind == "builtin" || kind == "local" || kind == "device" || kind == "cli" && (route == "claude" || route == "codex" || route == "agy" &&
 		(request.Purpose == memoryRecordPurpose || request.Purpose == memoryRecallPurpose) && request.OutputSchema != "")
 	fullAgent := request.ToolScope == workerToolScopeAgent && request.Purpose == "" && request.OutputSchema == ""
 	if fullAgent && subagents.ProviderMode(request.Provider) == subagents.External {

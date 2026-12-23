@@ -190,6 +190,7 @@ func (s *Server) agentWorkspaceSummary() string {
 	var b strings.Builder
 	b.WriteString("Current Multidex environment snapshot (host-observed, read-only; use directly for new-app stack ranking and alias selection instead of calling apps.list or stacks.list first):\n")
 	b.WriteString("Host target: " + catalog.HostTarget + "\n")
+	b.WriteString(s.plexusSummary())
 	if len(readyLines) > 0 {
 		b.WriteString("Ready stacks (profile_id | name | environment | usage_builds | installed_apps):\n")
 		for _, line := range readyLines {

@@ -25,6 +25,7 @@ type Registry struct {
 	binaries       cliBinaryStamps
 	prefetching    atomic.Bool
 	prefetchAgain  atomic.Bool
+	devices        atomic.Pointer[DeviceModels]
 }
 type RegistryDeps struct {
 	Store           *Store
@@ -190,6 +191,9 @@ func (r *Registry) Complete(ctx context.Context, request Request) (Result, error
 	}
 	if strings.HasPrefix(request.Provider, "builtin:") && len(messageAttachments(request.Messages)) != 0 {
 		return Result{}, unsupportedAttachments("Bonsai", "the built-in model is text-only")
+	}
+	if IsDeviceProvider(request.Provider) {
+		return r.completeOnDevice(ctx, request)
 	}
 	if request.Native != nil {
 		if err := validateNativeSession(request); err != nil {
@@ -393,6 +397,12 @@ func (s *Registry) Resolve(ctx context.Context, providerID, model string) (ChatP
 		return nil, fmt.Errorf("invalid provider id %q", providerID)
 	}
 	switch kind {
+	case "device":
+		if _, err := s.deviceModels(); err != nil {
+			return nil, err
+		}
+		return &deviceProvider{registry: s, id: providerID, model: model}, nil
+
 	case "api":
 		cfg, found := s.store.Get(id)
 		if !found {
@@ -511,6 +521,9 @@ func (s *Registry) ListModels(ctx context.Context, providerID string) ([]string,
 		return nil, fmt.Errorf("invalid provider id %q", providerID)
 	}
 	switch kind {
+	case "device":
+		catalog, err := s.deviceCatalog(ctx, providerID, "")
+		return catalog.Models, err
 	case "api":
 		cfg, found := s.store.Get(id)
 		if !found {

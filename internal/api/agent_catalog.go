@@ -46,6 +46,7 @@ type agentCatalogSource struct {
 	local     func(context.Context) []inference.LocalServer
 	builtin   func(context.Context) inference.BuiltinStatus
 	models    func(context.Context, string, string) (inference.ProviderModelCatalog, error)
+	devices   func() []deviceModel // models of the owner's other devices
 }
 
 func (s *Server) registerAgentCatalogRoutes(routes map[string]http.HandlerFunc, prefix string) {
@@ -55,6 +56,7 @@ func (s *Server) registerAgentCatalogRoutes(routes map[string]http.HandlerFunc, 
 		models: func(ctx context.Context, provider, model string) (inference.ProviderModelCatalog, error) {
 			return s.providers.DescribeModels(ctx, provider, model)
 		},
+		devices: func() []deviceModel { return s.plexus.offers.list() },
 	}
 	for pattern, handler := range s.agentCatalogRoutes(source) {
 		routes[strings.Replace(pattern, agentCatalogPath, prefix+"/catalog", 1)] = handler
@@ -74,7 +76,7 @@ func isAgentCatalogRoute(method, path string) bool {
 
 func validCatalogProvider(value string) bool {
 	kind, id, ok := strings.Cut(value, ":")
-	return ok && (kind == "api" || kind == "local" || kind == "builtin" || kind == "cli") && id != "" && id != "." && id != ".." &&
+	return ok && (kind == "api" || kind == "local" || kind == "builtin" || kind == "cli" || kind == "device") && id != "" && id != "." && id != ".." &&
 		len(value) <= 256 && utf8.ValidString(value) && strings.TrimSpace(value) == value && !strings.ContainsAny(value, "/\\\r\n\x00")
 }
 
@@ -101,7 +103,7 @@ func (s *Server) agentCatalogRoutes(source agentCatalogSource) map[string]http.H
 	return map[string]http.HandlerFunc{
 		"GET " + agentCatalogPath: wrap(func(r *http.Request) (any, int) {
 			entries := []agentCatalogEntry{}
-			for _, kind := range []string{"builtin", "api", "local", "cli"} {
+			for _, kind := range []string{"builtin", "api", "local", "cli", "device"} {
 				entries = append(entries, source.entries(r.Context(), kind)...)
 			}
 			return map[string]any{"providers": entries}, http.StatusOK
@@ -158,6 +160,18 @@ func (source agentCatalogSource) entries(ctx context.Context, kind string) []age
 				state = "online"
 			}
 			add(agentCatalogEntry{ID: "local:" + server.ID, Name: server.Name, Kind: kind, AgentMode: "own", Available: server.Alive, State: state,
+				Capabilities: agentCatalogCapabilities{ModelCatalog: true}})
+		}
+	case "device":
+		if source.devices == nil {
+			break
+		}
+		for _, m := range source.devices() {
+			state := "offline"
+			if m.Online {
+				state = "online"
+			}
+			add(agentCatalogEntry{ID: m.ID, Name: m.Name + " · " + m.Device, Kind: kind, AgentMode: "own", Available: m.Online, State: state,
 				Capabilities: agentCatalogCapabilities{ModelCatalog: true}})
 		}
 	case "builtin":

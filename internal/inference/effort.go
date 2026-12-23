@@ -41,6 +41,8 @@ func (r *Registry) configureEffort(ctx context.Context, provider ChatProvider, e
 		return fmt.Errorf("effort %q is unsupported for provider %q and its selected model", effort, provider.Label())
 	}
 	switch p := provider.(type) {
+	case *deviceProvider:
+		return nil // checked where the model runs
 	case *cliProvider:
 		if effort != "" {
 			if p.protocol != agentkit.ProtocolACP {

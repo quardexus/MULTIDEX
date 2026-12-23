@@ -195,6 +195,7 @@ func (s *Server) handleAgentState(w http.ResponseWriter, r *http.Request) {
 		"builtin":   inference.BuiltinCombinedStatus(r.Context()),
 		"cli":       cliAgents,
 		"toolchain": inference.ProbeToolchain(),
+		"devices":   s.plexus.offers.list(),
 		"identity":  identity,
 		// Providers kept with a key that cannot be opened on this computer:
 		// the list marks them "enter the key again".

@@ -845,7 +845,7 @@ func (s *Service) admitPrepared(id string, request SendRequest, profile inferenc
 	kind, route, ok := strings.Cut(request.Provider, ":")
 	if !ValidTaskInstructions(request.Instructions) || !legacyIDPattern.MatchString(request.RequestID) || strings.TrimSpace(request.Text) == "" && len(request.Attachments) == 0 || !utf8.ValidString(request.Text) || len(request.Text) > maxInputBytes ||
 		!utf8.ValidString(request.Effort) || len(request.Effort) > 32 || request.Effort != strings.TrimSpace(request.Effort) ||
-		!ok || route == "" || (kind != "api" && kind != "local" && kind != "builtin" && kind != "cli") {
+		!ok || route == "" || (kind != "api" && kind != "local" && kind != "builtin" && kind != "cli" && kind != "device") {
 		return TurnReceipt{}, &Error{Code: "invalid", Detail: "request_id, bounded text or attachments and a valid provider route are required"}
 	}
 	conv, err := s.lookup(id)

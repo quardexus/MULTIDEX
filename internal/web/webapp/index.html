@@ -44,6 +44,7 @@
   <link rel="stylesheet" href="assets/confirm-dialog.css">
   <link rel="stylesheet" href="assets/profile-dialog.css">
   <link rel="stylesheet" href="assets/security.css">
+  <link rel="stylesheet" href="assets/plexus.css">
   <link rel="stylesheet" href="assets/mobile-layout.css">
   <!-- Embedded web assets are served no-store. Load the module graph while
        HTML is still parsing instead of serializing it behind /api/v1/version. -->
@@ -98,6 +99,11 @@
       <a class="nav-item" data-section="modules" href="#" onclick="return false">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h16v2H4z"/></svg>
         <span class="nav-label" data-i18n="nav.engine">Dexus Engine</span>
+      </a>
+      <a class="nav-item" data-section="plexus" href="#" onclick="return false">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 7.5 6.5 16M12 7.5l5.5 8.5M8 18h8"/><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="18" r="2.5"/></svg>
+        <span class="nav-label">Plexus</span>
+        <span class="plexus-badge" id="plexusBadge" hidden></span>
       </a>
       <a class="nav-item" data-section="settings" href="#" onclick="return false">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M19.14 12.94c.04-.3.06-.61.06-.94s-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7.02 7.02 0 0 0-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.47.47 0 0 0-.59.22L2.74 9.87a.48.48 0 0 0 .12.61l2.03 1.58c-.05.3-.07.62-.07.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.37 1.04.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.57 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.47.47 0 0 0-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>
@@ -302,6 +308,14 @@
         <span class="section-subtitle" data-i18n="settings.context_log_desc">The exact conversation context the model receives, message by message</span>
       </div>
       <div id="contextLogBody"></div>
+    </section>
+
+    <section id="section-plexus" class="content-section">
+      <div class="section-header">
+        <h2 class="section-title">Plexus</h2>
+        <span class="section-subtitle" data-i18n="plexus.subtitle">One agent on all your devices</span>
+      </div>
+      <div id="plexusBody"></div>
     </section>
 
     <section id="section-settings" class="content-section">

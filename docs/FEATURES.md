@@ -26,7 +26,7 @@ Multidex renders all management views and installed web applications inside one 
 
 ### Navigation & Shell Views
 
-- **Sidebar**: **Dashboard**, **Library**, **Dexus Engine**, and **Settings**, plus **Toggle menu** to collapse the sidebar, the **Profile** button at the top, the running version button (`v<version>`) at the bottom (opens release notes), and the **AI** button to toggle the agent panel.
+- **Sidebar**: **Dashboard**, **Library**, **Dexus Engine**, **Plexus**, and **Settings**, plus **Toggle menu** to collapse the sidebar, the **Profile** button at the top, the running version button (`v<version>`) at the bottom (opens release notes), and the **AI** button to toggle the agent panel.
 - **Dashboard**: live summary of embedded Dexus Engine status, active HTTP port, running/total module counts, and quick-launch cards for running applications with UIs.
 - **Application Tabs**: one tab per open application. Clicking **Back** returns to the Library while keeping tabs open; closing a tab leaves its backend process running, and stopping a module automatically closes its tab. An active application can contribute up to 8 custom navigation items to the sidebar.
 - **Single-Window Ownership**: opening an application in a second browser window transfers the active frame there and displays *"Opened in another window"* in the first window, unless **Allow multiple windows** is enabled in the application's config.
@@ -176,6 +176,19 @@ Inter-application and agent tool calls flow through Multidex's capability bus (`
 - **Remote Store** (**Dexus Engine → Remote Store**): loads signed application catalogs from the configured store URL (default `https://multidex.quardexus.com`), displays OS/architecture compatibility, runtime mode, source availability, and declared API, and offers **Install**, **Update**, or **Add OS support** (pulls source-bearing releases into an agent build chat for the current OS).
 - **Cryptographic Verification**: every remote install verifies the catalog signature, archive SHA-256 digest, and package publisher Ed25519 signature. Unknown sources prompt *"Unknown software source"* (**Install once** or **Add source to allowed and install**). App updates are strictly manual.
 - **Peer-to-Peer App Sharing** (**Dexus Engine → Sharing**): disabled by default (**Allow app sharing**). When enabled, exposes selected installed `.qbox` packages via a local catalog URL that another Multidex instance can load through **Remote Store → Load catalog** (requires **Only localhost** to be off for LAN access). Each instance has a unique node key for peer identification.
+
+### Plexus: Your Devices as One
+
+**Plexus** (sidebar, off by default) joins the computers of one owner into a *contour* without a server in the middle. It is for your own devices; to give an app to other people use sharing.
+
+- **Joining**: **Create a contour** on one device, **Invite a device**, paste the one-time invitation on the other, compare the code on both screens and let it in with the rights you choose: to give orders, carry them out, lend its models, confirm dangerous actions, read the records. The devices connect to port 8017 (allow it in the firewall).
+- **One picture**: every device shows all devices, who is online, planned work, tasks, waiting orders and errors.
+- **Acting anywhere**: the agent can look at another device, start or stop its apps, call their tools, set up schedules, build an app there and install it here, or send one over.
+- **Broken networks**: each part goes on working. An order for a device that is away waits for it; an order given without knowing the latest change is returned with the news instead of being carried out; nothing is done twice.
+- **Tasks**: a task moves to another device when the one working on it disappears, and goes on from the last saved step. Rules decide which models may be used for current and for background tasks.
+- **Models of other devices** appear in the model picker; API keys never leave their device.
+- **Safety**: changing settings, updating or shutting down a device waits for a confirmation on another device. An app needs your permission even to look at other devices and never sees their settings or chats; a device that takes no orders takes no tasks either; an agent such as Claude Code or Codex that answers another device works without its own tools and files. A removed device cannot read new records. An old copy of a device notices that its records are missing and waits for them.
+- **Not yet available**: exchange by file, messages between contours, shared budgets for paid models, and a recovery phrase. If the device that keeps the list of members is lost, the contour goes on, but devices can be added only to a new one.
 
 ---
 

@@ -134,6 +134,9 @@ func (s *Registry) describeModels(ctx context.Context, providerID, model string,
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
+	if IsDeviceProvider(providerID) {
+		return s.deviceCatalog(ctx, providerID, model)
+	}
 	if id, ok := strings.CutPrefix(providerID, "cli:"); ok {
 		catalog, kind, err := s.listCLIModelCatalog(ctx, id, preview)
 		if err != nil {

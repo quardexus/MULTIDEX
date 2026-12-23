@@ -17,6 +17,7 @@ Use this topic to answer questions about Multidex itself: what it can do, where 
 - features/apps: install, configure, start, stop and remove apps; Library and Dexus Engine; archived versions.
 - features/store: the Remote Store: catalogues, installing and updating apps, Add OS support.
 - features/sharing: sharing installed apps with other Multidex instances.
+- features/devices: Plexus: one agent on all devices of the owner, orders, tasks, moving apps and models of other devices.
 - features/permissions: the app-to-app API policy, permission requests and one-time action approvals.
 - features/security: where secrets are kept, the What to restore window, secret transfer files and the publisher identity.
 - features/building: creating and editing apps with the agent, Development environments and the stack choice card.

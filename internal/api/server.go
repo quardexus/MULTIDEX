@@ -142,6 +142,7 @@ type Server struct {
 	providerQuotaPath      string
 	uiPreferencesMu        sync.Mutex
 	cron                   *moduleCron
+	plexus                 *plexusLayer
 	providerAdmissionMu    sync.Mutex
 	providerAdmissions     map[string]int
 	// frameMutationAfterCredentialCheck is a deterministic security-test
@@ -765,7 +766,7 @@ func NewServer(cfg *config.Config, webFS fs.FS, options ...ServerOption) (*Serve
 		}
 	}
 	s.appRegistry = appbus.NewRegistry(func(app, transport string) (bool, string) {
-		if app == "providers" || app == "cron" || app == "mdx" {
+		if app == "providers" || app == "cron" || app == "mdx" || app == "plexus" {
 			return true, ""
 		}
 		if transport != "http" {
@@ -878,6 +879,7 @@ func NewServer(cfg *config.Config, webFS fs.FS, options ...ServerOption) (*Serve
 	}
 
 	s.initConversations()
+	s.plexus = newPlexusLayer(s)
 	s.mux = http.NewServeMux()
 	s.setupRoutes(webFS)
 	s.startAppBuildMigration()
@@ -900,6 +902,10 @@ func NewServer(cfg *config.Config, webFS fs.FS, options ...ServerOption) (*Serve
 			s.bootstrapPortableRuntimeReceipts(legacyBootstrapAliases)
 		}
 		s.runStartupVerification(autostartModules)
+		// Orders of other devices wait until the modules here are verified.
+		if err := s.plexus.apply(); err != nil {
+			log.Printf("Plexus: %v", err)
+		}
 	}()
 	go s.pollModuleStatus()
 
@@ -1432,6 +1438,7 @@ func (s *Server) setupRoutes(webFS fs.FS) {
 	// passthrough it carves out of: both of its patterns are strictly more
 	// specific than "/v1/", so every other engine path keeps its handler.
 	s.setupProviderRoutes()
+	s.registerPlexusRoutes()
 
 	// Pass Dexus native API through to the embedded engine
 	s.mux.HandleFunc("GET /api/v1/health", func(w http.ResponseWriter, r *http.Request) {

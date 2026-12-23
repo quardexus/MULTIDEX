@@ -373,7 +373,8 @@ func (s *Server) mcpPublishesCapability(app, name string, stack map[string]bool)
 	}
 	// Native platform orchestration is outside this module-development surface.
 	// mdx only supplies shared UI language metadata required by module authors.
-	if s.appRegistry.IsVirtual(app) && app != "mdx" {
+	// plexus is there while the owner has it on; authorizeMCPPlexus limits what a client may do on a device.
+	if s.appRegistry.IsVirtual(app) && app != "mdx" && app != "plexus" {
 		return false
 	}
 	view, ok := s.appRegistry.Capability(app, name)

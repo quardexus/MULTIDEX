@@ -303,6 +303,23 @@ Both shell conversations (`/sessions/{id}`) and module-owned agent instances (`/
 | `GET` / `PUT` | `/api/v1/p2p/exports/{fingerprint}` | Manage capability bus exports per peer |
 | `POST` | `/api/v1/p2p/bus/registry` & `/api/v1/p2p/bus/call` | Peer-authenticated cross-instance bus discovery and invocation |
 
+### Plexus
+
+Owner-only, like the other settings. `{contour}` is a contour id from `GET /api/v1/plexus/`.
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` / `PUT` | `/api/v1/plexus/settings` | `enabled`, `port`, `host` (address to listen on, empty for all), `device`, model rules `current` and `background`; answers `running` and `error` |
+| `GET` | `/api/v1/plexus/` | Contours with devices, orders, tasks and errors; connections; devices that ask to join. `503` while Plexus is off |
+| `POST` | `/api/v1/plexus/found`, `/join`, `/join/cancel` | Create a contour, ask for admission with an invitation, give up asking |
+| `POST` | `/api/v1/plexus/requests/admit`, `/requests/refuse` | Answer a device that asks to join |
+| `POST` | `/api/v1/plexus/links`, `/links/remove` | Addresses to connect to |
+| `POST` | `/api/v1/plexus/contours/{contour}/{action}` | `invite`, `configure`, `accept`, `expel`, `permit`, `hand`, `leave`, `loss`, `approve`, `decide`, `recall`, `order`, `tasks/cancel` |
+| `GET` | `/api/v1/plexus/contours/{contour}/tasks/{task}`, `/contours/{contour}/history` | Saved steps of a task, past orders |
+| `POST` | `/api/v1/plexus/tools/{tool}` | The tools of the `plexus` application as the owner: `devices`, `look`, `act`, `order`, `recall`, `send_app`, `give_task`, `task`, `cancel_task` |
+
+The `plexus_changed` event of `/api/v1/events` says that the picture changed.
+
 ---
 
 ## 9. Security, Secrets & Optional Profile

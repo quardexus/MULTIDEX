@@ -232,6 +232,7 @@ func (s *Server) Shutdown() {
 		}
 		cancel()
 	}
+	s.plexus.close() // other devices must not act on a host that is going down
 	s.closeMCPDevelopment()
 	s.closeStackManager()
 	s.appBuildMigration.cancel()

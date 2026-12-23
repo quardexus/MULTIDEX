@@ -3,6 +3,10 @@
 package api
 
 import (
+	"encoding/json"
+	"slices"
+	"strings"
+
 	"github.com/quardexus/multidex/internal/agent"
 	"github.com/quardexus/multidex/internal/appbus"
 	"github.com/quardexus/multidex/internal/config"
@@ -60,6 +64,10 @@ func mcpNativePermission(name string, args map[string]interface{}) string {
 		return mcpHostPermission(name, args)
 	}
 }
+
+// mcpInstallsStacks need the group of development besides the one to install.
+var mcpInstallsStacks = []string{"stacks.prepare", "stacks.register", "stacks.update", "stacks.import"}
+
 func (s *Server) authorizeMCPNative(name string, args map[string]interface{}) *agent.ToolError {
 	group := mcpNativePermission(name, args)
 	if group == "" {
@@ -68,7 +76,7 @@ func (s *Server) authorizeMCPNative(name string, args map[string]interface{}) *a
 	if denied := s.requireMCPPermission(group); denied != nil {
 		return denied
 	}
-	if name == "stacks.prepare" || name == "stacks.register" || name == "stacks.update" || name == "stacks.import" {
+	if slices.Contains(mcpInstallsStacks, name) {
 		if denied := s.requireMCPPermission("development"); denied != nil {
 			return denied
 		}
@@ -82,6 +90,37 @@ func (s *Server) authorizeMCPNative(name string, args map[string]interface{}) *a
 	}
 	return nil
 }
+
+// authorizeMCPPlexus asks for the group the same work needs on this device: a
+// switched off group must not be reached through another device.
+func (s *Server) authorizeMCPPlexus(tool string, in plexusCall) *agent.ToolError {
+	group := "app_api"
+	switch tool {
+	case "look", "act":
+		args := map[string]interface{}{}
+		_ = json.Unmarshal(in.Args, &args)
+		if group = mcpNativePermission(in.Tool, args); strings.HasPrefix(in.Tool, "schedules.") {
+			group = "main_agent"
+		}
+		if in.Tool == plexusToolApps {
+			group = "read"
+		}
+		if group == "" {
+			return &agent.ToolError{Code: "invalid_args", Message: "This tool is not available on other devices"}
+		}
+		if slices.Contains(mcpInstallsStacks, in.Tool) {
+			if denied := s.requireMCPPermission("development"); denied != nil {
+				return denied
+			}
+		}
+	case "send_app":
+		group = "install"
+	case "give_task", "cancel_task":
+		group = "main_agent"
+	}
+	return s.requireMCPPermission(group)
+}
+
 func (s *Server) mcpBusAuthorization(app, tool string) *appbus.CallError {
 	if denied := s.requireMCPPermission("app_api"); denied != nil {
 		return &appbus.CallError{Code: denied.Code, Message: denied.Message, Hint: denied.Hint}
@@ -111,7 +150,7 @@ func (s *Server) mcpToolAllowed(alias string) bool {
 	return false
 }
 func (s *Server) mcpNativeToolVisible(name string) bool {
-	if name == "stacks.prepare" || name == "stacks.register" || name == "stacks.update" || name == "stacks.import" {
+	if slices.Contains(mcpInstallsStacks, name) {
 		return s.mcpPermissionAllowed("development") && s.mcpPermissionAllowed("install")
 	}
 	if name == "host.call" {

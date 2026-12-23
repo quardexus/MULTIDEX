@@ -29,7 +29,7 @@ function setText(node, text) {
 // the computed style, which Chromium rounds to six digits; the margin that
 // pins the dialog is taken from where a zero margin puts it, so the phone
 // layout's own top placement still holds.
-function keepOnWholePixels(dialog, body, description, parts) {
+export function keepOnWholePixels(dialog, body, description, parts) {
   const place = () => {
     if (!dialog.open) return;
     dialog.style.marginTop = dialog.style.marginLeft = description.style.paddingBottom = body.style.paddingBottom = '';

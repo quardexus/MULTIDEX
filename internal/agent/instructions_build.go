@@ -302,7 +302,7 @@ const rootBudgetBytes = 7168
 // rendered from their pinned flow profile; a native CLI session, which keeps
 // the system text it started with, receives the current root once when the
 // version it last received differs (native_host_policy.go).
-const rootVersion = 5
+const rootVersion = 6
 
 func toolsSystemForMode(base, mode string) string {
 	return toolsSystemForModeWithLimit(base, mode, 0)
@@ -485,7 +485,7 @@ func readDevelopmentInstruction(topic, mode string) (json.RawMessage, error) {
 		path, version = "instructions/"+strings.ReplaceAll(topic, "/", "-")+"-v8.md", "r8-"+topic+"/1"
 		switch topic {
 		case "features":
-			version = "r8-features/3"
+			version = "r8-features/4"
 		case "features/building":
 			version = "r8-features/building/2"
 		case "features/automation":

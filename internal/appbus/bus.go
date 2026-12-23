@@ -31,6 +31,10 @@ const (
 	MaxEventBytes  = 64 << 10
 )
 
+// UnusableResult begins the message of a tool_error after a tool that did its
+// work and answered something the caller cannot get.
+const UnusableResult = "tool returned a result that"
+
 type CallRequest struct {
 	To        string                 `json:"to"`
 	Tool      string                 `json:"tool"`
@@ -558,8 +562,8 @@ func (b *Bus) Call(ctx context.Context, principal string, request CallRequest) C
 		}
 	} else if b.virtualCall != nil && b.registry.IsVirtual(target) {
 		dispatched = true
-		if target == "providers" && (request.Tool == "agent" || request.Tool == "infer") {
-			// A long model call must not hold the identity gate; its result is revalidated.
+		if target == "plexus" || target == "providers" && (request.Tool == "agent" || request.Tool == "infer") {
+			// A long wait for a model or another device must not hold the identity gate; its result is revalidated.
 			releaseIdentity()
 			identityHeld = false
 			response = b.virtualCall(ungatedCallCtx, principal, target, request.Tool, request.Args)
@@ -608,14 +612,14 @@ func (b *Bus) Call(ctx context.Context, principal string, request CallRequest) C
 	if response.OK {
 		rawResult, marshalErr := json.Marshal(response.Result)
 		if marshalErr != nil {
-			response = failure("tool_error", "tool returned a result that is not JSON encodable", "", "repair the target application handler")
+			response = failure("tool_error", UnusableResult+" is not JSON encodable", "", "repair the target application handler")
 		} else if len(rawResult) > MaxResultBytes {
 			response = failure("result_too_large", "tool result exceeds 128 KB", "", "return a smaller value or an object reference")
 		}
 	}
 	if response.OK {
 		if _, err := appcontract.ApplyDefaultsAndValidate(view.Tool.Output, response.Result); err != nil {
-			response = failure("tool_error", "tool returned a result that violates its declared output", "", "repair the target application contract or handler")
+			response = failure("tool_error", UnusableResult+" violates its declared output", "", "repair the target application contract or handler")
 		}
 	}
 	if request.Meta.DedupKey != "" && response.OK {

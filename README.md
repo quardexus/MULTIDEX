@@ -31,6 +31,7 @@
 - **GUI MCP Adapter**: turn installed local applications and their open UI frames into structured capabilities for external MCP clients (revisions `2025-03-26` through `2026-07-28`) and the built-in AI panel — governed by 8 operator-controlled permission groups and explicit action approvals.
 - **Multi-Provider AI Agent & In-App Builder**: connect cloud and local LLMs (OpenAI, Anthropic, Gemini, Ollama, LM Studio, OpenRouter, Groq, Mistral, DeepSeek, xAI, Together, Perplexity, built-in WebGPU Bonsai/WaveCut) or native coding-agent CLIs via [AgentKit](https://github.com/quardexus/agentkit) (Claude Code, Codex, Antigravity, Cursor); create, edit, version (Git), and package new apps across 10 managed stacks without polluting global `PATH`.
 - **One Self-Contained Native Binary**: runs as a desktop WebView GUI, terminal pseudographic console (`--console` / `--tui`), foreground HTTP server (`--server`), or detached daemon (`--daemon` / `-d`) with an in-process [Dexus](https://github.com/quardexus/dexus) engine.
+- **Plexus, Your Devices as One**: join your computers into a contour without a server; the agent sees and acts on all of them, and work goes on when the network breaks apart. Off by default.
 - **Local-First Security & P2P Sharing**: loopback-only by default, OS key-store sealed secrets (Windows Credential Manager, macOS Keychain, Linux Secret Service), encrypted secret transfer files, mandatory Ed25519 package signatures, and peer-to-peer `.qbox` catalog sharing.
 
 > See **[Features & UI Guide](docs/FEATURES.md)** for a full walkthrough of every screen and capability, and **[HTTP, SSE & MCP API Reference](docs/API.md)** for the complete endpoint catalog.
@@ -46,7 +47,7 @@
   - **macOS**: Xcode Command Line Tools (`xcode-select --install`)
   - **Linux**: `build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev`
 
-Go resolves the pinned [Dexus](https://github.com/quardexus/dexus) (`v0.3.16`) and [AgentKit](https://github.com/quardexus/agentkit) (`v0.1.19`) modules directly from [`go.mod`](go.mod) with no local workspace required.
+Go resolves the pinned [Dexus](https://github.com/quardexus/dexus) (`v0.4.0`) and [AgentKit](https://github.com/quardexus/agentkit) (`v0.1.19`) modules directly from [`go.mod`](go.mod) with no local workspace required.
 
 ### Run from Source
 

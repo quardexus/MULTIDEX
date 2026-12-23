@@ -45,10 +45,15 @@ export function conversationProviderGroups(state, translate = t) {
       shortLabel: `${name} · CLI`,
       models: Boolean(a.models_supported ?? ['codex', 'claude', 'agy'].includes(a.id)), meta: a};
   });
+  const devices = (state?.devices || []).map(({id, name, device, online, model}) => ({
+    id, label: `${name} · ${device}`, unavailable: !online,
+    models: !String(model?.route).startsWith('builtin:'), meta: {device, route: model?.route},
+  }));
   return [
     {label: translate('agent.builtin', 'Internal'), entries: internal},
     {label: translate('agent.group_api', 'API providers'), entries: providers},
     {label: 'CLI · Terminal', entries: agents},
+    ...(devices.length ? [{label: translate('agent.group_devices', 'Other devices'), entries: devices}] : []),
   ];
 }
 

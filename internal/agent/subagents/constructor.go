@@ -25,7 +25,7 @@ func ProviderMode(provider string) Mode {
 		return ""
 	}
 	switch kind {
-	case "api", "builtin", "local":
+	case "api", "builtin", "local", "device":
 		return Own
 	case "cli":
 		return External
