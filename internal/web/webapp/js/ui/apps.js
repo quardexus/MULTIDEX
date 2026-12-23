@@ -126,6 +126,7 @@ export function initAppsSection() {
     if (typeof name !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name) || appFramesDisposed || missingFrameRequests.has(name)) return;
     const entry = openApps.get(name);
     if (!entry) { void recoverMissingAppFrame(name); return; }
+    if (entry.replaceLoad) return;   // its new page is still loading
     if (entry.background || appFrameSessionRetired(payload.name)) reloadAppView(payload.name);
     else wakeAppFrame(payload.name);
   });
@@ -1969,7 +1970,10 @@ export async function openInstalledApp(name, options = {}) {
   }
 }
 
-async function waitForAppFrame(entry, timeoutMs = 15_000) {
+// A page can need minutes on a busy computer or a slow network.
+const FRAME_LOAD_TIMEOUT_MS = 180_000;
+
+async function waitForAppFrame(entry, timeoutMs = FRAME_LOAD_TIMEOUT_MS) {
   if (!entry?.iframe) return Promise.reject(new Error('App frame is unavailable'));
   const name = entry.iframe.dataset.appName;
   // A tool arriving during the debounce or the slower capability mint must
@@ -2022,8 +2026,10 @@ function reloadAppFrame(entry, { ifUnowned = false } = {}) {
     entry.loaded = false;
     const bridge = getAppDebugBridgeRevision(entry.iframe);
     entry.lastURL = publicAppFrameURL(setAppFrameSource(entry.iframe, nextURL));
-    await loaded;
-    if (entry.debug) await waitForAppDebugBridge(entry.iframe, bridge);
+    try {
+      await Promise.race([loaded, new Promise(resolve => { entry.replaceLoad = resolve; })]);
+    } finally { entry.replaceLoad = null; }
+    if (entry.debug && entry.loaded) await waitForAppDebugBridge(entry.iframe, bridge);
     return { reloaded: true, url: entry.lastURL };
   });
 }
@@ -2034,7 +2040,7 @@ function reloadAppForDebug(entry) {
   return reloadAppFrame(entry);
 }
 
-function waitForNextFrameLoad(entry, timeoutMs = 15_000) {
+function waitForNextFrameLoad(entry, timeoutMs = FRAME_LOAD_TIMEOUT_MS) {
   return waitForFrameLoad(entry, timeoutMs, 'Timed out waiting for the app to reload');
 }
 
@@ -2161,6 +2167,7 @@ export function reloadAppView(name) {
   clearTimeout(entry.reloadTimer);
   entry.reloadTimer = window.setTimeout(() => {
     entry.reloadTimer = 0;
+    entry.replaceLoad?.();   // a page that is still loading is outdated now
     void reloadAppFrame(entry).catch(error => {
       if (error?.name !== 'AbortError' && !reportDependencyError(error)) showToast(`Reload failed: ${formatFriendlyError(error, t)}`, 'error');
     });
