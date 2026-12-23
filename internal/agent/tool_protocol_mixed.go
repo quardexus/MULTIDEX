@@ -81,7 +81,8 @@ func scanMixedToolControl(text string, visit func(start, end int)) bool {
 					continue
 				}
 				end = i + mixedJSONSpan(rest[i:])
-				control = line[i] == '{' && mixedToolMarker(rest[i:end])
+				control = line[i] == '{' && (mixedToolMarker(rest[i:end]) ||
+					strings.TrimSpace(rest[end:]) == "" && findNamelessCall(text[:len(text)-len(rest)+i], rest[i:end]) != nil)
 				if !control && !json.Valid([]byte(rest[i:end])) {
 					proseEnd = len(text) - len(rest) + end
 					i++
@@ -175,6 +176,11 @@ func extractTrailingToolControl(text, mode string) (string, *ToolRequest, bool) 
 		return "", nil, false
 	}
 	req, err := parseToolReplyForMode(text[s.start:s.end], mode)
+	if err == nil && req == nil {
+		if call := findNamelessCall(text[:s.start], text[s.start:s.end]); call != nil {
+			req = call.request("", false)
+		}
+	}
 	if err != nil || req == nil {
 		return "", nil, false
 	}
@@ -286,7 +292,7 @@ func toolStepCommentary(step ToolStep) string {
 		return commentary
 	}
 	if step.CommentaryTruncated && step.Reply != "" && !step.ReplyTruncated {
-		if commentary, _, ok := extractTrailingToolControl(step.Reply, memoryAutoToolsMode); ok {
+		if commentary := trailingCallCommentary(step.Reply, memoryAutoToolsMode); commentary != "" {
 			return commentary
 		}
 	}

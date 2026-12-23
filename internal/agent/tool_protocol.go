@@ -107,6 +107,9 @@ func parseToolReplyForMode(reply, mode string) (*ToolRequest, error) {
 			if _, req, ok := extractTrailingToolControl(text, mode); ok {
 				return req, nil
 			}
+			if _, call := trailingNamelessCall(text); call != nil {
+				return nil, call
+			}
 			return nil, fmt.Errorf("tool control was mixed with ordinary text; nothing was executed. If you intend to call a tool, return one complete tool_call JSON object as the entire reply, without commentary. If you are explaining or quoting a call, put the example in a code fence")
 		}
 		return nil, nil
@@ -121,6 +124,10 @@ func parseToolReplyForMode(reply, mode string) (*ToolRequest, error) {
 	if hasAutomaticMemory(mode) && err == nil && ok {
 		if req, matched := parseFunctionWrapperEnvelope(text, int(dec.InputOffset()), object, fenced, mode); matched {
 			return req, nil
+		}
+		if !fenced && namelessActivity(object) && strings.TrimSpace(text[dec.InputOffset():]) == "" {
+			args, err := json.Marshal(object)
+			return &ToolRequest{Name: "activity.set", Args: args}, err
 		}
 	}
 	// A complete envelope may put type after a duplicate key. Recognise the

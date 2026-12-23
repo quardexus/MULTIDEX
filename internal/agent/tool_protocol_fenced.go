@@ -14,6 +14,11 @@ import (
 // silently ending that work. Only a subsequent standalone reply can execute.
 func parseToolReplyForTurn(reply, mode string, conv *conversation, run *activeTurn) (*ToolRequest, error) {
 	request, err := parseToolReplyForMode(reply, mode)
+	if err != nil && conv != nil && run != nil {
+		if named := settleNamelessCall(err, liveReasoning(conv, run), lastStep(conv, run), mode); named != nil {
+			return named, nil
+		}
+	}
 	if request != nil || err != nil || !hasAutomaticMemory(mode) || conv == nil || run == nil || !hasFencedToolControl(reply) {
 		return request, err
 	}

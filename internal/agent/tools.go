@@ -440,7 +440,7 @@ func (s *Service) runTools(ctx context.Context, conv *conversation, run *activeT
 				// from Reply without doubling a potentially large journal record.
 				step.Commentary, step.CommentaryTruncated = clipUTF8(mixedToolCommentary(result.Text), viewFieldBytes)
 			} else if request != nil && parseErr == nil {
-				if commentary, _, ok := extractTrailingToolControl(result.Text, turn.Mode); ok && commentary != "" {
+				if commentary := trailingCallCommentary(result.Text, turn.Mode); commentary != "" {
 					step.Commentary, step.CommentaryTruncated = clipUTF8(commentary, viewFieldBytes)
 				}
 			}
