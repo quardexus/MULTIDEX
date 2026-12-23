@@ -421,7 +421,7 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
       // A native picker keeps the names it listed: only the facts failed.
       paintModels(cached || (listing ? catalogs.peekNames(selection.provider) : null) ||
         (inheritedModel ? {models: [preferred, entry.meta.model].filter(Boolean)} : null));
-      report(formatFriendlyError(error, t));
+      report(`${entry.shortLabel || entry.label}: ${formatFriendlyError(error, t)}`);
     }
     if (disposed || epoch !== revision) return getSelection();
     // A refresh of the same route (focus, including the picker's own focus
