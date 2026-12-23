@@ -94,6 +94,8 @@
   .store-source-row { flex-wrap: wrap; }
   .store-source-row .input { flex-basis: 180px; }
   .btn, .btn--sm { min-height: 40px; height: auto; }
+  .btn-download:not(.package-save-status) { width: 40px; }
+  .modules-pager .btn { min-width: 40px; }
   #btn-install-dex { top: 0; }
   /* The Library search and Install .qbox fill their row; the field stops at 360 px. */
   .apps-header-actions { flex: 1 1 auto; flex-wrap: wrap; justify-content: flex-end; }

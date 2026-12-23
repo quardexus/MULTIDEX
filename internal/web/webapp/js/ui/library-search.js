@@ -33,16 +33,56 @@ function cardTexts(card) {
   return [card.querySelector('.app-card-name')?.textContent, name, getModuleMetadata(name)?.description];
 }
 
-export function filterEngineRows(container, query, textsOf) {
+export const ENGINE_PAGE_SIZE = 15;
+
+// Shows one page of the matching rows; a page that no longer exists gives way to the last one.
+export function filterEngineRows(container, query, textsOf, page = 1) {
   const needle = normalizeSearchText(query);
   const rows = [...(container?.querySelectorAll('.module-row') || [])];
-  let shown = 0;
+  const matches = rows.filter(row => !needle || textsOf(row).some(text => normalizeSearchText(text).includes(needle)));
+  const pages = Math.max(1, Math.ceil(matches.length / ENGINE_PAGE_SIZE));
+  const current = Math.min(page, pages);
+  const visible = matches.slice((current - 1) * ENGINE_PAGE_SIZE, current * ENGINE_PAGE_SIZE);
   for (const row of rows) {
-    const match = !needle || textsOf(row).some(text => normalizeSearchText(text).includes(needle));
-    row.classList.toggle('hidden', !match);
-    if (match) shown += 1;
+    row.classList.toggle('hidden', !visible.includes(row));
+    row.classList.toggle('module-row--last', row === visible.at(-1));
   }
-  return {total: rows.length, shown};
+  return {total: rows.length, shown: matches.length, page: current, pages};
+}
+
+// Rows of the other pages are not displayed; where there is room, the columns keep their places when the page changes.
+function keepColumnWidths(table) {
+  const heads = [...table.querySelectorAll('thead th')];
+  if (heads[0].style.width || table.querySelectorAll('.module-row').length <= ENGINE_PAGE_SIZE) return;
+  table.style.width = 'max-content';
+  const widths = heads.map(head => head.getBoundingClientRect().width);
+  table.style.width = '';
+  heads.forEach((head, i) => { if (widths[i]) head.style.width = `${Math.ceil(widths[i])}px`; });
+}
+
+const pageArrow = points => `<button type="button" class="btn btn--sm"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="12" height="12" aria-hidden="true"><polyline points="${points}"/></svg></button>`;
+
+function paintEnginePager(pager, page, pages) {
+  if (!pager) return;
+  pager.classList.toggle('hidden', pages < 2);
+  if (pages < 2) return;
+  pager.setAttribute('aria-label', t('modules.pages', 'Pages'));
+  if (pager.childElementCount !== pages + 2) {
+    const numbers = Array.from({length: pages}, (_, i) => `<button type="button" class="btn btn--sm"><span>${i + 1}</span></button>`);
+    pager.innerHTML = [pageArrow('15 18 9 12 15 6'), ...numbers, pageArrow('9 18 15 12 9 6')].join('');
+  }
+  [...pager.children].forEach((button, i) => {
+    const target = i === 0 ? page - 1 : i > pages ? page + 1 : i;
+    button.dataset.page = target;
+    button.disabled = target < 1 || target > pages;
+    if (i > 0 && i <= pages) {
+      if (i === page) button.setAttribute('aria-current', 'page'); else button.removeAttribute('aria-current');
+      return;
+    }
+    const label = i ? t('modules.page_next', 'Next page') : t('modules.page_prev', 'Previous page');
+    button.title = label;
+    button.setAttribute('aria-label', label);
+  });
 }
 
 function rowTexts(row) {
@@ -61,19 +101,30 @@ export function initEngineSearch() {
   const clear = document.getElementById('modules-search-clear');
   const list = document.getElementById('modules-list');
   const noMatch = document.getElementById('modules-no-match');
+  const pager = document.getElementById('modules-pager');
   if (!input || !list) return;
+  let page = 1;
   const apply = () => {
-    const {total, shown} = filterEngineRows(list, input.value, rowTexts);
+    const table = list.querySelector('.modules-table');
+    if (table) keepColumnWidths(table);
+    const {total, shown, pages, ...found} = filterEngineRows(list, input.value, rowTexts, page);
+    page = found.page;
+    paintEnginePager(pager, page, pages);
     clear?.classList.toggle('hidden', !input.value);
     list.classList.toggle('hidden', total > 0 && shown === 0);
     noMatch?.classList.toggle('hidden', !total || shown > 0);
   };
-  const reset = () => { input.value = ''; apply(); };
+  const search = () => { page = 1; apply(); };
+  const reset = () => { input.value = ''; search(); };
   const label = () => {
     input.setAttribute('aria-label', t('modules.search_placeholder', 'Search modules'));
     clear?.setAttribute('aria-label', t('modules.search_clear', 'Clear search'));
   };
-  input.addEventListener('input', apply);
+  pager?.addEventListener('click', event => {
+    const button = event.target.closest('button[data-page]');
+    if (button) { page = Number(button.dataset.page); apply(); }
+  });
+  input.addEventListener('input', search);
   input.addEventListener('keydown', event => {
     if (event.key !== 'Escape' || !input.value) return;
     event.preventDefault();

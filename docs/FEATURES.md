@@ -73,7 +73,7 @@ On desktop viewports, open application tabs can be tiled side-by-side or stacked
 
 Multidex embeds the [Dexus](https://github.com/quardexus/dexus) runtime in-process — no external orchestrator daemon is required.
 
-- **Dexus Engine View**: displays a live table of every installed module (`Module`, `Status`, `Version`, `Port`, `PID`, `Auto`) with one-click **Start**, **Stop**, **API** (declared tools/skills/events), **Permissions** (with pending request badge), **Logs**, and **Versions**.
+- **Dexus Engine View**: displays a live table of every installed module (`Module`, `Status`, `Version`, `Port`, `PID`, `Auto`) with one-click **Start**, **Stop**, **API** (declared tools/skills/events), **Permissions** (with pending request badge), **Logs**, **Versions**, and a download button that saves the active version as `.qbox`. The table shows 15 modules per page.
 - **Immutable Version Archive (**Versions**)**:
   - Lists every locally archived version with channel and size.
   - **Use this version**: verifies and activates an older or newer archived `.qbox`, preserving user configuration and restarting the module if running.
@@ -175,7 +175,7 @@ Inter-application and agent tool calls flow through Multidex's capability bus (`
 
 - **Remote Store** (**Dexus Engine → Remote Store**): loads signed application catalogs from the configured store URL (default `https://multidex.quardexus.com`), displays OS/architecture compatibility, runtime mode, source availability, and declared API, and offers **Install**, **Update**, or **Add OS support** (pulls source-bearing releases into an agent build chat for the current OS).
 - **Cryptographic Verification**: every remote install verifies the catalog signature, archive SHA-256 digest, and package publisher Ed25519 signature. Unknown sources prompt *"Unknown software source"* (**Install once** or **Add source to allowed and install**). App updates are strictly manual.
-- **Peer-to-Peer App Sharing** (**Dexus Engine → Sharing**): disabled by default (**Allow app sharing**). When enabled, exposes selected installed `.qbox` packages via a local catalog URL that another Multidex instance can load through **Remote Store → Load catalog** (requires **Only localhost** to be off for LAN access). Each instance has a unique node key for peer identification.
+- **Peer-to-Peer App Sharing** (**Dexus Engine → Sharing**): disabled by default (**Allow app sharing**). When enabled, the module table gets a **Sharing** column with a checkbox per app, and the checked apps are offered as `.qbox` packages via a local catalog URL that another Multidex instance can load through **Remote Store → Load catalog** (requires **Only localhost** to be off for LAN access). Each instance has a unique node key for peer identification.
 
 ---
 

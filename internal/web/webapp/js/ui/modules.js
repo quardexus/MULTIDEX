@@ -7,6 +7,7 @@ import { waitForModuleStatus, waitForModuleStopped, MODULE_READY_TIMEOUT_MS, req
 import { clearPending, effectiveState, hasPending, reconcilePending, setPending, setVerifyRunning } from './module-state.js';
 import { getModuleIcon, openAppAPIModal, openVersionsModal } from './apps.js';
 import { getModuleMetadata, moduleDisplayName } from './module-metadata.js';
+import { bindModuleSharing, paintModuleSharing } from './module-sharing.js';
 import { currentModuleStatus, readModuleStatus } from './module-status.js';
 import { openAppPermissionsModal, refreshPermissionButtons } from './app-permissions.js';
 import { formatFriendlyError } from './friendly-errors.js';
@@ -69,6 +70,8 @@ function refreshModuleLabels() {
     const version = row.querySelector('.module-cell-version');
     const versionText = metadata.version ? `v${metadata.version}` : '—';
     if (version && version.textContent !== versionText) version.textContent = versionText;
+    const download = row.querySelector('.btn-download');
+    if (download) for (const name of ['title', 'aria-label']) download.setAttribute(name, downloadLabel(metadata));
   });
   if (currentLogsModule) renderLogsTitle();
 }
@@ -103,7 +106,7 @@ function renderModules(modules) {
 <table class="modules-table">
   <thead>
     <tr>
-      <th>${t('engine.col_module', 'Module')}</th><th>${t('engine.col_status', 'Status')}</th><th>${t('engine.col_version', 'Version')}</th><th>${t('engine.col_port', 'Port')}</th><th>${t('engine.col_pid', 'PID')}</th><th>${t('engine.col_auto', 'Auto')}</th><th class="modules-table-actions">${t('engine.col_actions', 'Actions')}</th>
+      <th>${t('engine.col_module', 'Module')}</th><th>${t('engine.col_status', 'Status')}</th><th>${t('engine.col_version', 'Version')}</th><th>${t('engine.col_port', 'Port')}</th><th>${t('engine.col_pid', 'PID')}</th><th>${t('engine.col_auto', 'Auto')}</th><th class="modules-table-actions">${t('engine.col_actions', 'Actions')}</th><th class="module-cell-sharing" title="${esc(t('sharing.shared_apps_desc', 'Toggle which archived apps are offered to other instances. Only enabled apps appear in your public catalog.'))}">${t('sharing.title', 'Sharing')}</th>
     </tr>
   </thead>
   <tbody>${modules.map(m => moduleRowHTML(m)).join('')}</tbody>
@@ -118,8 +121,10 @@ function renderModules(modules) {
     row.querySelector('.btn-permissions')?.addEventListener('click', event => openAppPermissionsModal(m.name,event.currentTarget));
     row.querySelector('.btn-logs') ?.addEventListener('click', () => openLogsModal(m.name));
     row.querySelector('.btn-versions')?.addEventListener('click', () => openVersionsModal(m.name));
+    bindModuleSharing(row);
   });
 
+  paintModuleSharing();
   refreshPermissionButtons();
   updateCounters();
 }
@@ -128,6 +133,10 @@ function renderModules(modules) {
 // values stay natural-case; an unknown status falls back to the raw id.
 function statusLabel(status) {
   return t(`engine.status_${status}`, status.toUpperCase());
+}
+
+function downloadLabel(m) {
+  return `${t('engine.btn_download', 'Download')}${m.version ? ` v${m.version}` : ''} (.qbox)`;
 }
 
 function moduleRowHTML(m) {
@@ -145,6 +154,7 @@ function moduleRowHTML(m) {
     ? '<span class="auto-dot" title="Autostart enabled">●</span>'
     : '<span class="auto-off">—</span>';
   const permissions = esc(t('engine.btn_permissions', 'Permissions'));
+  const download = esc(downloadLabel(m));
   const pendingPermissions = m.api?.pending_permissions ?? m.api?.pending_consents ?? 0;
 
   return `
@@ -163,8 +173,10 @@ function moduleRowHTML(m) {
       <button class="btn btn--sm btn-permissions" data-module="${esc(m.name)}" data-i18n-title="engine.btn_permissions" title="${permissions}"><span class="btn-label" data-i18n="engine.btn_permissions">${permissions}</span><span class="permission-count"${pendingPermissions > 0 ? '' : ' hidden'}>${esc(pendingPermissions)}</span></button>
       <button class="btn btn--sm btn-logs"><span class="btn-label">${t('engine.btn_logs', 'Logs')}</span></button>
       <button class="btn btn--sm btn-versions"${isBusy ? ' disabled' : ''}><span class="btn-label">${t('engine.btn_versions', 'Versions')}</span></button>
+      <button class="btn btn--sm btn-download" data-app="${esc(m.name)}" title="${download}" aria-label="${download}"${isBusy ? ' disabled' : ''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></button>
     </div>
   </td>
+  <td class="module-cell-sharing"><input type="checkbox" class="module-share" data-app="${esc(m.name)}" aria-label="${esc(`${t('sharing.title', 'Sharing')}: ${moduleDisplayName(m)}`)}"></td>
 </tr>`;
 }
 

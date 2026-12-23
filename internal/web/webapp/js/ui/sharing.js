@@ -1,12 +1,12 @@
 import { api, listen } from '../api.js';
 import {choosePackageExecution} from './module-execution.js';
-import { savePackageResponse, getPackageSaveState, requestPackageSaveStatus, createPackageSaveFeedback } from './package-save.js';
 import { bindText, t, unbindText } from '../i18n.js';
 import { esc, formatName } from '../util.js';
 import { showToast } from '../components/toast.js';
 import { getModuleIcon, groupModuleEntries, loadApps, moduleTypeTitle, scheduleModuleIconRefresh } from './apps.js';
 import { renderAppBadges, appCompatibility } from './badges.js';
 import { moduleDisplayName, moduleMetadataSnapshot } from './module-metadata.js';
+import { setModuleSharing } from './module-sharing.js';
 import { bindPublisherName, bindPublisherVerification } from './publisher-label.js';
 import { formatFriendlyError } from './friendly-errors.js';
 
@@ -120,7 +120,7 @@ export async function loadSharing() {
     const enabled = document.getElementById('sharingEnabledSetting');
     if (enabled) enabled.checked = !!currentSharing.enabled;
 
-    renderSharedApps(currentSharing.apps || [], !!currentSharing.enabled, currentSharing.groups || []);
+    setModuleSharing(currentSharing);
 
     _defaultStoreUrl = currentSharing.default_store_url || '';
     applyStoreSource();
@@ -376,114 +376,6 @@ async function savePeerExport(button) {
     _peerExportWrites--;
     button.disabled = false;
     flushPeerExportRefresh();
-  }
-}
-
-function renderSharedApps(apps, sharingEnabled, groups) {
-  const list = document.getElementById('sharing-apps-list');
-  if (!list) return;
-
-  if (!apps.length) {
-    list.classList.remove('module-groups-host');
-    list.innerHTML = `<div style="color:var(--muted);font-family:Rajdhani,sans-serif;font-size:13px">${t('sharing.no_archived', 'No archived apps yet — install an app to make it shareable.')}</div>`;
-    return;
-  }
-
-  const row = (app) => {
-    const label = esc(moduleDisplayName(app));
-    const archived = app.archived !== false;
-    const exportLabel = app.installed_version ? `Export installed v${app.installed_version} (.qbox)` : 'Export .qbox';
-    const exportBtn = archived
-      ? `<button class="btn btn--sm share-app-export" data-app="${esc(app.name)}" title="${esc(exportLabel)}" aria-label="${esc(exportLabel)}">
-           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-         </button>`
-      : '';
-    const control = archived
-      ? `<input type="checkbox" class="share-app-toggle" data-app="${esc(app.name)}" ${app.shared ? 'checked' : ''} ${sharingEnabled ? '' : 'disabled'} title="Share this app with other instances">`
-      : `<span class="badge" title="Package not archived yet — reinstall to archive it">not packaged</span>`;
-    return `
-      <div class="info-row" style="align-items:center">
-        <span class="info-label" style="display:flex;align-items:center;gap:8px">
-          <span style="display:inline-flex;width:18px;height:18px">${getModuleIcon(app.name, app.version)}</span>
-          ${label}
-          ${app.version ? `<span class="app-card-version-value">v${esc(app.version)}</span>` : ''}
-        </span>
-        <span style="display:inline-flex;align-items:center;gap:10px">
-          ${exportBtn}
-          ${control}
-        </span>
-      </div>`;
-  };
-
-  // Same headings as the Modules section, custom groups included.
-  const sections = groupModuleEntries(apps, groups);
-  list.classList.add('module-groups-host');
-  list.innerHTML = sections.map(({ group, title, entries }) => `
-    <section class="module-group" data-group="${esc(group.id)}">
-      <div class="module-group-heading">
-        <span>${esc(title)}</span>
-        <span class="module-group-count">${entries.length}</span>
-      </div>
-      ${entries.map(row).join('')}
-    </section>
-  `).join('');
-
-  if (!sharingEnabled) {
-    list.insertAdjacentHTML('afterbegin',
-      '<div style="color:var(--muted);font-family:Rajdhani,sans-serif;font-size:12px;margin-bottom:8px">Enable "Allow app sharing" above to publish these apps.</div>');
-  }
-
-  list.querySelectorAll('.share-app-toggle').forEach((toggle) => {
-    toggle.addEventListener('change', () => toggleAppShared(toggle));
-  });
-  list.querySelectorAll('.share-app-export').forEach((btn) => {
-    btn.addEventListener('click', () => exportApp(btn));
-  });
-}
-
-async function exportApp(btn) {
-  const name = btn.dataset.app;
-  if (getPackageSaveState()?.blocked) {
-    requestPackageSaveStatus(); showToast(t('package_save.busy'), 'warning'); return;
-  }
-  const showResult = saved => {
-    if (saved.state === 'completed') showToast(`${formatName(name)}: ${t('package_save.completed')}`, 'success');
-    else if (saved.state === 'requested') showToast(t('package_save.requested'), 'info');
-    else if (saved.state === 'unknown') showToast(t('package_save.unknown'), 'warning');
-    else if (saved.state === 'failed') showToast(`${t('package_save.failed')}: ${saved.code}`, 'error');
-  };
-  const feedback = createPackageSaveFeedback(btn, {
-    setBusy: busy => { btn.disabled = busy; }, onLateResult: showResult,
-    refreshLabel: t('modal.refresh'), unknownLabel: t('package_save.unknown'),
-  });
-  btn.disabled = true;
-  try {
-    const resp = await fetch(`/api/v1/sharing/export/${encodeURIComponent(name)}`, { cache: 'no-store' });
-    if (!resp.ok) {
-      const detail = await resp.json().catch(() => null);
-      throw new Error(detail?.error || `HTTP ${resp.status}`);
-    }
-    const dispo = resp.headers.get('Content-Disposition') || '';
-    const m = dispo.match(/filename="?([^";]+)"?/);
-    const suggested = ((m && m[1]) || `${name}.qbox`).replace(/\.qdex$/i, '.qbox');
-    const filename = /\.qbox$/i.test(suggested) ? suggested : `${suggested}.qbox`;
-    showResult(await savePackageResponse(resp, filename, { onState: feedback.onState }));
-  } catch (err) {
-    showToast(`${t(err.code === 'save_busy' ? 'package_save.busy' : 'package_save.failed')}: ${err.message}`, 'error');
-  } finally {
-    feedback.finish();
-  }
-}
-
-async function toggleAppShared(toggle) {
-  const name = toggle.dataset.app;
-  const shared = toggle.checked;
-  try {
-    await api('PUT', `/api/v1/sharing/apps/${encodeURIComponent(name)}`, { shared });
-    showToast(`${formatName(name)} ${shared ? 'is now shared' : 'is no longer shared'}`, 'success');
-  } catch (err) {
-    toggle.checked = !shared;
-    showToast(`Could not update sharing for ${formatName(name)}: ${formatFriendlyError(err, t)}`, 'error');
   }
 }
 
