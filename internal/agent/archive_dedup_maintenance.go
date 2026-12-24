@@ -317,7 +317,7 @@ func (a *callArchive) maintainSession(ctx context.Context, session string, cutof
 			}
 			continue
 		}
-		info, err := entry.Info()
+		info, err := root.Lstat(name)
 		if err != nil {
 			continue // Removed since the listing.
 		}

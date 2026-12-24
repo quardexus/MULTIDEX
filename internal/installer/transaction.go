@@ -619,7 +619,8 @@ func installWorkingDirs(root *os.Root, limit int, prefixes ...string) ([]os.File
 		if !entry.IsDir() || !isInstallWorkingDir(entry.Name(), prefixes) {
 			continue
 		}
-		if info, err := entry.Info(); err == nil {
+		// Go 1.25.0 looks for entry.Info of a rooted folder in the current directory.
+		if info, err := root.Lstat(entry.Name()); err == nil {
 			found = append(found, info)
 		}
 	}
