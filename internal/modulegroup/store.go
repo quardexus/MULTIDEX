@@ -8,6 +8,7 @@ package modulegroup
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -328,7 +329,7 @@ func (s *Store) saveLocked() error {
 	}
 	raw = append(raw, '\n')
 	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0600); err != nil {
+	if err := writeSynced(tmp, raw); err != nil {
 		return err
 	}
 	if err := os.Rename(tmp, s.path); err != nil {
@@ -336,6 +337,16 @@ func (s *Store) saveLocked() error {
 		return err
 	}
 	return nil
+}
+
+// writeSynced leaves the whole content on the disk before the rename.
+func writeSynced(path string, raw []byte) error {
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0600)
+	if err != nil {
+		return err
+	}
+	_, err = file.Write(raw)
+	return errors.Join(err, file.Sync(), file.Close())
 }
 
 func isSystem(id string) bool {

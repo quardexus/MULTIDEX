@@ -354,9 +354,9 @@ func (s *Server) selectSchedule(r *http.Request) (scheduleSelection, int, string
 		}
 		c := s.cron
 		c.mu.Lock()
-		job, ok := c.jobs[selection.id]
+		job, ok := c.jobs[scheduleKey(selection.owner, selection.id)]
 		c.mu.Unlock()
-		if !ok || job.Owner != selection.owner {
+		if !ok {
 			return selection, 404, "schedule not found for this owner"
 		}
 		selection.module = &job

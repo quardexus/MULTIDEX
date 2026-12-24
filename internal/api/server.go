@@ -633,6 +633,8 @@ func NewServer(cfg *config.Config, webFS fs.FS, options ...ServerOption) (*Serve
 		applySessionCLIArgs(dexus, cfg.SessionCLIArgs)
 	}
 
+	// <installation>/multistor/apps
+	installer.SetInstallationRoot(filepath.Dir(filepath.Dir(resolveAppPath(baseDir, cfg.DexArchivePath))))
 	store, err := qboxstore.New(filepath.Join(resolveAppPath(baseDir, cfg.DexArchivePath), "packages"))
 	if err != nil {
 		return nil, fmt.Errorf("create QBOX store: %w", err)
@@ -679,14 +681,14 @@ func NewServer(cfg *config.Config, webFS fs.FS, options ...ServerOption) (*Serve
 	// locked now or damaged leaves sharing off and is reported.
 	identity, nodeState := loadNodeIdentity(securityDir)
 	secrets.setKey(nodeState)
-	groups, err := modulegroup.Open(filepath.Join(resolveAppPath(baseDir, cfg.DexArchivePath), "module-groups.json"))
+	groups, err := openStateFile(filepath.Join(resolveAppPath(baseDir, cfg.DexArchivePath), "module-groups.json"), modulegroup.Open)
 	if err != nil {
 		return nil, fmt.Errorf("load module groups: %w", err)
 	}
 
 	bus := events.New()
 	providerQuotaPath := filepath.Join(securityDir, "provider-app-quotas.json")
-	providerQuotas, err := loadProviderQuotaStore(providerQuotaPath)
+	providerQuotas, err := openStateFile(providerQuotaPath, loadProviderQuotaStore)
 	if err != nil {
 		return nil, fmt.Errorf("load provider app quotas: %w", err)
 	}
@@ -853,13 +855,9 @@ func NewServer(cfg *config.Config, webFS fs.FS, options ...ServerOption) (*Serve
 		}
 	}
 	if err := finalizeStagedModuleRemovals(s.installedAppsDir(), s.securityDir, s.dexus.ListModules(), s.finalizeModuleUninstallState); err != nil {
-		if errors.Is(err, errStagedModuleRemovalFinalization) {
-			return nil, fmt.Errorf("finalize interrupted module uninstall: %w", err)
-		}
-		// Security/sharing finalization has completed. A cleanup failure leaves
-		// the marker in place so reinstall admission and the next startup retry
-		// deletion before any new live tree can be staged.
-		log.Printf("Warning: could not clean finalized module removals: %v", err)
+		// The marker stays and keeps its module closed; a reinstall or the next
+		// start tries again.
+		log.Printf("Warning: an interrupted uninstall is not finished: %v", err)
 	}
 	legacyBootstrapAliases, err = s.extendPortableRuntimeCompatibilitySet(legacyBootstrapAliases)
 	if err != nil {
@@ -875,9 +873,9 @@ func NewServer(cfg *config.Config, webFS fs.FS, options ...ServerOption) (*Serve
 	if s.providerStorePath == "" && s.providers != nil {
 		s.providerStorePath = s.providers.Store().Path()
 	}
-	s.cron, err = openModuleCron(filepath.Join(securityDir, "module-cron.json"), s)
+	s.cron, err = openStateFile(filepath.Join(securityDir, "module-cron.json"), func(path string) (*moduleCron, error) { return openModuleCron(path, s) })
 	if err != nil {
-		return nil, fmt.Errorf("initialize module cron: %w", err)
+		log.Printf("Warning: schedules of modules are off until the next start: %v", err)
 	}
 
 	s.initConversations()
@@ -1472,7 +1470,7 @@ func (s *Server) PublishEvent(name string, payload interface{}) {
 
 // ServeHTTP implements http.Handler for testing and embedding.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	r = normalizeAPIRequest(r)
+	r = s.judgeAdminBearer(normalizeAPIRequest(r))
 	if s.serveOpaqueFrameResource(w, r) {
 		return
 	}
@@ -1521,8 +1519,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// and X-Forwarded-* headers) — must present the admin token as a Bearer
 	// header or the admin session cookie.
 	if !scopedAuthorized && s.requiresAdminToken(r) && !s.remoteAuthorized(r) {
-		w.Header().Set("WWW-Authenticate", `Bearer realm="multidex-admin"`)
-		jsonErr(w, s.refusalReason(), http.StatusUnauthorized)
+		s.refuseAdmin(w, r, "multidex-admin", s.refusalReason())
 		return
 	}
 	// A client that still has to authenticate never receives the Multidex
@@ -1546,9 +1543,6 @@ func requestIsLoopback(r *http.Request) bool {
 }
 
 func remoteAdminRoute(r *http.Request) bool {
-	if r.Method == http.MethodOptions {
-		return false
-	}
 	p := r.URL.Path
 	if p == "/api/v1/p2p/bus/call" || p == "/api/v1/p2p/bus/registry" {
 		return false // authenticated by the paired peer's body signature
@@ -1569,6 +1563,9 @@ func remoteAdminRoute(r *http.Request) bool {
 }
 
 func (s *Server) validAdminToken(r *http.Request) bool {
+	if verdict, judged := r.Context().Value(adminBearerKey{}).(adminBearer); judged {
+		return verdict.valid
+	}
 	const prefix = "Bearer "
 	auth := r.Header.Get("Authorization")
 	if !strings.HasPrefix(auth, prefix) || s.adminToken == "" {

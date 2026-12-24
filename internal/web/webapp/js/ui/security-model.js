@@ -134,7 +134,7 @@ export function forgetItems(status) {
   const providers = counts('providers');
   if (providers) items.push(['security.forget_item_providers', 'Provider keys: {count}', providers]);
   if (counts('profile')) items.push(['security.forget_item_profile', 'Quardexus ID sign-in', null]);
-  if (counts('author-key')) items.push(['security.forget_item_publisher', 'Publisher key (a new one is created at the next start)', null]);
+  if (counts('author-key') || counts('publisher-account-signers')) items.push(['security.forget_item_publisher', 'Publisher key (a new one is created at the next start)', null]);
   if (counts('node-identity') || counts('dexus-p2p-identity')) items.push(['security.forget_item_node', 'Node key (a new one is created at the next start)', null]);
   const development = counts('mcp-development');
   if (development) items.push(['security.forget_item_development', 'Saved MCP operations: {count}', development]);

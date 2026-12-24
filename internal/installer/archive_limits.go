@@ -5,9 +5,7 @@ package installer
 
 import (
 	"archive/zip"
-	"bytes"
 	"crypto/sha256"
-	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -59,73 +57,8 @@ func preflightZipFile(f *os.File) error {
 	if !info.Mode().IsRegular() || info.Size() < 22 || info.Size() > MaxDexArchiveBytes {
 		return fmt.Errorf(".qbox must be a regular ZIP between 22 and %d bytes", MaxDexArchiveBytes)
 	}
-	tailSize := info.Size()
-	if tailSize > 22+65535 {
-		tailSize = 22 + 65535
-	}
-	tail := make([]byte, tailSize)
-	if _, err := f.ReadAt(tail, info.Size()-tailSize); err != nil && err != io.EOF {
-		return fmt.Errorf("read ZIP directory footer: %w", err)
-	}
-	marker := []byte{'P', 'K', 0x05, 0x06}
-	// A footer needs all 22 bytes. The same marker in the final comment
-	// bytes is ordinary ZIP data and cannot start an end-of-directory record.
-	index := bytes.LastIndex(tail[:len(tail)-22+len(marker)], marker)
-	if index < 0 || len(tail)-index < 22 {
-		return fmt.Errorf("ZIP end-of-directory record is missing")
-	}
-	eocd := tail[index:]
-	commentBytes := int(binary.LittleEndian.Uint16(eocd[20:22]))
-	if len(eocd) != 22+commentBytes {
-		return fmt.Errorf("ZIP end-of-directory comment length is invalid")
-	}
-	disk := binary.LittleEndian.Uint16(eocd[4:6])
-	directoryDisk := binary.LittleEndian.Uint16(eocd[6:8])
-	onDisk := binary.LittleEndian.Uint16(eocd[8:10])
-	total := binary.LittleEndian.Uint16(eocd[10:12])
-	directoryBytes := binary.LittleEndian.Uint32(eocd[12:16])
-	directoryOffset := binary.LittleEndian.Uint32(eocd[16:20])
-	if disk != 0 || directoryDisk != 0 || onDisk != total {
-		return fmt.Errorf("multi-disk ZIP packages are not supported")
-	}
-	count, dirBytes, dirOffset := uint64(total), uint64(directoryBytes), uint64(directoryOffset)
-	if total == 0xffff || directoryBytes == 0xffffffff || directoryOffset == 0xffffffff {
-		position := info.Size() - tailSize + int64(index)
-		var locator [20]byte
-		if position < 20 {
-			return fmt.Errorf("ZIP64 locator missing")
-		}
-		if _, err = f.ReadAt(locator[:], position-20); err != nil {
-			return err
-		}
-		if !bytes.Equal(locator[:4], []byte{'P', 'K', 6, 7}) || binary.LittleEndian.Uint32(locator[4:8]) != 0 || binary.LittleEndian.Uint32(locator[16:20]) != 1 {
-			return fmt.Errorf("invalid ZIP64 locator")
-		}
-		offset := binary.LittleEndian.Uint64(locator[8:16])
-		if offset > uint64(position-20) || uint64(position-20)-offset < 56 {
-			return fmt.Errorf("ZIP64 directory outside package")
-		}
-		var record [56]byte
-		if _, err = f.ReadAt(record[:], int64(offset)); err != nil {
-			return err
-		}
-		if !bytes.Equal(record[:4], []byte{'P', 'K', 6, 6}) || binary.LittleEndian.Uint64(record[4:12]) != 44 || binary.LittleEndian.Uint32(record[16:20]) != 0 || binary.LittleEndian.Uint32(record[20:24]) != 0 {
-			return fmt.Errorf("unsupported ZIP64 directory")
-		}
-		count = binary.LittleEndian.Uint64(record[32:40])
-		if binary.LittleEndian.Uint64(record[24:32]) != count {
-			return fmt.Errorf("multi-disk ZIP64 unsupported")
-		}
-		dirBytes, dirOffset = binary.LittleEndian.Uint64(record[40:48]), binary.LittleEndian.Uint64(record[48:56])
-	}
-	if count > MaxArchiveEntries {
-		return fmt.Errorf("archive entry count %d exceeds limit %d", count, MaxArchiveEntries)
-	}
-	if dirBytes > MaxCentralDirectoryBytes {
-		return fmt.Errorf("ZIP central directory exceeds %d bytes", MaxCentralDirectoryBytes)
-	}
-	if dirOffset > uint64(info.Size()) || dirBytes > uint64(info.Size())-dirOffset {
-		return fmt.Errorf("ZIP central directory points outside the package")
+	if err := qdex.CheckZipDirectory(f, info.Size(), MaxArchiveEntries, MaxCentralDirectoryBytes); err != nil {
+		return err
 	}
 	if info.Size() > MaxLegacyDexArchiveBytes {
 		// A valid declared image is the only exception to the legacy whole-file

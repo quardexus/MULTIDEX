@@ -20,7 +20,7 @@ var (
 		"app": true, "apps": true, "agent": true, "agents": true, "qdex": true, "mdx": true,
 		"multidex": true, "peer": true, "ui": true, "bus": true, "self": true,
 		"providers": true, "cron": true,
-		"modules": true, "info": true, "p2p": true, "dexus": true,
+		"modules": true, "info": true, "p2p": true, "dexus": true, "plexus": true,
 	}
 )
 

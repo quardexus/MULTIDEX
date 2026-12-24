@@ -33,6 +33,7 @@ func (s *Server) handleAgentFileUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	token := strings.TrimSpace(r.Header.Get(appTokenHeader))
+	steadyUpload(w, r)
 	r.Body = http.MaxBytesReader(w, r.Body, agent.MaxAttachmentBytes+(64<<10))
 	multipart, err := r.MultipartReader()
 	if err != nil {

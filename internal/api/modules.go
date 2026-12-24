@@ -36,6 +36,7 @@ import (
 	dexussrv "github.com/quardexus/dexus/server"
 	"github.com/quardexus/multidex/internal/appcontract"
 	"github.com/quardexus/multidex/internal/atomicfs"
+	"github.com/quardexus/multidex/internal/inference"
 	"github.com/quardexus/multidex/internal/installer"
 	"github.com/quardexus/multidex/internal/qboxstore"
 	"github.com/quardexus/multidex/internal/securematerial"
@@ -463,6 +464,10 @@ func (e *authorTrustRequiredError) Error() string {
 // signature_policy values remain loadable for config compatibility, but none
 // of them can relax this admission boundary.
 func (s *Server) enforcePackagePolicy(path string) (installer.SigResult, error) {
+	return s.enforcePackagePolicyFor(path, false)
+}
+
+func (s *Server) enforcePackagePolicyFor(path string, archivedActivation bool) (installer.SigResult, error) {
 	res, err := verifyRequiredPackageSignature(path)
 	if err != nil {
 		return res, err
@@ -470,8 +475,9 @@ func (s *Server) enforcePackagePolicy(path string) (installer.SigResult, error) 
 	// This instance's own signing key is trusted without a registry entry:
 	// only this machine holds its private half, so a package carrying that
 	// signature was built here (agent panel or local QBOX packager) and
-	// enforcement must not lock a user out of their own work.
-	if s.isInstanceAuthor(res) {
+	// enforcement must not lock a user out of their own work. After a
+	// revocation only the versions archived here keep that privilege.
+	if s.isInstanceAuthor(res) && (archivedActivation || !s.ownKeyRevoked(res.AuthorKey)) {
 		return res, nil
 	}
 	account, token, revErr := s.checkPublisherKeyNotRevokedWithToken(path, res)
@@ -616,7 +622,7 @@ func (s *Server) installDexPackageUnderOperationContext(ctx context.Context, pat
 		return installOutcome{}, err
 	}
 	defer snapshot.Close()
-	sigResult, err := s.enforcePackagePolicy(snapshot.Path)
+	sigResult, err := s.enforcePackagePolicyFor(snapshot.Path, expectation.archivedActivation)
 	if err != nil {
 		return installOutcome{}, err
 	}
@@ -1198,7 +1204,7 @@ func (s *Server) enforceAliasOwnership(name string, incoming installer.SigResult
 	// editing another supplier's app deliberately re-publishes it under the
 	// local identity (the supplier becomes us), and only this machine holds
 	// the private key, so a hostile package can never carry this signature.
-	if incoming.Valid && s.isInstanceAuthor(incoming) {
+	if incoming.Valid && s.isInstanceAuthor(incoming) && (archivedActivation || !s.ownKeyRevoked(incoming.AuthorKey)) {
 		if logTakeover {
 			if existing, err := installer.VerifyInstalledIdentity(installDir); err == nil && existing.Valid &&
 				existing.Fingerprint != incoming.Fingerprint {
@@ -2608,6 +2614,7 @@ func (s *Server) handleInstallModule(w http.ResponseWriter, r *http.Request) {
 	// overhead): ParseMultipartForm's argument only caps what is buffered in
 	// memory, not how much a client may send, so without this an upload
 	// could fill the disk before any other check runs.
+	steadyUpload(w, r)
 	r.Body = http.MaxBytesReader(w, r.Body, maxDexSize+(1<<20))
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
 		jsonErr(w, "invalid multipart form: "+err.Error(), http.StatusBadRequest)
@@ -3026,6 +3033,9 @@ func (s *Server) finalizeModuleUninstallState(name string) error {
 		if err := s.cron.RemoveOwner(name); err != nil {
 			return fmt.Errorf("remove module schedules: %w", err)
 		}
+	}
+	if err := s.retireApplicationAgents(name); err != nil {
+		return fmt.Errorf("stop the agents of the module: %w", err)
 	}
 	if err := s.forgetFrameWindows(name); err != nil {
 		return fmt.Errorf("remove module window policy: %w", err)
@@ -3531,6 +3541,10 @@ func (s *Server) preparePendingModuleUninstallForInstallOutcome(alias string) (m
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
 	}
+	if err != nil && inference.Forgettable(err) {
+		log.Printf("Warning: the uninstall marker of %q cannot be read; the uninstall is finished without it and the data stays: %v", alias, err)
+		entry, err = renewModuleRemovalMarker(s.installedAppsDir(), s.securityDir, alias)
+	}
 	if err != nil {
 		return false, fmt.Errorf("inspect pending uninstall for %q: %w", alias, err)
 	}
@@ -3567,6 +3581,18 @@ func (s *Server) preparePendingModuleUninstallForInstallOutcome(alias string) (m
 		return true, fmt.Errorf("pending uninstall cleanup blocks install of %q: %w", alias, err)
 	}
 	return true, nil
+}
+
+// renewModuleRemovalMarker replaces a marker nobody can read any more: a
+// reinstall must stay the way out of an unfinished uninstall.
+func renewModuleRemovalMarker(installRoot, securityDir, alias string) (stagedModuleRemovalEntry, error) {
+	if _, err := securematerial.MoveAside(moduleRemovalMarkerPath(securityDir, alias)); err != nil {
+		return stagedModuleRemovalEntry{}, err
+	}
+	if _, err := reserveModuleRemovalMarker(securityDir, alias); err != nil {
+		return stagedModuleRemovalEntry{}, err
+	}
+	return readStagedModuleRemoval(installRoot, securityDir, alias)
 }
 
 func cleanupStagedModuleRemoval(entry stagedModuleRemovalEntry) error {

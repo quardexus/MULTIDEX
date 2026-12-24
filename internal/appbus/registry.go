@@ -182,10 +182,15 @@ func (r *Registry) register(entry App, validationName string, declaration *appco
 		}
 	}
 	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.virtual[name] && validationName == name {
+		// An installed package never takes the place of the platform.
+		entry.API, entry.SkillCard, entry.APIError = nil, "", "the name belongs to Multidex"
+		return entry
+	}
 	r.apps[name] = entry
 	delete(r.frameReady, name)
 	r.revision++
-	r.mu.Unlock()
 	return entry
 }
 
@@ -198,15 +203,22 @@ func (r *Registry) IsVirtual(name string) bool {
 	return r.virtual[name]
 }
 
-func (r *Registry) Remove(name string) {
+// Remove forgets an installed application; entries of the platform stay.
+func (r *Registry) Remove(name string) { r.remove(name, false) }
+
+// RemoveVirtual withdraws an entry of the platform.
+func (r *Registry) RemoveVirtual(name string) { r.remove(name, true) }
+
+func (r *Registry) remove(name string, virtual bool) {
 	r.mu.Lock()
-	if _, ok := r.apps[name]; ok {
-		delete(r.apps, name)
-		delete(r.frameReady, name)
-		delete(r.virtual, name)
-		r.revision++
+	defer r.mu.Unlock()
+	if _, ok := r.apps[name]; !ok || r.virtual[name] != virtual {
+		return
 	}
-	r.mu.Unlock()
+	delete(r.apps, name)
+	delete(r.frameReady, name)
+	delete(r.virtual, name)
+	r.revision++
 }
 
 func (r *Registry) Revision() uint64 {

@@ -103,9 +103,21 @@ func applySessionCLIArgs(dexus *dexussrv.Server, args []string) {
 			log.Printf("CLI args for app %s rejected: %v", name, err)
 			continue
 		}
-		log.Printf("CLI args for app %s (this run only): %v", name, moduleArgs)
+		log.Printf("CLI args for app %s (this run only): %s", name, flagNames(moduleArgs))
 	}
 	if len(unmatched) > 0 {
-		log.Printf("Ignoring CLI args that match no app alias: %v", unmatched)
+		log.Printf("Ignoring CLI args that match no app alias: %s", flagNames(unmatched))
 	}
+}
+
+// flagNames leaves the values out of the log: a flag may carry a password.
+func flagNames(args []string) string {
+	var names []string
+	for _, arg := range args {
+		if strings.HasPrefix(arg, "--") {
+			name, _, _ := strings.Cut(arg, "=")
+			names = append(names, name)
+		}
+	}
+	return strings.Join(names, " ")
 }

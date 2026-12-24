@@ -163,6 +163,7 @@ func (s *Server) mcpDevelopmentList(ctx context.Context, session *mcpSession, cu
 	// historical requests. Cursors are immutable record keys; new requests may
 	// appear before the cursor and are seen by starting a fresh listing.
 	rows := []mcpOperationSummary{}
+	unverified := 0
 	for {
 		entries, readErr := dir.ReadDir(128)
 		for _, entry := range entries {
@@ -183,19 +184,18 @@ func (s *Server) mcpDevelopmentList(ctx context.Context, session *mcpSession, cu
 				// operations this computer can read are still listed.
 				continue
 			}
-			if err != nil {
-				return agentToolFailure("journal_failed", "A saved operation could not be verified")
-			}
 			var record mcpDevelopmentRecord
-			if json.Unmarshal(raw, &record) != nil || record.Format != "mdx-mcp-development/1" {
-				return agentToolFailure("journal_failed", "A saved operation has an invalid format")
+			if err != nil || json.Unmarshal(raw, &record) != nil || record.Format != "mdx-mcp-development/1" {
+				unverified++ // one damaged file must not hide the rest
+				continue
 			}
 			if record.Owner != session.Workspace {
 				continue
 			}
 			verified, err := mcpDevelopmentRequestKey(record.Owner, record.RequestID)
 			if err != nil || verified != key || !mcpDevelopmentAllowed(record.Name) {
-				return agentToolFailure("journal_failed", "A saved operation identity is invalid")
+				unverified++
+				continue
 			}
 			runtime.mu.Lock()
 			if active := runtime.active[key]; active != nil {
@@ -222,5 +222,9 @@ func (s *Server) mcpDevelopmentList(ctx context.Context, session *mcpSession, cu
 		rows = rows[:limit]
 		next = rows[len(rows)-1].key
 	}
-	return agentToolResult(map[string]interface{}{"operations": rows, "next_cursor": next})
+	result := map[string]interface{}{"operations": rows, "next_cursor": next}
+	if unverified > 0 {
+		result["unverified"] = unverified
+	}
+	return agentToolResult(result)
 }

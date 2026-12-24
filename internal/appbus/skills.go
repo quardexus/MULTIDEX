@@ -203,7 +203,7 @@ func (b *Bus) executeSkill(
 	}
 	dedupBase := strings.TrimSpace(request.Meta.DedupKey)
 	if dedupBase == "" {
-		dedupBase = traceID
+		dedupBase = randomID("skill") // a trace may span several calls of this skill
 	}
 	maxEffects := skill.SideEffects
 	if inherited := request.Meta.skillMaxEffects; inherited != "" &&

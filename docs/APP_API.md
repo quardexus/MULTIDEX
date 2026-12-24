@@ -225,7 +225,13 @@ For app-to-app calls, add the exact dependency to the caller's declaration:
 Platform AI providers and module-owned AI instructions use the reserved
 `providers` target.
 Remote applications use `peer:<alias>/app:<name>` in the SDK and
-`<alias>:<name>.<tool>` in the panel agent.
+`<alias>:<name>.<tool>` in the panel agent. A module reaches a paired device
+only after the user allowed that device, application and tool; the first call
+answers `not_granted` and opens the request.
+
+`meta.dedup_key` names one operation for five minutes: a repeat with the same
+arguments returns the saved answer, a repeat with other arguments is refused
+with `dedup_conflict`. A `dry_run` call never counts as the call it previews.
 
 Frame applications normally answer while open. Set `background:true` to keep
 an invisible handler frame loaded, or `start_on_call:true` to load it on the
@@ -396,13 +402,14 @@ await mdx.cron.put({
   tool: 'refresh',
   args: {city: 'Almaty'},
   enabled: true
-}, {meta: {dedup_key: 'weather-morning-v1'}});
+});
 ```
 
 Schedules accept five-field cron (`minute hour day month weekday`) or
 `@every 15m`; intervals below one minute are rejected. Use `mdx.cron.list()`
-and `mdx.cron.remove(id)`. Jobs are owned by their creating module, cannot
-target `cron`, and execute as that module through the normal schemas, signed
+and `mdx.cron.remove(id)`. An ID is unique within its module. Registering an
+unchanged job again, for example at every start, keeps its next run. Jobs are
+owned by their creating module, cannot target `cron`, and execute as that module through the normal schemas, signed
 dependencies, consent, grants, timeouts, deduplication, and audit path. Missed
 occurrences do not replay in a burst. Schedules are removed on uninstall and
 stored in the protected `multistor` security tree, never beside the executable.

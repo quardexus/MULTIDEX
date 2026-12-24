@@ -40,7 +40,7 @@ func mcpHostActions(name string) map[string]mcpHostAction {
 		return map[string]mcpHostAction{
 			"settings.get": {"host_control", true, empty},
 			"settings.update": {"host_control", false, mcpHostObject(map[string]interface{}{
-				"only_localhost": map[string]interface{}{"type": "boolean"}, "open_browser": map[string]interface{}{"type": "boolean"},
+				"only_localhost": map[string]interface{}{"type": "boolean", "enum": []interface{}{true}, "description": "true closes the local network; only the user can open it, in Settings"}, "open_browser": map[string]interface{}{"type": "boolean"},
 				"close_to_tray": map[string]interface{}{"type": "boolean"}, "autostart_modules": map[string]interface{}{"type": "boolean"},
 			})},
 			"modules.start":     {"host_control", false, mcpHostObject(map[string]interface{}{"app": mcpHostString(128)}, "app")},

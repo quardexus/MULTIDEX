@@ -95,7 +95,7 @@ func openSecretStorage(securityDir string) *secretStorage {
 	securematerial.ApplyMigrationState(state)
 	switch {
 	case state.Problem != "":
-		log.Printf("Protected material: the migration journal cannot be read (%s); the old files are used and the migration runs again", state.Problem)
+		log.Printf("Protected material: the migration journal cannot be read (%s); the old files are used until it can or the migration has run again", state.Problem)
 	case state.State == "rerun":
 		log.Printf("Protected material: %s changed since the migration (a rollback to an older Multidex); they use their old files until the migration converts them again", strings.Join(state.Changed, ", "))
 	}
@@ -423,6 +423,11 @@ func (s *Server) secretStatusSnapshot() secretStatus {
 			}
 			report := securematerial.LockedSecrets{Kind: key.Kind, File: key.File}
 			report.Count(key.err)
+			add(report)
+		}
+		if m := s.publisherAttestation; m != nil && m.signers != nil {
+			report := securematerial.LockedSecrets{Kind: publisherSignersKind, File: filepath.Base(m.signers.path)}
+			report.Count(m.signers.problem())
 			add(report)
 		}
 		add(s.lockedDevelopmentRecords())

@@ -41,7 +41,7 @@ This document catalogs the HTTP endpoints, Server-Sent Events (SSE) streams, MCP
 | **Localhost shell / CLI** | Direct loopback access when `MULTIDEX_ADMIN_TOKEN` is unset (or unlocked session). |
 | **Remote / LAN / Tunnel admin** | Set `MULTIDEX_ADMIN_TOKEN` before launch. Authenticate via `Authorization: Bearer <token>`, or unlock a browser session via `POST /api/v1/auth/session` (sets `multidex_session` + `multidex_csrf` cookies; mutating browser requests must echo `X-Multidex-CSRF`). Reverse-proxied/tunneled traffic is rejected unless `MULTIDEX_ADMIN_TOKEN` is configured. |
 | **Installed Application (Backend or Iframe)** | Scoped capability token in header `X-Multidex-App-Token: <token>`. Iframes receive a short-lived frame capability automatically renewed by `window.mdx`; backend processes receive their module token in the environment. |
-| **MCP Clients** | Loopback-only (`127.0.0.1`). Session-based MCP clients pass `Mcp-Session-Id` returned by `initialize`. Capabilities are gated by the 8 operator permission toggles. |
+| **MCP Clients** | On `127.0.0.1`, or on the local network when **Only localhost** is off; the admin token, when set, is required there too. Session-based MCP clients pass `Mcp-Session-Id` returned by `initialize`. Capabilities are gated by the 8 operator permission toggles. |
 
 ### Admin Session Endpoints
 
@@ -157,7 +157,7 @@ The capability bus (`internal/appbus`) routes structured tool calls, UI-frame ha
 
 Multidex exposes a **Model Context Protocol (MCP)** server over Streamable HTTP:
 
-- **Dedicated MCP Listener** (configured via **Settings → MCP port**, loopback `127.0.0.1` only): accepts `POST`, `GET`, and `DELETE` on `/mcp`, `/api/v1/mcp`, and `/`. The main host port does not serve MCP.
+- **Dedicated MCP Listener** (configured via **Settings → MCP port**; it listens on `127.0.0.1`, and on every interface when **Only localhost** is off): accepts `POST`, `GET`, and `DELETE` on `/mcp`, `/api/v1/mcp`, and `/`. The main host port does not serve MCP.
 - **Supported Revisions**: `2025-03-26`, `2025-06-18`, `2025-11-25`, and `2026-07-28`.
 
 ### JSON-RPC Methods

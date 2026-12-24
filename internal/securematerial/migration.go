@@ -13,6 +13,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"time"
@@ -33,6 +34,10 @@ import (
 // unfinished new files). The journal records a hash of every old file as it
 // was converted; when a rollback to 0.7 later changed one, that kind goes
 // back to its old file until the migration converts it again.
+//
+// The journal has a copy beside it. A journal that cannot be read must never
+// pass for a migration that did not happen: that would write the old files
+// over everything saved since.
 
 // MigrationJournalName is the journal in the installation's security
 // directory.
@@ -44,6 +49,22 @@ const (
 	// maxMigratedFileBytes bounds one old file read by the migration.
 	maxMigratedFileBytes = 8 << 20
 )
+
+// A backup, a synchronisation or an antivirus program may hold a file for a moment.
+var (
+	settleAttempts = 20
+	settlePause    = 100 * time.Millisecond
+)
+
+func readSettled(path string, maxBytes int64) ([]byte, error) {
+	for attempt := 1; ; attempt++ {
+		raw, err := ReadBounded(path, maxBytes)
+		if err == nil || errors.Is(err, os.ErrNotExist) || attempt >= settleAttempts {
+			return raw, err
+		}
+		time.Sleep(settlePause)
+	}
+}
 
 // MigrationOutcome is what the migration did with one old file.
 type MigrationOutcome string
@@ -100,8 +121,8 @@ type MigrationState struct {
 	Upgraded []string `json:"upgraded,omitempty"`
 	// Changed lists the kinds whose old file changed after it was converted.
 	Changed []string `json:"changed,omitempty"`
-	// Problem says why the journal could not be read; the migration then
-	// runs again.
+	// Problem says why neither the journal nor its copy could be read. A
+	// damaged journal starts again, an unreadable one waits.
 	Problem string `json:"problem,omitempty"`
 }
 
@@ -146,13 +167,9 @@ func ApplyMigrationState(state MigrationState) {
 // was converted. An old file that disappeared changed nothing that matters.
 func migrationFileChanged(dir string, file MigrationFile) bool {
 	path := filepath.Join(dir, filepath.FromSlash(file.Old))
-	raw, err := ReadBounded(path, maxMigratedFileBytes)
-	if errors.Is(err, os.ErrNotExist) {
-		return false
-	}
+	raw, err := readSettled(path, maxMigratedFileBytes)
 	if err != nil {
-		// Unreadable now: the conversion cannot be confirmed.
-		return true
+		return false // unreadable is not changed
 	}
 	return sha256Hex(raw) != file.OldSHA256
 }
@@ -189,13 +206,14 @@ func (m *Migration) runLocked() error {
 		}
 	}
 	previous, err := readMigrationJournal(m.journalPath)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		// A damaged journal is replaced: every kind not migrated in this
-		// process is converted again below.
-		previous = migrationJournal{}
+	if err != nil && !errors.Is(err, os.ErrNotExist) && !IsCorrupt(err) {
+		return fmt.Errorf("read the migration journal: %w", err)
 	}
 	if len(pending) == 0 && previous.State == "completed" {
 		generation.completed.Store(true)
+		if !migrationJournalWhole(m.journalPath) {
+			return writeMigrationJournal(m.journalPath, previous)
+		}
 		return nil
 	}
 	dir := filepath.Dir(m.journalPath)
@@ -217,7 +235,9 @@ func (m *Migration) runLocked() error {
 	}
 	converted := make(map[string]bool, len(pending))
 	for _, step := range pending {
-		record, err := convertStep(dir, step)
+		// A finished new file holds what was saved since: it is kept aside. An
+		// unfinished one of an interrupted attempt is only overwritten.
+		record, err := convertStep(dir, step, previous.State != "running")
 		if err != nil {
 			return fmt.Errorf("migrate %s: %w", step.Kind, err)
 		}
@@ -252,7 +272,7 @@ func (m *Migration) step(name string) error {
 	return m.hook(name)
 }
 
-func convertStep(dir string, step MigrationStep) (MigrationFile, error) {
+func convertStep(dir string, step MigrationStep, keepNew bool) (MigrationFile, error) {
 	relative, err := filepath.Rel(dir, step.OldPath)
 	if err != nil {
 		return MigrationFile{}, err
@@ -267,6 +287,11 @@ func convertStep(dir string, step MigrationStep) (MigrationFile, error) {
 		return MigrationFile{}, fmt.Errorf("read the old file: %w", err)
 	}
 	record.OldSHA256 = sha256Hex(raw)
+	if keepNew {
+		if _, err := MoveAside(NewFilePath(step.OldPath)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return MigrationFile{}, fmt.Errorf("keep the present new file aside: %w", err)
+		}
+	}
 	outcome, err := step.Convert(raw)
 	if err != nil {
 		return MigrationFile{}, err
@@ -295,8 +320,29 @@ func replaceMigrationFile(files []MigrationFile, record MigrationFile) []Migrati
 	return out
 }
 
+func migrationJournalCopy(path string) string { return path + ".copy" }
+
+// readMigrationJournal reads the journal, or its copy when the journal itself
+// is missing, damaged or unreadable.
 func readMigrationJournal(path string) (migrationJournal, error) {
-	raw, err := ReadBounded(path, maxMigrationJournal)
+	journal, err := readMigrationJournalFile(path)
+	if err == nil {
+		return journal, nil
+	}
+	if copied, copyErr := readMigrationJournalFile(migrationJournalCopy(path)); copyErr == nil {
+		return copied, nil
+	}
+	return migrationJournal{}, err
+}
+
+func migrationJournalWhole(path string) bool {
+	journal, err := readMigrationJournalFile(path)
+	copied, copyErr := readMigrationJournalFile(migrationJournalCopy(path))
+	return err == nil && copyErr == nil && reflect.DeepEqual(journal, copied)
+}
+
+func readMigrationJournalFile(path string) (migrationJournal, error) {
+	raw, err := readSettled(path, maxMigrationJournal)
 	if err != nil {
 		return migrationJournal{}, err
 	}
@@ -329,7 +375,11 @@ func writeMigrationJournal(path string, journal migrationJournal) error {
 	if err != nil {
 		return err
 	}
-	return AtomicWrite(path, append(raw, '\n'), maxMigrationJournal)
+	raw = append(raw, '\n')
+	if err := AtomicWrite(path, raw, maxMigrationJournal); err != nil {
+		return err
+	}
+	return AtomicWrite(migrationJournalCopy(path), raw, maxMigrationJournal)
 }
 
 func sha256Hex(raw []byte) string {

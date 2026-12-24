@@ -109,14 +109,18 @@ func Fingerprint(pub ed25519.PublicKey) string {
 	return h[:8] + "-" + h[8:16]
 }
 
-// ParsePublic decodes a base64url public key.
+// ParsePublic decodes a base64url public key. Other spellings of the same bytes
+// are refused: keys are compared, trusted and revoked by their text.
 func ParsePublic(s string) (ed25519.PublicKey, error) {
-	raw, err := b64.DecodeString(strings.TrimSpace(s))
+	raw, err := b64.DecodeString(s)
 	if err != nil {
 		return nil, err
 	}
 	if len(raw) != ed25519.PublicKeySize {
 		return nil, errors.New("invalid public key length")
+	}
+	if b64.EncodeToString(raw) != s {
+		return nil, errors.New("public key is not in its canonical spelling")
 	}
 	return ed25519.PublicKey(raw), nil
 }

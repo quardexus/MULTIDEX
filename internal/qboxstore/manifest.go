@@ -21,6 +21,7 @@ import (
 
 const MaxCatalogManifestSize = 1 << 20
 const MaxCatalogArchiveEntries = 100000
+const maxCatalogDirectoryBytes = 64 << 20
 const MaxContainerCatalogBytes int64 = (32 << 30) + (512 << 20)
 
 // ReadManifest reads the bounded catalog envelope. When a full package block
@@ -46,6 +47,9 @@ func readCatalogManifest(reader io.ReaderAt, size int64) (*Manifest, error) {
 func readCatalogManifestWithMode(reader io.ReaderAt, size int64, verifyArtifacts bool) (*Manifest, error) {
 	if size < 0 || size > MaxContainerCatalogBytes {
 		return nil, errors.New("catalog package exceeds total byte limit")
+	}
+	if err := qdex.CheckZipDirectory(reader, size, MaxCatalogArchiveEntries, maxCatalogDirectoryBytes); err != nil {
+		return nil, fmt.Errorf("open .qbox: %w", err)
 	}
 	r, err := zip.NewReader(reader, size)
 	if err != nil {

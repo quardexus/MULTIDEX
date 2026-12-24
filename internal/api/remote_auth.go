@@ -27,6 +27,7 @@
 package api
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
@@ -35,6 +36,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -170,6 +172,44 @@ func (s *Server) refusalReason() string {
 	return "unauthorized: admin token required"
 }
 
+type adminBearerKey struct{}
+
+// adminBearer is decided once per request: every answer that depends on the
+// token would otherwise be a way to try guesses that nobody counts.
+type adminBearer struct{ valid, limited bool }
+
+func (s *Server) judgeAdminBearer(r *http.Request) *http.Request {
+	if s.adminToken == "" || !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") || !s.clientNeedsAdminToken(r) {
+		return r
+	}
+	verdict := adminBearer{valid: s.validAdminToken(r)}
+	// Beside a session or an app identity the header may carry a module's own token.
+	if !s.adminCookieValid(r) && s.credentialAppForRequest(r) == "" {
+		if verdict.limited = s.adminLoginRateLimited(r); verdict.limited {
+			verdict.valid = false
+		} else if !verdict.valid {
+			s.recordAdminLoginFailure(r)
+		}
+	}
+	return r.WithContext(context.WithValue(r.Context(), adminBearerKey{}, verdict))
+}
+
+// refuseAdmin answers a client that has not proved it is the administrator.
+func (s *Server) refuseAdmin(w http.ResponseWriter, r *http.Request, realm, reason string) {
+	if verdict, judged := r.Context().Value(adminBearerKey{}).(adminBearer); judged && verdict.limited {
+		w.Header().Set("Retry-After", strconv.Itoa(int(adminLoginFailWindow/time.Second)))
+		jsonErr(w, "too many failed authentication attempts; try again shortly", http.StatusTooManyRequests)
+		return
+	}
+	w.Header().Set("WWW-Authenticate", `Bearer realm="`+realm+`"`)
+	jsonErr(w, reason, http.StatusUnauthorized)
+}
+
+func (s *Server) adminCookieValid(r *http.Request) bool {
+	c, err := r.Cookie(adminSessionCookie)
+	return err == nil && c.Value != "" && s.adminSessionValid(c.Value)
+}
+
 // remoteAuthorized reports whether a remote request carries valid admin
 // credentials: the admin token in the Authorization header, or a session
 // cookie previously issued in exchange for that token.
@@ -177,14 +217,7 @@ func (s *Server) remoteAuthorized(r *http.Request) bool {
 	if s.validAdminToken(r) {
 		return true
 	}
-	if s.adminToken == "" {
-		return false
-	}
-	c, err := r.Cookie(adminSessionCookie)
-	if err != nil || c.Value == "" {
-		return false
-	}
-	return s.adminSessionValid(c.Value)
+	return s.adminToken != "" && s.adminCookieValid(r)
 }
 
 // newAdminSession issues and records a fresh random session id, pruning

@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/quardexus/multidex/internal/inference"
 	"github.com/quardexus/multidex/internal/installer"
 	"github.com/quardexus/multidex/internal/securematerial"
 )
@@ -24,7 +25,10 @@ import (
 const publisherSignersKind = "publisher-account-signers"
 const maxPublisherSignersBytes int64 = 2 << 20
 
-var errPublisherSignerRevoked = errors.New("the publisher key was revoked by Quardexus ID")
+var (
+	errPublisherSignerRevoked  = errors.New("the publisher key was revoked by Quardexus ID")
+	errPublisherSignersRestart = errors.New("the publisher key is ready after a restart")
+)
 
 type publisherSignerSnapshot struct {
 	Name        string
@@ -59,6 +63,7 @@ type publisherSignerStore struct {
 	err        error
 	diskExists bool
 	selected   string
+	revoked    map[string]bool // in this run, also when it could not be saved
 	write      func(string, securematerial.SecretFileInfo, []byte, int64) error
 }
 
@@ -201,8 +206,79 @@ func (s *publisherSignerStore) reloadLocked() error {
 	if err = validatePublisherSignerDocument(doc); err != nil {
 		return err
 	}
-	s.doc, s.diskExists = doc, true
+	s.doc, s.diskExists = s.withRevocations(doc), true
 	return nil
+}
+
+func (s *publisherSignerStore) withRevocations(doc publisherSignerDocument) publisherSignerDocument {
+	doc = clonePublisherSignerDocument(doc)
+	for id, record := range doc.Records {
+		if key, err := installer.ParseAuthorKey([]byte(record.Key)); err == nil && s.revoked[installer.AuthorPublicBase64(key)] {
+			record.Revoked = true
+			doc.Records[id] = record
+		}
+	}
+	return doc
+}
+
+// usableLocked opens the file again after a failed read: the key store may be
+// unlocked since, or another program held the file.
+func (s *publisherSignerStore) usableLocked() error {
+	if s.err == nil || errors.Is(s.err, errPublisherSignersRestart) {
+		return s.err
+	}
+	s.diskExists = true // what a vanished file means is decided at the next start
+	if s.err = s.reloadLocked(); s.err == nil {
+		s.selected = s.doc.Active
+	}
+	return s.err
+}
+
+func (s *publisherSignerStore) problemLocked() error {
+	if err := s.usableLocked(); err != nil {
+		if errors.Is(err, errPublisherSignersRestart) {
+			return nil
+		}
+		return err
+	}
+	return s.reloadLocked()
+}
+
+// problem says why the account keys cannot be opened, nil when they can.
+func (s *publisherSignerStore) problem() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.problemLocked()
+}
+
+// forget puts aside a file that will not open here again and goes on without
+// account keys. Only the person decides that; ownKeyRestored: with a key file.
+func (s *publisherSignerStore) forget(ownKeyRestored bool) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.problemLocked(); err == nil || !inference.Forgettable(err) {
+		return "", nil
+	}
+	unlock, err := lockPublisherSignerFile(s.path + ".lock")
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
+	moved, err := securematerial.MoveAside(s.path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	s.doc = publisherSignerDocument{Version: 1, Records: map[string]publisherSignerRecord{}}
+	s.selected, s.diskExists, s.err = "", false, nil
+	if ownKeyRestored || len(s.base) != ed25519.PrivateKeySize {
+		s.err = errPublisherSignersRestart
+		return moved, nil
+	}
+	// The own key opens here and may have belonged to a forgotten account.
+	doc := clonePublisherSignerDocument(s.doc)
+	doc.BaseReserved = true
+	s.doc = doc
+	return moved, s.saveLocked(doc)
 }
 
 // prepare persists an unbound candidate before contacting IAM. A lost IAM
@@ -210,8 +286,8 @@ func (s *publisherSignerStore) reloadLocked() error {
 func (s *publisherSignerStore) prepare(issuer, sub, iamURL string) (ed25519.PrivateKey, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.err != nil {
-		return nil, s.err
+	if err := s.usableLocked(); err != nil {
+		return nil, err
 	}
 	unlock, err := lockPublisherSignerFile(s.path + ".lock")
 	if err != nil {
@@ -219,7 +295,6 @@ func (s *publisherSignerStore) prepare(issuer, sub, iamURL string) (ed25519.Priv
 	}
 	defer unlock()
 	if err = s.reloadLocked(); err != nil {
-		s.err = err
 		return nil, err
 	}
 	id := publisherSignerID(issuer, sub)
@@ -254,8 +329,8 @@ func (s *publisherSignerStore) prepare(issuer, sub, iamURL string) (ed25519.Priv
 func (s *publisherSignerStore) commit(verified *verifiedAttestation, token, iamURL string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.err != nil {
-		return s.err
+	if err := s.usableLocked(); err != nil {
+		return err
 	}
 	unlock, err := lockPublisherSignerFile(s.path + ".lock")
 	if err != nil {
@@ -263,7 +338,6 @@ func (s *publisherSignerStore) commit(verified *verifiedAttestation, token, iamU
 	}
 	defer unlock()
 	if err = s.reloadLocked(); err != nil {
-		s.err = err
 		return err
 	}
 	id := publisherSignerID(verified.Issuer, verified.Sub)
@@ -324,8 +398,8 @@ func (s *publisherSignerStore) activeLocked() (ed25519.PrivateKey, *publisherSig
 func (s *publisherSignerStore) freshActive() (ed25519.PrivateKey, *publisherSignerRecord, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.err != nil {
-		return nil, nil, s.err
+	if err := s.usableLocked(); err != nil {
+		return nil, nil, err
 	}
 	unlock, err := lockPublisherSignerFile(s.path + ".lock")
 	if err != nil {
@@ -333,7 +407,6 @@ func (s *publisherSignerStore) freshActive() (ed25519.PrivateKey, *publisherSign
 	}
 	defer unlock()
 	if err = s.reloadLocked(); err != nil {
-		s.err = err
 		return nil, nil, err
 	}
 	return s.activeLocked()
@@ -357,6 +430,29 @@ func (s *publisherSignerStore) owns(encoded string) bool {
 	return false
 }
 
+// standing tells whether a key of this installation is linked to an account and
+// whether IAM revoked it: then somebody else may hold it too.
+func (s *publisherSignerStore) standing(encoded string) (linked, revoked bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.revoked[encoded] {
+		return true, true
+	}
+	for _, record := range s.doc.Records {
+		if key, err := installer.ParseAuthorKey([]byte(record.Key)); err == nil && installer.AuthorPublicBase64(key) == encoded {
+			return true, record.Revoked
+		}
+	}
+	return false, false
+}
+
+// baseMayBelongToAccount is false only when the own key certainly stayed local.
+func (s *publisherSignerStore) baseMayBelongToAccount() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.err != nil || s.doc.BaseReserved
+}
+
 func (s *publisherSignerStore) unclaimedBase() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -366,31 +462,24 @@ func (s *publisherSignerStore) unclaimedBase() bool {
 func (s *publisherSignerStore) quarantine(encoded string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.err != nil {
-		return s.err
+	// First here: a key IAM revoked signs nothing more, whatever the disk does.
+	if s.revoked == nil {
+		s.revoked = map[string]bool{}
+	}
+	s.revoked[encoded] = true
+	s.doc = s.withRevocations(s.doc)
+	if err := s.usableLocked(); err != nil {
+		return err
 	}
 	unlock, err := lockPublisherSignerFile(s.path + ".lock")
 	if err != nil {
-		s.err = err
 		return err
 	}
 	defer unlock()
 	if err = s.reloadLocked(); err != nil {
-		s.err = err
 		return err
 	}
-	doc := clonePublisherSignerDocument(s.doc)
-	for id, record := range doc.Records {
-		key, parseErr := installer.ParseAuthorKey([]byte(record.Key))
-		if parseErr == nil && installer.AuthorPublicBase64(key) == encoded {
-			record.Revoked = true
-			doc.Records[id] = record
-		}
-	}
-	if err = s.saveLocked(doc); err != nil {
-		s.err = err
-	}
-	return err
+	return s.saveLocked(s.doc)
 }
 
 // snapshotMaterial reads a matching key/token pair under the store lock.
@@ -480,6 +569,20 @@ func (s *Server) ownsPublisherSigningKey(encoded string) bool {
 		return m.signers.owns(encoded)
 	}
 	return len(s.publisherKey) == ed25519.PrivateKeySize && installer.AuthorPublicBase64(s.publisherKey) == encoded
+}
+
+// ownKeyRevoked: a stolen key of ours, revoked in Quardexus ID, no longer speaks
+// for this installation. A key no account ever held needs no question to IAM.
+func (s *Server) ownKeyRevoked(encoded string) bool {
+	m := s.publisherAttestation
+	if m == nil || m.signers == nil {
+		return false
+	}
+	linked, revoked := m.signers.standing(encoded)
+	if linked && !revoked {
+		_, revoked = m.keyRevokedAcrossKnownIssuers(encoded)
+	}
+	return revoked
 }
 
 func (m *publisherAttestationManager) enableAccountSigners() {

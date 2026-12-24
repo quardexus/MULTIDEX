@@ -67,7 +67,7 @@ func (s *Server) checkPublisherKeyNotRevokedWithToken(path string, sig installer
 		return account, "", fmt.Errorf("package signing key %s was revoked by %s in Quardexus ID", sig.Fingerprint, publisherAccountLabel(account))
 	}
 	if s != nil && s.publisherAttestation != nil {
-		if _, revoked := s.publisherAttestation.keyRevokedAcrossKnownIssuers(sig.AuthorKey); revoked {
+		if _, revoked := s.publisherAttestation.keyRevokedAcrossKnownIssuers(sig.AuthorKey); revoked || s.ownKeyRevoked(sig.AuthorKey) {
 			return account, "", fmt.Errorf("package signing key %s was revoked in Quardexus ID", sig.Fingerprint)
 		}
 	}

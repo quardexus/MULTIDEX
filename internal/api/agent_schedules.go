@@ -13,8 +13,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
+	"maps"
 	"net/http"
 	"os"
+	"path/filepath"
 	"reflect"
 	"regexp"
 	"sort"
@@ -170,13 +173,62 @@ func loadAgentSchedules(path string, service *agent.Service) (*agentSchedules, e
 	return c, nil
 }
 
-func openAgentSchedules(path string, service *agent.Service) (*agentSchedules, error) {
+func openAgentSchedules(path string, service *agent.Service, installed ...func(app string) bool) (*agentSchedules, error) {
 	c, err := loadAgentSchedules(path, service)
 	if err != nil {
 		return nil, err
 	}
+	if len(installed) > 0 {
+		c.disableOrphans(installed[0])
+	}
 	go c.loop()
 	return c, nil
+}
+
+// disableOrphans switches off the schedules a removed module left behind.
+func (c *agentSchedules) disableOrphans(installed func(app string) bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	changed := false
+	for key, job := range c.jobs {
+		owner, err := c.service.SessionOwner(job.SessionID)
+		if !job.Enabled || err != nil || owner.Kind != "app" || installed(owner.ID) {
+			continue
+		}
+		job.Enabled, job.Pending, job.LastState = false, nil, "error"
+		job.LastError = fmt.Sprintf("the application %q is not installed", owner.ID)
+		c.jobs[key], changed = job, true
+	}
+	if changed {
+		if err := c.saveLocked(); err != nil {
+			log.Printf("Agent scheduler: schedules of removed applications are off for this run only: %v", err)
+		}
+	}
+}
+
+// removeOwner deletes every schedule of the conversations of one owner.
+func (c *agentSchedules) removeOwner(owner agent.AgentOwner) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	removed := map[string]agentSchedule{}
+	for key, job := range c.jobs {
+		if actual, err := c.service.SessionOwner(job.SessionID); err == nil && actual == owner {
+			removed[key] = job
+			delete(c.jobs, key)
+		}
+	}
+	if len(removed) == 0 {
+		return nil
+	}
+	if err := c.saveLocked(); err != nil {
+		maps.Copy(c.jobs, removed)
+		return scheduleError("storage", err.Error())
+	}
+	for key := range removed {
+		delete(c.retryAt, key)
+	}
+	c.signal()
+	return nil
 }
 
 func (c *agentSchedules) Close() {
@@ -692,6 +744,51 @@ func (c *agentSchedules) recordFailureLocked(key string, old agentSchedule, err 
 		c.jobs[key] = old
 	}
 	c.retryAt[key] = now.Add(5 * time.Second)
+}
+
+// retireApplicationAgents ends the work the agents of an uninstalled module
+// still had: schedules, waiting messages and the running turn. The dialogs stay.
+func (s *Server) retireApplicationAgents(name string) error {
+	if s.conversations == nil {
+		return nil
+	}
+	owner := agent.AgentOwner{Kind: "app", ID: name}
+	if s.agentSchedules != nil {
+		if err := s.agentSchedules.removeOwner(owner); err != nil {
+			return err
+		}
+	}
+	instances, err := s.conversations.ListInstances(owner)
+	if err != nil {
+		return err
+	}
+	for _, instance := range instances {
+		if queue, err := s.conversations.QueuedMessages(instance.ID); err == nil {
+			for _, item := range queue.Items {
+				_, _ = s.conversations.CancelQueuedMessage(instance.ID, item.RequestID)
+			}
+		}
+		snapshot, err := s.conversations.Get(instance.ID, 0, 1)
+		if err != nil || len(snapshot.Turns) == 0 {
+			continue
+		}
+		if turn := snapshot.Turns[len(snapshot.Turns)-1]; turn.State == "running" {
+			if _, err := s.conversations.Stop(instance.ID, turn.ID); err != nil {
+				log.Printf("Uninstall %s: its agent could not be stopped: %v", name, err)
+			}
+		}
+	}
+	return nil
+}
+
+func (s *Server) applicationInstalled(name string) bool {
+	if s.dexus != nil {
+		if _, err := s.dexus.GetModuleConfig(name); err == nil {
+			return true
+		}
+	}
+	_, err := os.Lstat(filepath.Join(s.installedAppsDir(), name))
+	return !errors.Is(err, os.ErrNotExist)
 }
 
 func (s *Server) scheduleService(w http.ResponseWriter, r *http.Request) (*agentSchedules, bool) {

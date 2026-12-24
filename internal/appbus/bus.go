@@ -193,8 +193,12 @@ type Bus struct {
 
 type idemEntry struct {
 	Response CallResponse
+	Request  string // fingerprint of the arguments
 	Expires  time.Time
 }
+
+// maxOpenPlans bounds the approvals one caller can leave waiting.
+const maxOpenPlans = 64
 
 type pendingPlan struct {
 	Plan
@@ -292,6 +296,10 @@ func (b *Bus) Call(ctx context.Context, principal string, request CallRequest) C
 	}
 	target := normalizeTarget(request.To)
 	peer, remoteApp, remote := parseRemoteTarget(request.To)
+	if remote && strings.HasPrefix(principal, "peer:") {
+		// A paired device may use this one, not the devices paired with it.
+		return finish(failure("unknown_target", "target is not registered", "$.to", "call apps.list to refresh available applications"))
+	}
 	if remote {
 		target = remoteApp
 	}
@@ -328,14 +336,20 @@ func (b *Bus) Call(ctx context.Context, principal string, request CallRequest) C
 		if request.Meta.CallDepth >= 4 {
 			return finish(failure("call_depth_exceeded", "maximum call depth exceeded", "$.meta.call_depth", "stop the recursive call chain"))
 		}
-		gatedCtx, releaseIdentity := b.holdIdentityRead(ctx)
-		if !b.identitySnapshotCurrent(identity) {
-			releaseIdentity()
+		if denied := b.authorizeRemote(principal, peer+":"+remoteApp, request.Tool); denied != nil {
+			return finish(CallResponse{Error: denied})
+		}
+		_, releaseIdentity := b.holdIdentityRead(ctx)
+		current := b.identitySnapshotCurrent(identity)
+		releaseIdentity() // another device may take minutes to answer
+		if !current {
 			return finish(failure("identity_changed", "caller identity changed before dispatch", "", "request a fresh authorization"))
 		}
 		dispatched = true
-		response := b.remoteCall(gatedCtx, principal, peer, remoteApp, request.Tool, request.Args, request.Meta)
-		releaseIdentity()
+		response := b.remoteCall(ctx, principal, peer, remoteApp, request.Tool, request.Args, request.Meta)
+		if response.OK && !b.identitySnapshotCurrent(identity) {
+			response = failure("identity_changed", "caller identity changed during the call", "", "request a fresh authorization")
+		}
 		return finish(response)
 	}
 	view, ok := b.registry.Capability(target, request.Tool)
@@ -397,11 +411,14 @@ func (b *Bus) Call(ctx context.Context, principal string, request CallRequest) C
 			releaseIdentity()
 			return finish(CallResponse{Error: denied})
 		}
-		cached, ok := b.idempotentResponse(principal, target, request.Tool, request.Meta.DedupKey)
+		cached, ok := b.idempotentResponse(principal, target, request)
 		releaseIdentity()
+		if ok && cached.Request != requestFingerprint(request.Args) {
+			return finish(failure("dedup_conflict", "dedup_key already belongs to a call with other arguments", "$.meta.dedup_key", "use a new dedup_key when the arguments change"))
+		}
 		if ok {
-			cached.IdemHit = true
-			return finish(cached)
+			cached.Response.IdemHit = true
+			return finish(cached.Response)
 		}
 	}
 	destructiveConfirmation := view.Tool.SideEffects == "destructive" && !strings.HasPrefix(principal, "app:") && !b.actorFromPrincipal(principal).MainAgent && request.Meta.mcpAuthorization == nil
@@ -623,7 +640,7 @@ func (b *Bus) Call(ctx context.Context, principal string, request CallRequest) C
 		}
 	}
 	if request.Meta.DedupKey != "" && response.OK {
-		b.storeIdempotentResponse(principal, target, request.Tool, request.Meta.DedupKey, response)
+		b.storeIdempotentResponse(principal, target, request, response)
 	}
 	if identityHeld {
 		releaseIdentity()
@@ -716,6 +733,20 @@ func (b *Bus) authorize(principal, target string, tool appcontract.Tool, meta Ca
 	return nil
 }
 
+// authorizeRemote lets a module use a paired device only with a saved grant for
+// that device, application and tool: nothing here knows the remote contract.
+func (b *Bus) authorizeRemote(principal, target, tool string) *CallError {
+	if !strings.HasPrefix(principal, "app:") || b.PolicyMode() == "open" {
+		return nil
+	}
+	principal = b.scopePrincipal(principal)
+	if b.grants.Allowed(principal, target, tool) {
+		return nil
+	}
+	b.RecordGrantRequest(GrantRequest{Principal: principal, App: target, Tool: tool, Title: tool}, func() bool { return b.PolicyMode() != "open" })
+	return errorOnly("not_granted", "a call to a paired device requires an explicit grant", "", "approve this access in Multidex")
+}
+
 func (b *Bus) scopeCaller(caller string) string {
 	if b.appLineage == nil {
 		return caller
@@ -794,6 +825,9 @@ func (b *Bus) SetPolicyMode(mode string) error {
 			if !ok || view.Tool.SideEffects != "read" &&
 				!b.consents.Allowed(seed.Caller, seed.App, seed.Tool) {
 				continue
+			}
+			if b.grants.Decided(b.GrantPrincipal(caller), seed.App, seed.Tool) {
+				continue // what the user allowed or revoked stays
 			}
 			if err := b.grants.Set(b.GrantPrincipal(caller), seed.App, seed.Tool, true); err != nil {
 				return err
@@ -952,12 +986,27 @@ func (b *Bus) confirm(ctx context.Context, identity appIdentitySnapshot, princip
 	}
 	b.planMu.Lock()
 	defer b.planMu.Unlock()
+	open := 0
 	for id, pending := range b.plans {
-		if now.After(pending.ExpiresAt) || pending.State == "consumed" && now.Sub(pending.ExpiresAt) > time.Minute {
+		if id != request.Meta.PlanID && now.After(pending.ExpiresAt) {
 			delete(b.plans, id)
+		} else if pending.Principal == principal && pending.State == "issued" {
+			open++
 		}
 	}
 	if request.Meta.PlanID == "" {
+		for _, pending := range b.plans {
+			if pending.State == "issued" && pending.Principal == principal && pending.App == target && pending.Tool == tool.Name &&
+				pending.ArgsHash == argsHash && pending.TraceID == request.Meta.TraceID {
+				b.notifyApprovalRequired(pending.Plan)
+				response := failure("confirm_required", "this call requires trusted UI approval", "", "approve the plan in Multidex, then retry with plan_id")
+				response.Plan = &pending.Plan
+				return false, response
+			}
+		}
+		if open >= maxOpenPlans {
+			return false, failure("busy", "too many calls of this caller already wait for approval", "", "decide the waiting approvals in Multidex, then retry")
+		}
 		planID := randomID("plan")
 		expires := now.Add(10 * time.Minute)
 		confirmMAC := b.planMAC(planID, expires, principal, target, tool.Name, canonical)
@@ -978,7 +1027,7 @@ func (b *Bus) confirm(ctx context.Context, identity appIdentitySnapshot, princip
 	}
 	pending, ok := b.plans[request.Meta.PlanID]
 	if !ok {
-		return false, failure("not_approved", "approval plan does not exist", "$.meta.plan_id", "request a fresh plan")
+		return false, failure("confirm_expired", "approval plan does not exist any more", "$.meta.plan_id", "request a fresh plan")
 	}
 	if now.After(pending.ExpiresAt) {
 		delete(b.plans, request.Meta.PlanID)
@@ -1247,20 +1296,31 @@ func needsDedup(principal, effects string) bool {
 	return strings.HasPrefix(principal, "app:") || strings.HasPrefix(principal, "agent:mcp/") || strings.HasPrefix(principal, "peer:")
 }
 
-func (b *Bus) idempotentResponse(principal, target, tool, key string) (CallResponse, bool) {
-	cacheKey := principal + "\x00" + target + "\x00" + tool + "\x00" + key
+// idemKey separates a preview from the call it previews.
+func idemKey(principal, target string, request CallRequest) string {
+	return strings.Join([]string{principal, target, request.Tool, request.Meta.DedupKey, strconv.FormatBool(request.Meta.DryRun)}, "\x00")
+}
+
+func requestFingerprint(args map[string]interface{}) string {
+	raw, _ := json.Marshal(args)
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
+}
+
+func (b *Bus) idempotentResponse(principal, target string, request CallRequest) (idemEntry, bool) {
+	cacheKey := idemKey(principal, target, request)
 	b.idemMu.Lock()
 	defer b.idemMu.Unlock()
 	entry, ok := b.idem[cacheKey]
 	if !ok || time.Now().After(entry.Expires) {
 		delete(b.idem, cacheKey)
-		return CallResponse{}, false
+		return idemEntry{}, false
 	}
-	return entry.Response, true
+	return entry, true
 }
 
-func (b *Bus) storeIdempotentResponse(principal, target, tool, key string, response CallResponse) {
-	cacheKey := principal + "\x00" + target + "\x00" + tool + "\x00" + key
+func (b *Bus) storeIdempotentResponse(principal, target string, request CallRequest, response CallResponse) {
+	cacheKey := idemKey(principal, target, request)
 	b.idemMu.Lock()
 	if len(b.idem) >= 256 {
 		for candidate, entry := range b.idem {
@@ -1275,7 +1335,7 @@ func (b *Bus) storeIdempotentResponse(principal, target, tool, key string, respo
 			}
 		}
 	}
-	b.idem[cacheKey] = idemEntry{Response: response, Expires: time.Now().Add(5 * time.Minute)}
+	b.idem[cacheKey] = idemEntry{Response: response, Request: requestFingerprint(request.Args), Expires: time.Now().Add(5 * time.Minute)}
 	b.idemMu.Unlock()
 }
 

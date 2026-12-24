@@ -10,6 +10,7 @@ package api
 // onto the existing app debug tools, and never evaluates arbitrary JavaScript.
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 	"net/http"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -28,6 +30,7 @@ const (
 	maxDebugUIWindows         = 32
 	maxDebugUIQueuedPerWindow = 32
 	maxDebugUIActions         = 512
+	maxDebugUIRetiredActions  = 200000
 	maxDebugUIActionList      = 100
 	maxDebugUIActionBody      = 64 << 10
 	maxDebugUIResultBody      = 128 << 10
@@ -60,6 +63,7 @@ type debugUIBroker struct {
 	sequences   map[string]uint64
 	actions     map[string]*debugUIAction
 	actionOrder []string
+	retired     map[[sha256.Size]byte]bool // IDs of dropped records
 	epoch       string
 	nextConn    uint64
 	publish     func(string, interface{})
@@ -98,6 +102,7 @@ type debugUIAction struct {
 	EndedAt         time.Time
 	timeout         time.Duration
 	timer           *time.Timer
+	named           bool // the caller chose the ID
 }
 
 type debugUIWindowView struct {
@@ -495,6 +500,10 @@ func (b *debugUIBroker) enqueueScopedExpected(windowID, requestedID, scope, modu
 			b.mu.Unlock()
 			return view, nil // idempotent retry: never enqueue or dispatch twice
 		}
+		if b.retired[sha256.Sum256([]byte(requestedID))] {
+			b.mu.Unlock()
+			return debugUIActionView{}, &debugUIRequestError{Status: http.StatusConflict, Message: "debug UI action id was already used and its result is no longer kept"}
+		}
 	}
 	window := b.windows[windowID]
 	if window == nil {
@@ -515,10 +524,9 @@ func (b *debugUIBroker) enqueueScopedExpected(windowID, requestedID, scope, modu
 		b.mu.Unlock()
 		return debugUIActionView{}, &debugUIRequestError{Status: http.StatusTooManyRequests, Message: "debug UI window action queue is full"}
 	}
-	// Action IDs are lifetime idempotency keys. Never prune their records: once
-	// the bounded history is full, reject new work until this broker/server is
-	// restarted rather than risk executing an old caller ID a second time.
-	if len(b.actions) >= maxDebugUIActions {
+	// Action IDs are lifetime idempotency keys: a finished record makes room, the
+	// ID its caller chose stays refused.
+	if len(b.actions) >= maxDebugUIActions && !b.retireActionLocked() {
 		b.mu.Unlock()
 		return debugUIActionView{}, &debugUIRequestError{Status: http.StatusTooManyRequests, Message: "debug UI action history is full"}
 	}
@@ -535,7 +543,7 @@ func (b *debugUIBroker) enqueueScopedExpected(windowID, requestedID, scope, modu
 		ID: actionID, WindowID: windowID, GenerationEpoch: window.Epoch,
 		Generation: window.Generation, Seq: window.Seq,
 		Scope: scope, Module: module, Action: actionName, Tool: tool, Args: args,
-		Mutating: mutating, Status: debugUIQueued, CreatedAt: time.Now().UTC(), timeout: timeout,
+		Mutating: mutating, Status: debugUIQueued, CreatedAt: time.Now().UTC(), timeout: timeout, named: requestedID != "",
 	}
 	b.actions[actionID] = record
 	b.actionOrder = append(b.actionOrder, actionID)
@@ -554,6 +562,33 @@ func (b *debugUIBroker) enqueueScopedExpected(windowID, requestedID, scope, modu
 	traceDebugUI(windowID, "action accepted", trace)
 	b.publishDispatch(dispatch)
 	return view, nil
+}
+
+// retireActionLocked drops the oldest finished record. One that timed out in the
+// window that still holds it is not finished: its late answer must find it.
+func (b *debugUIBroker) retireActionLocked() bool {
+	for i, id := range b.actionOrder {
+		action := b.actions[id]
+		if action != nil {
+			window := b.windows[action.WindowID]
+			if !debugUIActionTerminal(action.Status) || window != nil && window.Inflight == id {
+				continue
+			}
+			if action.named {
+				if len(b.retired) >= maxDebugUIRetiredActions {
+					return false
+				}
+				if b.retired == nil {
+					b.retired = map[[sha256.Size]byte]bool{}
+				}
+				b.retired[sha256.Sum256([]byte(id))] = true
+			}
+			delete(b.actions, id)
+		}
+		b.actionOrder = slices.Delete(b.actionOrder, i, i+1)
+		return true
+	}
+	return false
 }
 
 func boolInt(value bool) int {

@@ -4,6 +4,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -12,7 +13,6 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"reflect"
 	"sort"
 	"strings"
 	"sync"
@@ -40,6 +40,17 @@ type cronJob struct {
 	LastRun   time.Time              `json:"last_run,omitempty"`
 	LastOK    bool                   `json:"last_ok,omitempty"`
 	LastError string                 `json:"last_error,omitempty"`
+}
+
+// key tells the schedules of different modules apart: an ID is unique only
+// within its owner.
+func (j cronJob) key() string { return scheduleKey(j.Owner, j.ID) }
+
+func (j cronJob) sameWork(other cronJob) bool {
+	left, _ := json.Marshal(j.Args)
+	right, _ := json.Marshal(other.Args)
+	return j.Owner == other.Owner && j.Schedule == other.Schedule && j.To == other.To && j.Tool == other.Tool &&
+		j.Enabled == other.Enabled && bytes.Equal(left, right)
 }
 
 type moduleCron struct {
@@ -84,7 +95,7 @@ func openModuleCron(path string, server *Server) (*moduleCron, error) {
 		}
 		for _, job := range jobs {
 			if job.ID != "" && job.Owner != "" {
-				c.jobs[job.ID] = job
+				c.jobs[job.key()] = job
 			}
 		}
 	} else if !os.IsNotExist(err) {
@@ -100,10 +111,10 @@ func (c *moduleCron) RemoveOwner(owner string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	removed := map[string]cronJob{}
-	for id, job := range c.jobs {
+	for key, job := range c.jobs {
 		if job.Owner == owner {
-			removed[id] = job
-			delete(c.jobs, id)
+			removed[key] = job
+			delete(c.jobs, key)
 		}
 	}
 	if len(removed) == 0 {
@@ -191,31 +202,31 @@ func (c *moduleCron) put(owner string, args map[string]interface{}) (cronJob, er
 	enabled, _ := args["enabled"].(bool)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if old, ok := c.jobs[id]; ok && old.Owner != owner {
-		return cronJob{}, fmt.Errorf("schedule id belongs to another module")
-	}
 	count := 0
 	for _, j := range c.jobs {
 		if j.Owner == owner {
 			count++
 		}
 	}
-	if _, ok := c.jobs[id]; !ok && count >= cronMaxJobsPerModule {
+	job := cronJob{ID: id, Owner: owner, Schedule: schedule, To: to, Tool: tool, Args: payload, Enabled: enabled, NextRun: next}
+	old, exists := c.jobs[job.key()]
+	if !exists && count >= cronMaxJobsPerModule {
 		return cronJob{}, fmt.Errorf("at most %d schedules are allowed", cronMaxJobsPerModule)
 	}
-	job := cronJob{ID: id, Owner: owner, Schedule: schedule, To: to, Tool: tool, Args: payload, Enabled: enabled, NextRun: next}
-	old, exists := c.jobs[id]
 	if exists {
 		job.LastRun = old.LastRun
 		job.LastOK = old.LastOK
 		job.LastError = old.LastError
+		if job.sameWork(old) {
+			job.NextRun = old.NextRun // a module that registers its schedule at every start must not postpone it
+		}
 	}
-	c.jobs[id] = job
+	c.jobs[job.key()] = job
 	if err := c.saveLocked(); err != nil {
 		if exists {
-			c.jobs[id] = old
+			c.jobs[job.key()] = old
 		} else {
-			delete(c.jobs, id)
+			delete(c.jobs, job.key())
 		}
 		return cronJob{}, err
 	}
@@ -226,13 +237,14 @@ func (c *moduleCron) put(owner string, args map[string]interface{}) (cronJob, er
 func (c *moduleCron) remove(owner, id string) (bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	job, ok := c.jobs[id]
-	if !ok || job.Owner != owner {
+	key := scheduleKey(owner, id)
+	job, ok := c.jobs[key]
+	if !ok {
 		return false, nil
 	}
-	delete(c.jobs, id)
+	delete(c.jobs, key)
 	if err := c.saveLocked(); err != nil {
-		c.jobs[id] = job
+		c.jobs[key] = job
 		return false, err
 	}
 	c.signal()
@@ -244,7 +256,7 @@ func (c *moduleCron) saveLocked() error {
 	for _, job := range c.jobs {
 		jobs = append(jobs, job)
 	}
-	sort.Slice(jobs, func(i, j int) bool { return jobs[i].ID < jobs[j].ID })
+	sort.Slice(jobs, func(i, j int) bool { return jobs[i].key() < jobs[j].key() })
 	raw, err := json.MarshalIndent(jobs, "", "  ")
 	if err != nil {
 		return err
@@ -304,7 +316,7 @@ func (c *moduleCron) untilNext() time.Duration {
 func (c *moduleCron) runDue(now time.Time) {
 	c.mu.Lock()
 	due := []cronJob{}
-	for id, j := range c.jobs {
+	for key, j := range c.jobs {
 		if j.Enabled && !j.NextRun.After(now) {
 			tick := j
 			if next, err := nextSchedule(j.Schedule, now); err == nil {
@@ -313,7 +325,7 @@ func (c *moduleCron) runDue(now time.Time) {
 				j.Enabled, j.LastError = false, err.Error()
 				tick.Enabled = false // this last run belongs to the disabled job
 			}
-			c.jobs[id] = j
+			c.jobs[key] = j
 			due = append(due, tick)
 		}
 	}
@@ -439,10 +451,8 @@ func (c *moduleCron) checkDispatch(ctx context.Context, job cronJob) appbus.Call
 }
 
 func (c *moduleCron) currentJobLocked(job cronJob) bool {
-	current, exists := c.jobs[job.ID]
-	return exists && current.Enabled == job.Enabled && current.Owner == job.Owner &&
-		current.To == job.To && current.Tool == job.Tool && current.Schedule == job.Schedule &&
-		reflect.DeepEqual(current.Args, job.Args)
+	current, exists := c.jobs[job.key()]
+	return exists && current.sameWork(job)
 }
 
 // refreshScheduledFrame asks the existing shell lifecycle to reconcile this
@@ -487,7 +497,7 @@ func (c *moduleCron) waitTargetReady(ctx context.Context, app, tool string) erro
 func (c *moduleCron) record(job cronJob, success bool, lastError string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	current := c.jobs[job.ID]
+	current := c.jobs[job.key()]
 	if !c.currentJobLocked(job) {
 		return
 	}
@@ -496,7 +506,7 @@ func (c *moduleCron) record(job cronJob, success bool, lastError string) {
 	if current.Enabled || lastError != "" { // a disabled job keeps the reason it stopped
 		current.LastError = lastError
 	}
-	c.jobs[job.ID] = current
+	c.jobs[job.key()] = current
 	_ = c.saveLocked()
 }
 

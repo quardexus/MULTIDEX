@@ -87,7 +87,7 @@ Multidex embeds the [Dexus](https://github.com/quardexus/dexus) runtime in-proce
 
 Multidex turns installed local applications and their live graphical interfaces into an **MCP server** for external AI clients (Claude Code, Codex, Cursor, custom MCP hosts, etc.).
 
-- **Activation**: configure **Settings → MCP port** (empty disables the listener). The server binds strictly to loopback (`127.0.0.1`) at `http://127.0.0.1:<port>/mcp` (also accepts `/` and `/api/v1/mcp` on the dedicated MCP port; the main host port does not serve MCP).
+- **Activation**: configure **Settings → MCP port** (empty disables the listener). The server listens at `http://127.0.0.1:<port>/mcp`, and on the local network when **Only localhost** is off (also accepts `/` and `/api/v1/mcp` on the dedicated MCP port; the main host port does not serve MCP).
 - **Protocol Support**: serves both MCP session generations — protocol revisions `2025-03-26` / `2025-11-25` and the `2026-07-28` revision — over Streamable HTTP (JSON-RPC `POST`, SSE `GET`, session termination `DELETE`).
 - **8 Granular Operator Permissions** (all enabled by default, toggled individually under **Settings → MCP connection and permissions**):
   1. `read` — **Documentation and metadata** (instruction catalog, workspace snapshots, `apps__list`, `apps__describe`)
@@ -227,6 +227,5 @@ The following capabilities are intentionally not part of the current release:
 
 - Manual "Check for updates" button, automatic app updates, or beta/nightly update channel switcher.
 - Separate native OS windows per application (Multidex runs one native desktop window; browser tabs can open apps separately).
-- Remote/LAN MCP listener access (MCP binds strictly to `127.0.0.1`).
 - Dedicated UI screens for P2P peer pairing / trusted source management (managed via HTTP API) or deleting individual Smart Memory notes.
 - CLI `--port` launch flag (configured via `multidex.json`).

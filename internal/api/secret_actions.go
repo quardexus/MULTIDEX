@@ -358,6 +358,16 @@ func (s *Server) forgetUnavailableSecrets() (secretForgetResult, error) {
 			s.secrets.requireRestart(key.Kind)
 		}
 	}
+	if m := s.publisherAttestation; m != nil && m.signers != nil {
+		aside, err := m.signers.forget(false)
+		if err != nil {
+			problems = append(problems, fmt.Errorf("%s: %w", publisherSignersKind, err))
+		}
+		if aside != "" {
+			result.KeptAside = append(result.KeptAside, filepath.Base(aside))
+			result.Keys = append(result.Keys, publisherSignersKind)
+		}
+	}
 	count, aside, err := s.forgetUnavailableDevelopmentRecords()
 	result.Development = count
 	result.KeptAside = append(result.KeptAside, aside...)
@@ -548,15 +558,17 @@ func (s *Server) forgetUnavailableDevelopmentRecords() (int, []string, error) {
 
 // ── Transfer: export ─────────────────────────────────────────────────────────
 
-// publisherIsLocal: the publisher key is this installation's alone; once the
-// Quardexus ID attestation (author-attestation.json) exists the publisher is
-// the account's and its key does not travel in a transfer file.
+// publisherIsLocal: the publisher key is this installation's alone. Once a
+// Quardexus ID account uses it, it does not travel in a transfer file.
 func (s *Server) publisherIsLocal() bool {
 	if s.userSecurityDir == "" {
 		return true
 	}
-	_, err := os.Lstat(filepath.Join(s.userSecurityDir, authorAttestationFileName))
-	return errors.Is(err, os.ErrNotExist)
+	if _, err := os.Lstat(filepath.Join(s.userSecurityDir, authorAttestationFileName)); !errors.Is(err, os.ErrNotExist) {
+		return false
+	}
+	m := s.publisherAttestation
+	return m == nil || m.signers == nil || !m.signers.baseMayBelongToAccount()
 }
 
 // readAuthorKeyFile reads the publisher key of the current generation without
@@ -857,6 +869,12 @@ func (s *Server) restoreAuthorKey(pemKey []byte) (string, error) {
 	})
 	if err != nil {
 		return "", err
+	}
+	if m := s.publisherAttestation; outcome == "restored" && m != nil && m.signers != nil {
+		// The account keys were sealed with the same lost data key.
+		if _, forgetErr := m.signers.forget(true); forgetErr != nil {
+			log.Printf("Protected material: the publisher keys of accounts stay unavailable: %v", forgetErr)
+		}
 	}
 	if outcome == "restored" && s.secrets != nil {
 		s.secrets.setKey(keyState{Kind: authorKeyKind, State: "restored", File: file, Fingerprint: qsign.Fingerprint(imported.Public().(ed25519.PublicKey))})

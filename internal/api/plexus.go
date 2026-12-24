@@ -163,7 +163,7 @@ func (l *plexusLayer) stop() {
 	if l.running() == nil {
 		return
 	}
-	l.s.appRegistry.Remove("plexus")
+	l.s.appRegistry.RemoveVirtual("plexus")
 	l.s.providers.SetDeviceModels(nil)
 	l.end()
 	l.s.dexus.ClosePlexus()

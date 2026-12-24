@@ -79,7 +79,7 @@ func (s *Server) initConversations() {
 	if err != nil {
 		log.Printf("Conversation storage unavailable: %v", err)
 	} else {
-		s.agentSchedules, err = openAgentSchedules(filepath.Join(directory, "schedules.json"), service)
+		s.agentSchedules, err = openAgentSchedules(filepath.Join(directory, "schedules.json"), service, s.applicationInstalled)
 		if err != nil {
 			log.Printf("Agent scheduler unavailable: %v", err)
 		}

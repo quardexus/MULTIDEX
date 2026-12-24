@@ -157,10 +157,14 @@ func preparePackagedInstallation(location hostRuntimeLocation) error {
 	if location.PackageType == "" {
 		return nil
 	}
-	// The package never writes into /usr or its signed/read-only .app. Refuse
-	// redirected state ancestors rather than following a preplanted symlink.
+	// The package never writes into /usr or its signed/read-only .app. Links
+	// above the folder are followed only when the person or the system made
+	// them (~/.config kept elsewhere, /home as a link).
 	for current := filepath.Clean(location.Installation); ; current = filepath.Dir(current) {
 		info, err := os.Lstat(current)
+		if err == nil && info.Mode()&os.ModeSymlink != 0 && current != filepath.Clean(location.Installation) && linkOfThisUser(info) {
+			info, err = os.Stat(current)
+		}
 		if err == nil && (!info.IsDir() || info.Mode()&os.ModeSymlink != 0) {
 			return fmt.Errorf("unsafe packaged storage ancestor: %s", current)
 		}

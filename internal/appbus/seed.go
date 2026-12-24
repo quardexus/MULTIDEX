@@ -13,6 +13,8 @@ import (
 const (
 	maxSeedStoreBytes int64 = 2 << 20
 	maxSeedEntries          = 4096
+	// seedResaveAfter keeps a busy pair of modules from rewriting the file on every call.
+	seedResaveAfter = 10 * time.Minute
 )
 
 type Seed struct {
@@ -52,8 +54,11 @@ func (s *SeedStore) Record(caller, app, tool string) error {
 	now := time.Now().UTC()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	entry, ok := s.entries[recordKey(caller, app, tool)]
+	if ok && now.Sub(entry.LastSeen).Abs() < seedResaveAfter {
+		return nil
+	}
 	next := maps.Clone(s.entries)
-	entry, ok := next[recordKey(caller, app, tool)]
 	if !ok {
 		entry = Seed{Caller: caller, App: app, Tool: tool, FirstSeen: now}
 	}

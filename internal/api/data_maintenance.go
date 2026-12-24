@@ -4,17 +4,20 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/quardexus/multidex/internal/agent"
 	"github.com/quardexus/multidex/internal/appbuild"
+	"github.com/quardexus/multidex/internal/securematerial"
 )
 
 const (
@@ -25,6 +28,54 @@ const (
 // Every one of these creators removes its own copy when its operation ends;
 // only an interrupted operation leaves one behind.
 var packageSnapshotLeftover = regexp.MustCompile(`^(\.archived-version-|\.candidate-|\.installed-package-|export-)[0-9]+\.qbox$`)
+
+// mcpJournalAge is how long a repeated MCP request still gets its saved receipt.
+const mcpJournalAge = 30 * 24 * time.Hour
+
+// sweepMCPJournal removes old finished requests and old forms. A request with
+// an unknown outcome, and a file this computer cannot read, stays.
+func (s *Server) sweepMCPJournal(ctx context.Context, now time.Time) (int, error) {
+	root := filepath.Join(s.securityDir, "mcp-development")
+	if _, err := os.Lstat(root); err != nil || s.appBus == nil {
+		return 0, nil
+	}
+	runtime, err := s.getMCPDevelopmentRuntime()
+	if err != nil {
+		return 0, err
+	}
+	removed := 0
+	for _, folder := range []string{"requests", "choices"} {
+		entries, err := os.ReadDir(filepath.Join(root, folder))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return removed, err
+		}
+		for _, entry := range entries {
+			if err := ctx.Err(); err != nil {
+				return removed, err
+			}
+			if runtime.forgetOld(filepath.Join(root, folder, entry.Name()), folder == "requests", now) {
+				removed++
+			}
+		}
+	}
+	return removed, nil
+}
+
+func (runtime *mcpDevelopmentRuntime) forgetOld(path string, request bool, now time.Time) bool {
+	key, isRecord := strings.CutSuffix(filepath.Base(path), ".json")
+	runtime.mu.Lock()
+	defer runtime.mu.Unlock()
+	info, err := os.Lstat(path)
+	if !isRecord || err != nil || !info.Mode().IsRegular() || now.Sub(info.ModTime()) < mcpJournalAge || runtime.active[key] != nil {
+		return false
+	}
+	raw, err := securematerial.Read(path, mcpDevelopmentRecordLimit)
+	var record mcpDevelopmentRecord
+	if err != nil || json.Unmarshal(raw, &record) != nil || request && record.State != "complete" && record.State != "awaiting_approval" {
+		return false
+	}
+	return os.Remove(path) == nil
+}
 
 // dataMaintenance owns the cleanup goroutines of one server: the startup pass
 // and the discards that follow conversation deletion. Shutdown cancels and
@@ -90,6 +141,11 @@ func (s *Server) runStartupDataMaintenance(ctx context.Context) {
 		log.Printf("Package snapshot cleanup stopped: %v", err)
 	} else if removed > 0 {
 		log.Printf("Package snapshot cleanup removed %d leftover files", removed)
+	}
+	if removed, err := s.sweepMCPJournal(ctx, now); err != nil && !errors.Is(err, context.Canceled) {
+		log.Printf("MCP journal cleanup stopped: %v", err)
+	} else if removed > 0 {
+		log.Printf("MCP journal cleanup removed %d finished requests older than %d days", removed, mcpJournalAge/(24*time.Hour))
 	}
 	workspace, err := s.existingAppBuildWorkspace(ctx)
 	if err == nil && workspace != nil {

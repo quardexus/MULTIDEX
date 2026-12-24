@@ -128,7 +128,8 @@ func validateTrustedAuthors(authors []trustedAuthor) error {
 		return errors.New("too many trusted authors")
 	}
 	for _, author := range authors {
-		pk, err := qsign.ParsePublic(author.Pubkey)
+		// Older versions stored a pasted key with the spaces around it.
+		pk, err := qsign.ParsePublic(strings.TrimSpace(author.Pubkey))
 		if err != nil || author.Fingerprint != qsign.Fingerprint(pk) {
 			return errors.New("author key and fingerprint do not match")
 		}
@@ -270,6 +271,7 @@ func (s *Server) handleAddAuthor(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	body.Pubkey = strings.TrimSpace(body.Pubkey)
 	pk, err := qsign.ParsePublic(body.Pubkey)
 	if err != nil {
 		jsonErr(w, "bad pubkey: "+err.Error(), http.StatusBadRequest)

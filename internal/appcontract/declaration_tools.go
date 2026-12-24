@@ -61,6 +61,9 @@ func validateTools(tools []Tool, transport string) (map[string]bool, map[string]
 		if err := ValidateSchema(tool.Input, path+".input"); err != nil {
 			return nil, nil, nil, err
 		}
+		if tool.Input["type"] != "object" {
+			return nil, nil, nil, invalid("bad_schema", path+".input", "tool input must be an object")
+		}
 		if err := ValidateSchema(tool.Output, path+".output"); err != nil {
 			return nil, nil, nil, err
 		}

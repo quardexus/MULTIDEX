@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -49,6 +50,29 @@ func newBoundedHTTPServer(handler http.Handler) *http.Server {
 		MaxHeaderBytes:    httpMaxHeaderBytes,
 		WriteTimeout:      0,
 	}
+}
+
+// steadyUpload lets the body of an upload take as long as it keeps arriving:
+// the read limit counts from the last piece, not from the start.
+func steadyUpload(w http.ResponseWriter, r *http.Request) {
+	r.Body = &steadyBody{ReadCloser: r.Body, limit: http.NewResponseController(w).SetReadDeadline}
+}
+
+type steadyBody struct {
+	io.ReadCloser
+	limit func(time.Time) error
+	next  time.Time
+	done  bool
+}
+
+func (b *steadyBody) Read(p []byte) (int, error) {
+	if now := time.Now(); !b.done && now.After(b.next) {
+		b.next = now.Add(httpReadTimeout / 8)
+		_ = b.limit(now.Add(httpReadTimeout))
+	}
+	n, err := b.ReadCloser.Read(p)
+	b.done = b.done || err != nil // from here on the deadline belongs to the server again
+	return n, err
 }
 
 // ListenAndServe binds addr and serves it. Desktop startup reserves its

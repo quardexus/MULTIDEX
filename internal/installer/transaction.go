@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/quardexus/multidex/internal/atomicfs"
@@ -307,6 +308,31 @@ func openPinnedChildRoot(parent *os.Root, name string) (*os.Root, error) {
 	return root, nil
 }
 
+// installationRoot is the folder Multidex runs from. What is above it belongs to
+// the person and may be a link; nothing below it is followed.
+var installationRoot atomic.Pointer[string]
+
+// SetInstallationRoot names that folder; the host does it once at its start.
+func SetInstallationRoot(dir string) {
+	if dir = filepath.Clean(dir); filepath.IsAbs(dir) {
+		installationRoot.Store(&dir)
+	}
+}
+
+// rootAnchor splits a folder into the part that may contain links and the rest.
+func rootAnchor(abs string) (anchor, relative string, err error) {
+	if installation := installationRoot.Load(); installation != nil {
+		if below, err := filepath.Rel(*installation, abs); err == nil && filepath.IsLocal(below) {
+			if info, err := os.Stat(*installation); err == nil && info.IsDir() {
+				return *installation, below, nil
+			}
+		}
+	}
+	anchor = filepath.VolumeName(abs) + string(filepath.Separator)
+	relative, err = filepath.Rel(anchor, abs)
+	return anchor, relative, err
+}
+
 func openOrCreateRootNoFollow(name string, perm os.FileMode) (*os.Root, error) {
 	return openRootNoFollow(name, perm, true)
 }
@@ -320,19 +346,12 @@ func openRootNoFollow(name string, perm os.FileMode, create bool) (*os.Root, err
 	if err != nil {
 		return nil, err
 	}
-	abs = filepath.Clean(abs)
-	volume := filepath.VolumeName(abs)
-	anchor := string(filepath.Separator)
-	if volume != "" {
-		anchor = volume + string(filepath.Separator)
-	}
-	root, err := os.OpenRoot(anchor)
+	anchor, relative, err := rootAnchor(filepath.Clean(abs))
 	if err != nil {
 		return nil, err
 	}
-	relative, err := filepath.Rel(anchor, abs)
+	root, err := os.OpenRoot(anchor)
 	if err != nil {
-		_ = root.Close()
 		return nil, err
 	}
 	if relative == "." {

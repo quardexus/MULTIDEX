@@ -1222,9 +1222,15 @@ func (s *Server) mcpRequestPlanChoiceWithProvider(session *mcpSession, fingerpri
 		if json.Unmarshal(raw, &record) != nil || record.Format != "mdx.mcp.choice/1" || record.Owner != session.Workspace || record.Fingerprint != fingerprint || record.VariantProviderID != variantProviderID {
 			return mcpSDKReceipt(agentToolFailure("journal_failed", "Saved continuation cannot be verified"))
 		}
-		if time.Now().After(record.Expires) {
+		expired := time.Now().After(record.Expires)
+		if expired && record.AnswerFingerprint != "" && !record.Declined {
 			return mcpSDKReceipt(agentToolFailure("request_state_expired", "Build choices expired; inspect the existing plan and request a new revision"))
 		}
+		if expired || record.Declined {
+			err = os.ErrNotExist // nothing was chosen: the user can be asked again
+		}
+	}
+	if err == nil {
 		schema, err = mcpPlanChoiceSchemaForProvider(record.Plan, record.VariantProviderID)
 		if err != nil {
 			return mcpSDKReceipt(agentToolFailure("invalid_plan", err.Error()))

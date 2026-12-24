@@ -191,6 +191,11 @@ func (s *Server) mcpModernDispatch(ctx context.Context, method string, req mcp.R
 	return target, nil
 }
 
+func mcpObjectSchema(schema any) bool {
+	object, ok := schema.(map[string]any)
+	return ok && object["type"] == "object"
+}
+
 // Only changed descriptors are replaced. Replacing an identical tool on every
 // request would itself generate a list_changed storm. The SDK sends only the
 // notification classes each POST subscription actually requested.
@@ -219,12 +224,12 @@ func (runtime *mcpModernRuntime) syncCatalog(s *Server) {
 		if err != nil {
 			continue
 		}
+		var tool mcp.Tool
+		if json.Unmarshal(raw, &tool) != nil || !mcpObjectSchema(tool.InputSchema) {
+			continue // AddTool panics on it
+		}
 		tools[name] = string(raw)
 		if runtime.tools[name] == string(raw) {
-			continue
-		}
-		var tool mcp.Tool
-		if json.Unmarshal(raw, &tool) != nil {
 			continue
 		}
 		runtime.server.AddTool(&tool, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {

@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -20,6 +21,7 @@ import (
 )
 
 func (s *Server) handleProviderPackageUpload(w http.ResponseWriter, r *http.Request) {
+	steadyUpload(w, r)
 	r.Body = http.MaxBytesReader(w, r.Body, stackmanager.MaxProviderPackageBytes+(1<<20))
 	if err := r.ParseMultipartForm(1 << 20); err != nil {
 		jsonErr(w, "Invalid provider package upload", http.StatusBadRequest)
@@ -149,9 +151,18 @@ func startProviderPackageImport(ctx context.Context, m *stackmanager.Manager, ow
 		return stackmanager.Operation{}, err
 	}
 	if requestID == "" {
-		requestID = "provider-import-" + digest
-		if existing, err := m.RequestOperation(owner, requestID); err == nil {
-			return existing, nil
+		// Only an import that still runs is joined; a finished one says nothing about now.
+		base := "provider-import-" + digest
+		requestID = base
+		for attempt := 2; ; attempt++ {
+			existing, err := m.RequestOperation(owner, requestID)
+			if err != nil {
+				break
+			}
+			if existing.State == "queued" || existing.State == "running" || existing.State == "cancelling" {
+				return existing, nil
+			}
+			requestID = fmt.Sprintf("%s-%d", base, attempt)
 		}
 	}
 	return m.Start(ctx, owner, stackmanager.Request{RequestID: requestID, Action: "import_provider", PackagePath: retained, PackageSHA256: digest, ExpectedVersion: expected, Origin: origin})

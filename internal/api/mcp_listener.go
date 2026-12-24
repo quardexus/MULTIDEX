@@ -132,9 +132,8 @@ func (s *Server) newMCPListenerHandler() http.Handler {
 		}
 		// Follow the global OnlyLocalhost / admin-token policy without accepting
 		// ambient cookie auth or relayed/DNS-rebinding requests.
-		if s.clientNeedsAdminToken(r) && !s.validAdminToken(r) {
-			w.Header().Set("WWW-Authenticate", `Bearer realm="multidex-mcp"`)
-			jsonErr(w, "MCP requires a direct local connection or an admin Bearer token", http.StatusUnauthorized)
+		if r = s.judgeAdminBearer(r); s.clientNeedsAdminToken(r) && !s.validAdminToken(r) {
+			s.refuseAdmin(w, r, "multidex-mcp", "MCP requires a direct local connection or an admin Bearer token")
 			return
 		}
 		mux.ServeHTTP(w, r)

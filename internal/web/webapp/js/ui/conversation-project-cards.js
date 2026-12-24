@@ -918,8 +918,9 @@ export function createConversationProjectCards(host, {api, t, current, preserveL
       }
     }
     const chosen = new Set(savedInterfaces(plan.spec)), stack = plan.choices.find(choice => choice.id === 'profile_id');
-    plainInterfaces = () => ['gui', 'cli'].filter(id => interfaces.querySelector(`input[value="${id}"]`).checked).join(',');
-    const repaintInterfaces = renderInterfaces(form, () => canHaveConsole({backend: plan.spec.backend, cli: stack?.options.find(option => option.id === fields.get('profile_id')?.value)?.cli}, plan.spec.targets || []), chosen, controls);
+    const possible = () => canHaveConsole({backend: plan.spec.backend, cli: stack?.options.find(option => option.id === fields.get('profile_id')?.value)?.cli}, plan.spec.targets || []);
+    plainInterfaces = () => (possible() ? ['gui', 'cli'].filter(id => chosen.has(id)) : ['gui']).join(',');
+    const repaintInterfaces = renderInterfaces(form, possible, chosen, controls);
     fields.get('profile_id')?.addEventListener('change', repaintInterfaces);
     const sourceLabel = node('label', 'agent-project-source', form);
     source = node('input', '', sourceLabel); source.type = 'checkbox'; source.name = 'include_sources'; source.checked = plan.spec.source?.policy !== 'omit';

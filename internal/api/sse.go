@@ -168,7 +168,7 @@ func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
 	for {
 		select {
 		case ev, ok := <-ch:
-			if !ok {
+			if !ok || !s.streamAdmitted(r) {
 				return
 			}
 			if ev.Name == debugUIActionEvent {
@@ -182,6 +182,9 @@ func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		case <-keepalive.C:
+			if !s.streamAdmitted(r) {
+				return
+			}
 			if _, err := fmt.Fprint(w, ": keepalive\n\n"); err != nil {
 				return
 			}
@@ -190,6 +193,19 @@ func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+}
+
+// streamAdmitted repeats the access decision for a stream that is already open:
+// the user may have closed the network or signed that browser out since.
+func (s *Server) streamAdmitted(r *http.Request) bool {
+	s.cfgMu.RLock()
+	onlyLocalhost := s.cfg != nil && s.cfg.OnlyLocalhost
+	s.cfgMu.RUnlock()
+	if onlyLocalhost && !requestIsLoopback(r) {
+		return false
+	}
+	// The debug port has no admin token; its own rules admitted the request.
+	return r.URL.Path == "/api/v1/debug/events" || !s.requiresAdminToken(r) || s.remoteAuthorized(r)
 }
 
 func sseEvent(w http.ResponseWriter, f http.Flusher, name string, payload interface{}) error {

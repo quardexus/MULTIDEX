@@ -42,14 +42,7 @@ func (s *Server) resolveStackInstallOptions(ctx context.Context, manifest *insta
 		if err != nil {
 			return options, err
 		}
-		catalog, err := manager.AdminCatalog()
-		if err != nil {
-			return options, err
-		}
-		if catalog.Docker != nil && catalog.Docker.Status == "ready" && catalog.Docker.Target() != target {
-			return options, &installer.AdmissionError{Code: "container_target_mismatch", Detail: "The chosen delivery target differs from the available Docker engine."}
-		}
-		environment, err := manager.ResolveDocker(ctx, catalog.Docker)
+		environment, err := manager.CurrentDocker(ctx)
 		if err != nil {
 			return options, err
 		}

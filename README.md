@@ -103,7 +103,7 @@ Applications expose their HTTP interface under `/v1/{name}/…` and can declare 
 
 ## GUI MCP Adapter
 
-Enable the loopback-only MCP listener under **Settings → MCP port** (`http://127.0.0.1:<port>/mcp`). External MCP clients receive:
+Enable the MCP listener under **Settings → MCP port** (`http://127.0.0.1:<port>/mcp`). It follows the **Only localhost** switch: with the switch off, computers of the local network reach MCP too. External MCP clients receive:
 
 - **Application discovery & execution**: `apps__list`, `apps__describe`, and `<app>__<tool>` for every permitted installed application capability.
 - **Live GUI inspection & interaction**: `ui__windows` and `ui__call` to observe and drive open application frames.

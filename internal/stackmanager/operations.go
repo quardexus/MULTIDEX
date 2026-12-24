@@ -454,17 +454,53 @@ func (m *Manager) discoverHost(ctx context.Context, providers []Provider, provid
 		if providerID != "" && p.ID != providerID {
 			continue
 		}
+		seen := map[string]bool{}
 		for _, candidate := range m.options.Candidates(p) {
 			e, err := m.options.Probe(ctx, p, candidate, m.options.Host)
 			if err == nil {
 				found = append(found, e)
+				seen[e.Executable] = true
 			}
 			if ctx.Err() != nil {
 				return nil, nil, ctx.Err()
 			}
 		}
+		// What the user connected by hand is in no standard folder, and a busy
+		// computer may have failed the version query of a runtime that is there.
+		for executable, recorded := range m.recordedSystem(p.ID) {
+			if seen[executable] {
+				continue
+			}
+			e, err := m.options.Probe(ctx, p, executable, m.options.Host)
+			if ctx.Err() != nil {
+				return nil, nil, ctx.Err()
+			}
+			if err == nil {
+				found = append(found, e)
+				continue
+			}
+			for _, prior := range recorded {
+				if digest, hashErr := fileHash(ctx, executable); prior.Status == "ready" && hashErr == nil && digest == prior.SHA256 {
+					found = append(found, prior)
+				}
+			}
+		}
 	}
 	return found, dockerSnapshot, nil
+}
+
+// recordedSystem lists the environments of this computer known from earlier
+// scans, by their executable.
+func (m *Manager) recordedSystem(providerID string) map[string][]Environment {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	recorded := map[string][]Environment{}
+	for _, e := range m.state.Environments {
+		if e.Source == "system" && e.ProviderID == providerID && e.Executable != "" {
+			recorded[e.Executable] = append(recorded[e.Executable], cloneEnvironment(e))
+		}
+	}
+	return recorded
 }
 
 func applyProbeResults(next *state, providerID string, found []Environment, dockerSnapshot *dockerclient.Environment) {

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/quardexus/dexus/plexus"
+	"github.com/quardexus/multidex/internal/agent"
 	"github.com/quardexus/multidex/internal/appbus"
 	"github.com/quardexus/multidex/internal/appcontract"
 )
@@ -114,7 +115,14 @@ func (s *Server) callPlexusTool(ctx context.Context, principal, tool string, arg
 			return appbus.CallResponse{Error: &appbus.CallError{Code: denied.Code, Message: denied.Message, Hint: denied.Hint}}
 		}
 	}
-	if err := plexusReach(principal, tool, in.Tool); err != nil {
+	application, through := s.plexusApplication(principal)
+	if through {
+		// The bus asks a module for the owner's word, not the agent of a module.
+		if denied := s.appBus.AuthorizeAppTool(application, "plexus", tool); denied != nil {
+			return appbus.CallResponse{Error: denied}
+		}
+	}
+	if err := plexusReach(application != "", tool, in.Tool); err != nil {
 		return plexusFailure(err)
 	}
 	if tool == "devices" {
@@ -152,18 +160,38 @@ func (s *Server) callPlexusTool(ctx context.Context, principal, tool string, arg
 	return appbus.CallResponse{OK: true, Result: result}
 }
 
+// plexusApplication names the module a call comes from; through: from the
+// agent of that module, not from the module itself.
+func (s *Server) plexusApplication(principal string) (name string, through bool) {
+	if app, ok := strings.CutPrefix(principal, "app:"); ok {
+		return app, false
+	}
+	session, ok := strings.CutPrefix(principal, "agent:")
+	if !ok || strings.HasPrefix(session, "mcp/") {
+		return "", false
+	}
+	owner, err := s.conversations.SessionOwner(session)
+	if err != nil {
+		return "unknown", true
+	}
+	if owner == agent.MainAgentOwner() {
+		return "", false
+	}
+	return owner.ID, true
+}
+
 // plexusReach refuses what nobody may reach through another device: the inner
-// tools of the layer, and for applications the settings and conversations of
-// the owner.
-func plexusReach(principal, tool, inner string) error {
+// tools of the layer, and for applications the settings, conversations and
+// schedules of the owner.
+func plexusReach(application bool, tool, inner string) error {
 	if tool != "look" && tool != "act" {
 		return nil
 	}
 	if strings.HasPrefix(inner, "plexus.") {
 		return errors.New("this tool belongs to Plexus itself; send_app moves applications")
 	}
-	if strings.HasPrefix(principal, "app:") && (inner == "host.call" || inner == "main_agent.call") {
-		return errors.New("an application has no access to the settings and conversations of a device")
+	if application && (inner == "host.call" || inner == "main_agent.call" || strings.HasPrefix(inner, "schedules.")) {
+		return errors.New("an application has no access to the settings, conversations and schedules of a device")
 	}
 	return nil
 }

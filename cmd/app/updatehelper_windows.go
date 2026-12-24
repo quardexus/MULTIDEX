@@ -868,6 +868,26 @@ func waitForOldWindowsApplication(parentIdentity windowsProcessIdentity, initial
 	}
 }
 
+type windowsProcessLink struct{ pid, parent int }
+
+// addWindowsDescendants adds every process started, directly or not, by one of
+// pids. Windows gives the number of a parent that is gone to another program,
+// so a process older than its recorded parent is not its child.
+func addWindowsDescendants(pids map[int]bool, links []windowsProcessLink, created func(pid int) int64) {
+	for changed := true; changed; {
+		changed = false
+		for _, link := range links {
+			if !pids[link.parent] || pids[link.pid] {
+				continue
+			}
+			if parent := created(link.parent); parent > 0 && created(link.pid) >= parent {
+				pids[link.pid] = true
+				changed = true
+			}
+		}
+	}
+}
+
 func snapshotWindowsDescendantIdentities(rootPID, excludeRootPID int) []windowsProcessIdentity {
 	snapshotStarted := time.Now().UnixNano()
 	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
@@ -875,31 +895,30 @@ func snapshotWindowsDescendantIdentities(rootPID, excludeRootPID int) []windowsP
 		return nil
 	}
 	defer windows.CloseHandle(snapshot)
-	type processLink struct{ pid, parent int }
-	var links []processLink
+	var links []windowsProcessLink
 	entry := windows.ProcessEntry32{Size: uint32(unsafe.Sizeof(windows.ProcessEntry32{}))}
 	if err := windows.Process32First(snapshot, &entry); err != nil {
 		return nil
 	}
 	for {
-		links = append(links, processLink{pid: int(entry.ProcessID), parent: int(entry.ParentProcessID)})
+		links = append(links, windowsProcessLink{pid: int(entry.ProcessID), parent: int(entry.ParentProcessID)})
 		if err := windows.Process32Next(snapshot, &entry); err != nil {
 			break
 		}
 	}
-	withDescendants := func(pids map[int]bool) {
-		for changed := true; changed; {
-			changed = false
-			for _, link := range links {
-				if pids[link.parent] && !pids[link.pid] {
-					pids[link.pid] = true
-					changed = true
-				}
+	started := map[int]int64{}
+	created := func(pid int) int64 {
+		at, known := started[pid]
+		if !known {
+			if identity, err := windowsProcessIdentityForPID(pid); err == nil {
+				at = identity.Created
 			}
+			started[pid] = at
 		}
+		return at
 	}
 	descendants := map[int]bool{rootPID: true}
-	withDescendants(descendants)
+	addWindowsDescendants(descendants, links, created)
 	excluded := map[int]bool{}
 	if excludeRootPID > 0 {
 		excluded[excludeRootPID] = true
@@ -912,7 +931,7 @@ func snapshotWindowsDescendantIdentities(rootPID, excludeRootPID int) []windowsP
 			excluded[pid] = true
 		}
 	}
-	withDescendants(excluded)
+	addWindowsDescendants(excluded, links, created)
 	for pid := range excluded {
 		delete(descendants, pid)
 	}

@@ -176,7 +176,7 @@ export function initSettings() {
         mcpPort.value = desired ? String(desired) : '';
         mcpPort.dataset.activePort = String(desired);
         showToast(desired
-          ? `${t('settings.mcp_port_on', 'MCP listening on localhost')}: ${desired}`
+          ? `${t('settings.mcp_port_on', 'MCP is on, port')}: ${desired}`
           : t('settings.mcp_port_off', 'MCP disabled'), 'success');
       } catch (err) {
         mcpPort.value = previous;

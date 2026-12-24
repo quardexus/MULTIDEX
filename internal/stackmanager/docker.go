@@ -210,6 +210,32 @@ func (m *Manager) bindDockerLocked(spec *BuildSpec) error {
 	return nil
 }
 
+// CurrentDocker returns the engine of this computer. Docker often starts after
+// Multidex, so one that did not answer then is looked for again.
+func (m *Manager) CurrentDocker(ctx context.Context) (*dockerclient.Environment, error) {
+	m.mu.Lock()
+	saved := cloneDocker(m.state.Docker)
+	m.mu.Unlock()
+	if saved != nil && saved.Status == "ready" {
+		return m.ResolveDocker(ctx, saved)
+	}
+	value, err := m.options.DockerProbe(ctx, "")
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if err != nil || value.Status != "ready" {
+		return nil, &Failure{Code: "docker_unavailable", Message: "Docker does not answer. Start Docker, then start the application again."}
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	next := cloneState(m.state)
+	next.Docker = &value
+	if err := m.saveStateLocked(next); err != nil {
+		return nil, err
+	}
+	return cloneDocker(&value), nil
+}
+
 // ResolveDocker proves the pinned daemon still exists before an executable
 // boundary. A CLI binary or stale catalog snapshot alone is insufficient.
 func (m *Manager) ResolveDocker(ctx context.Context, expected *dockerclient.Environment) (*dockerclient.Environment, error) {

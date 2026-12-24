@@ -388,6 +388,13 @@ func (s *Server) handleConfirmPeer(w http.ResponseWriter, r *http.Request) {
 	if base != "" {
 		peer.URLs = []string{base}
 	}
+	if known, paired := s.resolveTrustedPeer(peer.Fingerprint); s.appBus != nil && (!paired || known.Name != peer.Name) {
+		// Another device may have had this name: its permissions are not inherited.
+		if _, err := s.appBus.Grants().RemoveTargets(peer.Name); err != nil {
+			jsonErr(w, "save peer: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+	}
 	if err := s.peers.add(peer); err != nil {
 		jsonErr(w, "save peer: "+err.Error(), http.StatusInternalServerError)
 		return
@@ -399,12 +406,16 @@ func (s *Server) handleConfirmPeer(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleDeletePeer(w http.ResponseWriter, r *http.Request) {
 	fp := r.PathValue("fingerprint")
 	revoked := false
+	peer, _ := s.resolveTrustedPeer(fp)
 	_, err := s.peers.removeWith(fp, func() error {
 		if s.appBus == nil {
 			return nil
 		}
 		var revokeErr error
-		revoked, revokeErr = s.appBus.Grants().RemovePrincipalFamily("peer:" + fp)
+		if revoked, revokeErr = s.appBus.Grants().RemovePrincipalFamily("peer:" + fp); revokeErr != nil {
+			return revokeErr
+		}
+		_, revokeErr = s.appBus.Grants().RemoveTargets(fp, peer.Name)
 		return revokeErr
 	})
 	if revoked {

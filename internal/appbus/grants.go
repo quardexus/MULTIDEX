@@ -6,6 +6,7 @@ package appbus
 import (
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -48,6 +49,15 @@ func (g *GrantStore) Allowed(principal, app, tool string) bool {
 	g.mu.RLock()
 	defer g.mu.RUnlock()
 	return grantAllowed(g.grants, principal, app, tool)
+}
+
+// Decided reports whether a decision, either way, already covers the call.
+func (g *GrantStore) Decided(principal, app, tool string) bool {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	_, exact := g.grants[recordKey(principal, app, tool)]
+	_, all := g.grants[recordKey(principal, app, "*")]
+	return exact || all
 }
 
 func (g *GrantStore) Set(principal, app, tool string, allowed bool) error {
@@ -107,17 +117,26 @@ func (g *GrantStore) SetPeerExport(peerPrincipal, app, tool string, allowed bool
 // RemovePrincipalFamily atomically removes an aggregate principal and all of
 // its slash-delimited children. It returns whether durable state changed.
 func (g *GrantStore) RemovePrincipalFamily(principal string) (bool, error) {
+	return g.remove(func(grant Grant) bool {
+		return grant.Principal == principal || strings.HasPrefix(grant.Principal, principal+"/")
+	})
+}
+
+// RemoveTargets forgets what modules may use on the paired device with these names.
+func (g *GrantStore) RemoveTargets(devices ...string) (bool, error) {
+	return g.remove(func(grant Grant) bool {
+		device, app, _ := strings.Cut(grant.App, ":")
+		return appNameRE.MatchString(app) && strings.HasPrefix(grant.Principal, "app:") &&
+			slices.ContainsFunc(devices, func(name string) bool { return name != "" && strings.EqualFold(name, device) })
+	})
+}
+
+func (g *GrantStore) remove(match func(Grant) bool) (bool, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	next := maps.Clone(g.grants)
-	changed := false
-	for key, grant := range next {
-		if grant.Principal == principal || strings.HasPrefix(grant.Principal, principal+"/") {
-			delete(next, key)
-			changed = true
-		}
-	}
-	if !changed {
+	maps.DeleteFunc(next, func(_ string, grant Grant) bool { return match(grant) })
+	if len(next) == len(g.grants) {
 		return false, nil
 	}
 	if err := g.saveSnapshot(next); err != nil {

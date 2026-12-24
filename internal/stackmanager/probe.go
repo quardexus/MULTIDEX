@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -219,7 +220,7 @@ func CandidateExecutables(p Provider) []string {
 		if runtime.GOOS == "windows" {
 			key = strings.ToLower(key)
 		}
-		if seen[key] {
+		if seen[key] || appleToolStub(name) {
 			return
 		}
 		info, err := os.Stat(name)
@@ -251,6 +252,26 @@ func CandidateExecutables(p Provider) []string {
 	}
 	sort.Strings(result)
 	return result
+}
+
+// appleToolStub reports a placeholder of macOS: without the Command Line Tools
+// running it only opens the system's offer to install them.
+func appleToolStub(name string) bool {
+	if runtime.GOOS != "darwin" || filepath.Dir(name) != "/usr/bin" || !slices.Contains([]string{"python3", "clang++", "g++"}, filepath.Base(name)) {
+		return false
+	}
+	return !commandLineToolsInstalled()
+}
+
+var commandLineToolsInstalled = func() bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	folder, err := exec.CommandContext(ctx, "/usr/bin/xcode-select", "-p").Output()
+	if err != nil {
+		return false
+	}
+	info, err := os.Stat(strings.TrimSpace(string(folder)))
+	return err == nil && info.IsDir()
 }
 
 func commonToolDirectories() []string {

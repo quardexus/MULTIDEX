@@ -735,6 +735,9 @@ func validateSignatureSchema(sig *SignatureFile) string {
 	if strings.TrimSpace(sig.AuthorKey) == "" {
 		return "signature schema missing author_pubkey"
 	}
+	if _, err := qsign.ParsePublic(sig.AuthorKey); err != nil {
+		return fmt.Sprintf("invalid author_pubkey: %v", err)
+	}
 	if _, err := time.Parse(time.RFC3339, sig.CreatedAt); err != nil {
 		return "signature schema has invalid created_at"
 	}

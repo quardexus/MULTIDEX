@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -327,7 +328,7 @@ func (s *Server) mcpDevelopmentCall(ctx context.Context, session *mcpSession, na
 			saved.State, saved.UpdatedAt = "unknown", time.Now().UTC()
 			_ = runtime.save(key, saved)
 		}
-		refreshPlan := saved.Receipt != nil && saved.Receipt.Error != nil && (saved.Receipt.Error.Code == "confirm_expired" || saved.Receipt.Error.Code == "confirm_mismatch")
+		refreshPlan := saved.Receipt != nil && saved.Receipt.Error != nil && (saved.Receipt.Error.Code == "confirm_expired" || saved.Receipt.Error.Code == "confirm_mismatch" || s.mcpPlanGone(saved.Receipt))
 		if saved.State != "awaiting_approval" || planID == "" && !refreshPlan {
 			return mcpDevelopmentReceipt(saved, true)
 		}
@@ -398,6 +399,20 @@ func (s *Server) runMCPDevelopment(runtime *mcpDevelopmentRuntime, key string, r
 	}
 	delete(runtime.active, key)
 	close(record.done)
+}
+
+// mcpPlanGone reports that the approval a saved request waits for has expired
+// or was lost with a restart: only a new one can ever be decided.
+func (s *Server) mcpPlanGone(receipt *agent.ToolReceipt) bool {
+	var waiting struct {
+		Plan struct {
+			ID string `json:"plan_id"`
+		} `json:"plan"`
+	}
+	if s.appBus == nil || json.Unmarshal(receipt.Result, &waiting) != nil || waiting.Plan.ID == "" {
+		return false
+	}
+	return !slices.ContainsFunc(s.appBus.PendingPlans(), func(plan appbus.Plan) bool { return plan.PlanID == waiting.Plan.ID })
 }
 
 func mcpDevelopmentApprovalPending(code string) bool {
