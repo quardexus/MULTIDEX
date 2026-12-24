@@ -3372,8 +3372,10 @@ public:
   }
   HRESULT STDMETHODCALLTYPE Invoke(
       ICoreWebView2 *sender, ICoreWebView2WebMessageReceivedEventArgs *args) {
-    LPWSTR message;
-    args->TryGetWebMessageAsString(&message);
+    LPWSTR message = nullptr;
+    if (FAILED(args->TryGetWebMessageAsString(&message)) || !message) {
+      return S_OK;
+    }
     m_msgCb(narrow_string(message));
     sender->PostWebMessageAsString(message);
 
@@ -3803,22 +3805,35 @@ public:
     }
   }
 
+  // The destructor runs what was still queued, after the browser is gone.
   void navigate_impl(const std::string &url) override {
+    if (!m_webview) {
+      return;
+    }
     auto wurl = widen_string(url);
     m_webview->Navigate(wurl.c_str());
   }
 
   void init_impl(const std::string &js) override {
+    if (!m_webview) {
+      return;
+    }
     auto wjs = widen_string(js);
     m_webview->AddScriptToExecuteOnDocumentCreated(wjs.c_str(), nullptr);
   }
 
   void eval_impl(const std::string &js) override {
+    if (!m_webview) {
+      return;
+    }
     auto wjs = widen_string(js);
     m_webview->ExecuteScript(wjs.c_str(), nullptr);
   }
 
   void set_html_impl(const std::string &html) override {
+    if (!m_webview) {
+      return;
+    }
     m_webview->NavigateToString(widen_string(html).c_str());
   }
 

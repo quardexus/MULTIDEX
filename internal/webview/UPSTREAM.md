@@ -33,7 +33,12 @@ page, and installed modules are such frames. The Cocoa handler therefore checks
 the sending frame, so its start script, which runs in the top frame only, puts
 a random key of the window before every message. `on_message` also accepts only
 decimal ids, because `resolve` writes the id into script. Keep all three when
-updating the pinned upstream source.
+updating the pinned upstream source. The Windows handler ignores messages that
+are not strings.
+
+Destroying a Windows window runs what is still in its queue, for example the
+answer to the call that asked to quit. The browser is released by then, so the
+Windows engine ignores script and navigation from that point on.
 
 The existing Windows `PermissionRequested` callback also records permission
 kind, user initiation and a sanitized origin through the host log. An explicit
