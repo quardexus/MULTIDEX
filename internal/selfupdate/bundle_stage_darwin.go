@@ -62,17 +62,11 @@ func prepareBundleUpdate(ctx context.Context, m Manifest, opts BundleUpdateOptio
 			_ = u.Close()
 		}
 	}()
-	if previous, e := readBundleJournal(namespace); e == nil {
-		// Only a durable accepted state or proven pre-activation/rolled-back
-		// state can be reclaimed. Ambiguous activation retains both bundles.
-		if e = reconcileCompletedBundle(ctx, namespace, previous); e != nil {
-			return nil, e
-		}
-	} else if !errors.Is(e, os.ErrNotExist) {
-		return nil, fmt.Errorf("read existing application update: %w", e)
-	}
 	if err := verifyBundleIdentity(ctx, target, opts.Platform, old); err != nil {
 		return nil, fmt.Errorf("current application changed before its update lock: %w", err)
+	}
+	if err := clearBundleNamespace(ctx, namespace); err != nil {
+		return nil, fmt.Errorf("clear an earlier application update: %w", err)
 	}
 	stageDir, err := os.MkdirTemp(namespace, "stage-*")
 	if err != nil {

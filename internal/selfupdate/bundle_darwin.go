@@ -185,34 +185,39 @@ func bundleMountPresent(mount, stageDir string) bool {
 	return unix.Stat(mount, &mounted) == nil && unix.Stat(stageDir, &parent) == nil && mounted.Dev != parent.Dev
 }
 
-// A fresh update may clean a transaction only when its actual identities
-// prove no unaccepted new application remains installed. A committed but
-// unaccepted update is preserved for recovery, not guessed successful.
-func reconcileCompletedBundle(ctx context.Context, namespace string, j bundleJournal) error {
-	if j.Phase == "accepted" {
-		if err := verifyBundleIdentity(ctx, j.Target, j.Platform, j.New); err != nil {
-			return fmt.Errorf("%w: accepted target changed", ErrBundleRecoveryRequired)
+// clearBundleNamespace removes what earlier updates left. The caller holds the
+// lock and has verified the application running in its place, so an update that
+// stopped at any point, even with an unreadable journal, is over.
+func clearBundleNamespace(ctx context.Context, namespace string) error {
+	entries, err := os.ReadDir(namespace)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if !bundleStageNameRE.MatchString(entry.Name()) {
+			continue
 		}
-	} else if j.Phase == "discarding" {
-		if err := verifyBundleIdentity(ctx, j.Target, j.Platform, j.Old); err != nil {
-			return fmt.Errorf("%w: discarded transaction target changed", ErrBundleRecoveryRequired)
+		dir := filepath.Join(namespace, entry.Name())
+		if mount := filepath.Join(dir, "mount"); bundleMountPresent(mount, dir) {
+			if err := bundleCommand(ctx, 30*time.Second, "/usr/bin/hdiutil", "detach", mount); err != nil {
+				return fmt.Errorf("detach the disk image of an interrupted update: %w", err)
+			}
 		}
-	} else {
-		if verifyBundleIdentity(ctx, j.Target, j.Platform, j.Old) != nil || verifyBundleIdentity(ctx, j.Stage, j.Platform, j.New) != nil {
-			return fmt.Errorf("%w: rollback bundle retained", ErrBundleRecoveryRequired)
-		}
-		// Establish durable cleanup authority before removing the first member.
-		// A crash during removal can then resume without requiring an already
-		// partially removed candidate to retain its complete former fingerprint.
-		j.Phase = "discarding"
-		if err := writeBundleJournal(namespace, j); err != nil {
+		if err := removeBundleStage(namespace, filepath.Join(dir, "Multidex.app")); err != nil {
 			return err
 		}
 	}
-	if err := removeBundleStage(namespace, j.Stage); err != nil {
-		return err
+	for _, entry := range entries {
+		name := entry.Name()
+		health := strings.TrimSuffix(strings.TrimSuffix(name, healthInfoSuffix), healthAcceptedSuffix)
+		if name != "transaction.json" && !strings.HasPrefix(name, ".journal-") && !bundleHealthNameRE.MatchString(health) {
+			continue
+		}
+		if err := os.Remove(filepath.Join(namespace, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
 	}
-	return removeBundleProof(namespace, j)
+	return syncDirectory(namespace)
 }
 
 func ValidateBundleHealthPath(executable, health string) error {
