@@ -69,6 +69,24 @@ func row(label, text string, width int) string {
 	return dim.Render(padCells(consoletext.Line(label+":", labelWidth), labelWidth)) + " " + value.Render(consoletext.Line(text, valueWidth))
 }
 
+// wrappedRow is row for a value people need whole, such as a path.
+func wrappedRow(label, text string, width int) []string {
+	labelWidth := clamp(width/3, 6, 13)
+	lines := consoletext.Wrap(text, max(1, width-labelWidth-1))
+	if len(lines) < 2 {
+		return []string{row(label, text, width)}
+	}
+	for index, line := range lines {
+		if index > 0 {
+			label = ""
+		} else {
+			label = consoletext.Line(label+":", labelWidth)
+		}
+		lines[index] = dim.Render(padCells(label, labelWidth)) + " " + value.Render(line)
+	}
+	return lines
+}
+
 func fill(lines []string, height int) string {
 	height = max(0, height)
 	if len(lines) > height {
@@ -164,11 +182,29 @@ func formatBytes(size int64) string {
 	return fmt.Sprintf("%.1f %s", value, suffix)
 }
 
-func onOff(enabled bool) string {
-	if enabled {
-		return "on"
+func formatElapsed(elapsed time.Duration) string {
+	if elapsed < time.Second {
+		return fmt.Sprintf("%d ms", elapsed.Milliseconds())
 	}
-	return "off"
+	return fmt.Sprintf("%.1f s", elapsed.Seconds())
+}
+
+func cellWidth(text string) int { return ansi.StringWidth(consoletext.Line(text, 1<<20)) }
+
+func styledLines(style lipgloss.Style, lines []string) []string {
+	out := make([]string, len(lines))
+	for index, line := range lines {
+		out[index] = style.Render(line)
+	}
+	return out
+}
+
+func indented(lines []string) []string {
+	out := make([]string, len(lines))
+	for index, line := range lines {
+		out[index] = "  " + line
+	}
+	return out
 }
 
 func emptyAs(text, fallback string) string {

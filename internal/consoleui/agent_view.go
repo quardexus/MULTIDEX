@@ -5,12 +5,13 @@ package consoleui
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 	"github.com/quardexus/multidex/internal/consoletext"
 )
 
@@ -62,7 +63,9 @@ type agentState struct {
 	modelIdx      int
 	effortIdx     int
 	modeIdx       int
-	composer      string
+	composer      inputState
+	scroll        int // lines above the end of the conversation
+	routed        bool
 	showReasoning bool
 	streaming     bool
 	streamCh      chan AgentStreamEvent
@@ -160,12 +163,52 @@ func (state model) currentAgentModel() string {
 	return prov.Models[clamp(state.agent.modelIdx, 0, len(prov.Models)-1)]
 }
 
+// currentAgentEffort is empty while the operator leaves the effort to the model.
 func (state model) currentAgentEffort() string {
 	prov, ok := state.currentAgentProvider()
-	if !ok || len(prov.Efforts) == 0 {
+	if !ok || state.agent.effortIdx <= 0 || state.agent.effortIdx > len(prov.Efforts) {
 		return ""
 	}
-	return prov.Efforts[clamp(state.agent.effortIdx, 0, len(prov.Efforts)-1)]
+	return prov.Efforts[state.agent.effortIdx-1]
+}
+
+// followRoute takes the provider, model and effort of a conversation, so that
+// it goes on with what it was held with. An unknown provider changes nothing.
+func (state *model) followRoute(provider, modelName, effort string) bool {
+	for index, option := range state.agent.catalog.Providers {
+		if option.ID != provider {
+			continue
+		}
+		state.agent.providerIdx = index
+		state.agent.modelIdx = max(0, slices.Index(option.Models, emptyAs(modelName, option.DefaultModel)))
+		state.agent.effortIdx = slices.Index(option.Efforts, effort) + 1
+		return true
+	}
+	return false
+}
+
+// settleRoute chooses the first route once: that of the open conversation,
+// then of the newest one, then the first provider with a model that can chat.
+func (state *model) settleRoute() {
+	if state.agent.routed || len(state.agent.catalog.Providers) == 0 {
+		return
+	}
+	if active := state.agent.active; active != nil && state.followRoute(active.Provider, active.Model, active.Effort) {
+		state.agent.routed = true
+		return
+	}
+	for _, item := range state.agent.conversations {
+		if state.followRoute(item.Provider, item.Model, item.Effort) {
+			state.agent.routed = true
+			return
+		}
+	}
+	for _, option := range state.agent.catalog.Providers {
+		if !option.Hidden && (option.DefaultModel != "" || len(option.Models) == 0) {
+			state.followRoute(option.ID, option.DefaultModel, "")
+			return
+		}
+	}
 }
 
 func (state model) currentAgentMode() string {
@@ -212,7 +255,7 @@ func (state model) handleAgentKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case "enter":
 			if state.agent.convCursor < len(state.agent.conversations) {
 				id := state.agent.conversations[state.agent.convCursor].ID
-				state.agent.convListOpen = false
+				state.agent.convListOpen, state.agent.routed, state.agent.scroll = false, false, 0
 				return state, state.loadAgentConversation(id)
 			}
 		case "ctrl+d":
@@ -220,7 +263,7 @@ func (state model) handleAgentKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 				id := state.agent.conversations[state.agent.convCursor].ID
 				return state, state.command(func(ctx context.Context) tea.Msg {
 					err := aw.DeleteConversation(ctx, id)
-					return agentActionMsg{notice: "Conversation deleted", err: err}
+					return agentActionMsg{notice: state.t("Conversation deleted"), err: err}
 				})
 			}
 		}
@@ -231,26 +274,41 @@ func (state model) handleAgentKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "ctrl+l":
 		state.agent.convListOpen = true
 		return state, nil
+	case "esc":
+		return state.openScreen(screenModules)
+	case "up", "pgup":
+		state.agent.scroll += scrollStep(k)
+		return state, nil
+	case "down", "pgdown":
+		state.agent.scroll = max(0, state.agent.scroll-scrollStep(k))
+		return state, nil
 	case "ctrl+n":
+		state.agent.scroll = 0
 		return state, state.command(func(ctx context.Context) tea.Msg {
 			detail, err := aw.CreateConversation(ctx, "")
 			return agentConvDetailMsg{detail: detail, err: err}
 		})
 	case "ctrl+p":
 		if n := len(state.agent.catalog.Providers); n > 0 {
-			state.agent.providerIdx = (state.agent.providerIdx + 1) % n
-			state.agent.modelIdx = 0
-			state.agent.effortIdx = 0
+			for step := 1; step < n; step++ {
+				if next := state.agent.catalog.Providers[(state.agent.providerIdx+step)%n]; !next.Hidden {
+					state.followRoute(next.ID, next.DefaultModel, "")
+					state.agent.routed = true
+					break
+				}
+			}
 		}
 		return state, nil
 	case "ctrl+o":
 		if prov, ok := state.currentAgentProvider(); ok && len(prov.Models) > 0 {
 			state.agent.modelIdx = (state.agent.modelIdx + 1) % len(prov.Models)
+			state.agent.routed = true
 		}
 		return state, nil
 	case "ctrl+e":
 		if prov, ok := state.currentAgentProvider(); ok && len(prov.Efforts) > 0 {
-			state.agent.effortIdx = (state.agent.effortIdx + 1) % len(prov.Efforts)
+			state.agent.effortIdx = (state.agent.effortIdx + 1) % (len(prov.Efforts) + 1)
+			state.agent.routed = true
 		}
 		return state, nil
 	case "ctrl+g":
@@ -266,14 +324,14 @@ func (state model) handleAgentKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			if err != nil {
 				return agentActionMsg{err: err}
 			}
-			return agentActionMsg{notice: "Smart memory: " + onOff(next)}
+			return agentActionMsg{notice: state.t("Smart Memory: %s", state.onOff(next))}
 		})
 	case "ctrl+a":
 		if len(state.agent.catalog.PendingPlans) > 0 {
 			planID := state.agent.catalog.PendingPlans[0].ID
 			return state, state.command(func(ctx context.Context) tea.Msg {
 				err := aw.DecideBusApproval(ctx, planID, true)
-				return agentActionMsg{notice: "Bus plan approved", err: err}
+				return agentActionMsg{notice: state.t("Allowed"), err: err}
 			})
 		}
 		return state, nil
@@ -282,7 +340,7 @@ func (state model) handleAgentKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			planID := state.agent.catalog.PendingPlans[0].ID
 			return state, state.command(func(ctx context.Context) tea.Msg {
 				err := aw.DecideBusApproval(ctx, planID, false)
-				return agentActionMsg{notice: "Bus plan denied", err: err}
+				return agentActionMsg{notice: state.t("Refused"), err: err}
 			})
 		}
 		return state, state.refreshAgentScreen()
@@ -291,23 +349,21 @@ func (state model) handleAgentKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			convID := state.agent.active.ID
 			return state, state.command(func(ctx context.Context) tea.Msg {
 				err := aw.StopAgentTurn(ctx, convID)
-				return agentActionMsg{notice: "Turn stop requested", err: err}
+				return agentActionMsg{notice: state.t("Stopping the turn"), err: err}
 			})
 		}
 		return state, nil
-	case "backspace":
-		if r := []rune(state.agent.composer); len(r) > 0 {
-			state.agent.composer = string(r[:len(r)-1])
-		}
+	case "ctrl+j", "alt+enter":
+		state.agent.composer.insert([]rune{'\n'})
 		return state, nil
 	case "enter":
-		text := strings.TrimSpace(state.agent.composer)
+		text := strings.TrimSpace(string(state.agent.composer.value))
 		if text == "" {
 			return state, nil
 		}
 		// One turn at a time: a second stream would detach the running one.
 		if state.agent.streaming {
-			state.setResult(nil, "A turn is running. Ctrl+X stops it.")
+			state.setResult(nil, state.t("A turn is running. Ctrl+X stops it."))
 			return state, nil
 		}
 		prov, _ := state.currentAgentProvider()
@@ -323,7 +379,7 @@ func (state model) handleAgentKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			Effort:         state.currentAgentEffort(),
 			Mode:           state.currentAgentMode(),
 		}
-		state.agent.composer = ""
+		state.agent.composer, state.agent.scroll = inputState{}, 0
 		ch := make(chan AgentStreamEvent, 32)
 		state.agent.streamCh = ch
 		state.agent.streaming = true
@@ -355,9 +411,12 @@ func (state model) handleAgentKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return nil
 		})
 		return state, tea.Batch(startCmd, waitAgentStreamCmd(ch))
+	case "tab":
+		return state, nil
 	default:
-		if key.Type == tea.KeyRunes || k == " " {
-			state.agent.composer += string(key.Runes)
+		state.agent.composer.multiline = true
+		if !state.agent.composer.edit(key) {
+			state.setResult(nil, state.t("The text is limited to 1 MiB"))
 		}
 		return state, nil
 	}
@@ -380,13 +439,11 @@ func (state model) handleAgentQuestionKey(key tea.KeyMsg, aw AgentWorkspace) (te
 				q.Other[q.QIdx] = string(r[:len(r)-1])
 			}
 		default:
-			if key.Type == tea.KeyRunes || k == " " {
-				q.Other[q.QIdx] += string(key.Runes)
-			}
+			q.Other[q.QIdx] += strings.ReplaceAll(typedText(key), "\n", " ")
 		}
 		return state, nil
 	}
-	switch k {
+	switch commandKey(key).String() {
 	case "esc":
 		state.agent.question = nil
 		return state, nil
@@ -448,16 +505,23 @@ func (state model) handleAgentQuestionKey(key tea.KeyMsg, aw AgentWorkspace) (te
 		state.agent.question = nil
 		return state, state.command(func(ctx context.Context) tea.Msg {
 			err := aw.AnswerAgentQuestion(ctx, req)
-			return agentActionMsg{notice: "Question answered", err: err}
+			return agentActionMsg{notice: state.t("Answer sent"), err: err}
 		})
 	}
 	return state, nil
 }
 
+func scrollStep(key string) int {
+	if strings.HasPrefix(key, "pg") {
+		return 10
+	}
+	return 1
+}
+
 func (state model) agentView(width, height int) string {
 	innerWidth, innerHeight := max(1, width-4), max(1, height-2)
 	if !state.hasAgentWorkspace() {
-		return box(dim.Render(consoletext.Line("Agent workspace unavailable in this host.", innerWidth)), width, height)
+		return box(dim.Render(consoletext.Line(state.t("This host has no agent."), innerWidth)), width, height)
 	}
 	if state.agent.question != nil {
 		return state.agentQuestionView(width, height)
@@ -465,110 +529,126 @@ func (state model) agentView(width, height int) string {
 	if state.agent.convListOpen {
 		return state.agentConvListView(width, height)
 	}
-	provName := "auto"
+	provName := state.t("no provider")
 	if p, ok := state.currentAgentProvider(); ok {
 		provName = emptyAs(p.Name, p.ID)
 	}
-	header := fmt.Sprintf("AGENT  %s · %s · %s · %s · mem:%s",
-		provName,
-		emptyAs(state.currentAgentModel(), "default"),
-		emptyAs(state.currentAgentEffort(), "default"),
-		state.currentAgentMode(),
-		onOff(state.agent.catalog.SmartMemory),
-	)
-	lines := []string{cyan.Render(consoletext.Line(header, innerWidth))}
+	route := []string{provName, emptyAs(state.currentAgentModel(), state.t("the provider's own model"))}
+	if effort := state.currentAgentEffort(); effort != "" {
+		route = append(route, effort)
+	}
+	route = append(route, state.t(state.currentAgentMode()))
+	if state.agent.catalog.SmartMemory {
+		route = append(route, "Smart Memory")
+	}
+	lines := []string{cyan.Render(consoletext.Line(strings.Join(route, " · "), innerWidth))}
 	if len(state.agent.catalog.PendingPlans) > 0 {
 		plan := state.agent.catalog.PendingPlans[0]
-		lines = append(lines, warning.Render(consoletext.Line("APPROVAL: "+emptyAs(plan.Summary, plan.ID)+"  [Ctrl+A allow · Ctrl+R deny]", innerWidth)))
+		lines = append(lines, warning.Render(consoletext.Line(state.t("Asks for permission: %s · Ctrl+A allow · Ctrl+R refuse", emptyAs(plan.Summary, plan.ID)), innerWidth)))
 	}
 	lines = append(lines, dim.Render(strings.Repeat("─", innerWidth)))
 
-	bodyLines := []string{}
-	if state.agent.active == nil || len(state.agent.active.Turns) == 0 {
-		bodyLines = append(bodyLines, dim.Render(consoletext.Line("Start typing and press Enter to talk with the agent.", innerWidth)))
-	} else {
-		if len(state.agent.active.Plan) > 0 {
-			parts := make([]string, 0, len(state.agent.active.Plan))
-			for _, step := range state.agent.active.Plan {
-				mark := "[ ]"
-				if step.Status == "completed" {
-					mark = "[x]"
-				} else if step.Status == "in_progress" {
-					mark = "[>]"
-				}
-				parts = append(parts, mark+" "+step.Text)
-			}
-			bodyLines = append(bodyLines, running.Render(consoletext.Line("Plan: "+strings.Join(parts, "  "), innerWidth)))
-		}
-		for _, turn := range state.agent.active.Turns {
-			if turn.UserText != "" {
-				bodyLines = append(bodyLines, selected.Render(consoletext.Line("You: "+turn.UserText, innerWidth)))
-			}
-			if state.agent.showReasoning && turn.Reasoning != "" {
-				bodyLines = append(bodyLines, dim.Render(consoletext.Line("[thinking] "+turn.Reasoning, innerWidth)))
-			}
-			for _, step := range turn.Steps {
-				bodyLines = append(bodyLines, dim.Render(consoletext.Line(fmt.Sprintf("  [%s] %s %s", step.Status, step.Name, step.Detail), innerWidth)))
-			}
-			if turn.Output != "" {
-				for _, line := range strings.Split(turn.Output, "\n") {
-					bodyLines = append(bodyLines, consoletext.Line(line, innerWidth))
-				}
-			}
-			if turn.Error != "" {
-				bodyLines = append(bodyLines, failed.Render(consoletext.Line("ERR: "+turn.Error, innerWidth)))
-			}
-		}
-	}
-
-	reserved := len(lines) + 2
-	maxBody := max(1, innerHeight-reserved)
-	if len(bodyLines) > maxBody {
-		bodyLines = bodyLines[len(bodyLines)-maxBody:]
-	}
-	lines = append(lines, bodyLines...)
-	for len(lines) < innerHeight-2 {
-		lines = append(lines, "")
-	}
-	lines = append(lines, dim.Render(strings.Repeat("─", innerWidth)))
-	prompt := "> " + state.agent.composer + "█"
+	prompt := "> "
 	if state.agent.streaming {
 		prompt = state.spin() + " " + prompt
 	}
-	lines = append(lines, fitStyledLine(consoletext.Line(prompt, innerWidth), innerWidth))
+	composer := renderInputContents(state.agent.composer, innerWidth-cellWidth(prompt), max(1, min(5, innerHeight/3)))
+	for index := range composer {
+		composer[index] = prompt + composer[index]
+		prompt = strings.Repeat(" ", cellWidth(prompt))
+	}
+	body := state.transcriptLines(innerWidth)
+	room := max(1, innerHeight-len(lines)-len(composer)-1)
+	scroll := clamp(state.agent.scroll, 0, max(0, len(body)-room))
+	end := len(body) - scroll
+	lines = append(lines, body[max(0, end-room):end]...)
+	for len(lines) < innerHeight-len(composer)-1 {
+		lines = append(lines, "")
+	}
+	rule := strings.Repeat("─", innerWidth)
+	if scroll > 0 {
+		rule = padRule(state.t("lines below: %d", scroll), innerWidth)
+	}
+	lines = append(append(lines, dim.Render(rule)), composer...)
 	return box(fill(lines, innerHeight), width, height)
+}
+
+func padRule(text string, width int) string {
+	text = "─ " + text + " "
+	return consoletext.Line(text+strings.Repeat("─", max(0, width-cellWidth(text))), width)
+}
+
+func (state model) transcriptLines(width int) []string {
+	if state.agent.active == nil || len(state.agent.active.Turns) == 0 {
+		return styledLines(dim, consoletext.Words(state.t("Write a message and press Enter. Esc returns to the Library, F1 shows all keys."), width))
+	}
+	lines := []string{}
+	for _, turn := range state.agent.active.Turns {
+		if turn.UserText != "" {
+			lines = append(lines, styledLines(selected, consoletext.Words(state.t("You:")+" "+turn.UserText, width))...)
+		}
+		if state.agent.showReasoning && turn.Reasoning != "" {
+			lines = append(lines, styledLines(dim, consoletext.Words(turn.Reasoning, width))...)
+		}
+		for _, step := range turn.Steps {
+			lines = append(lines, dim.Render(consoletext.Line(fmt.Sprintf("  %s %s  %s", stepMark(step.Status), step.Name, step.Detail), width)))
+		}
+		if turn.Output != "" {
+			lines = append(lines, consoletext.Words(turn.Output, width)...)
+		}
+		if turn.Error != "" {
+			lines = append(lines, styledLines(failed, consoletext.Words(state.t("ERROR")+": "+turn.Error, width))...)
+		}
+		lines = append(lines, "")
+	}
+	for _, step := range state.agent.active.Plan {
+		lines = append(lines, running.Render(consoletext.Line(stepMark(step.Status)+" "+step.Text, width)))
+	}
+	return lines
+}
+
+func stepMark(status string) string {
+	switch status {
+	case "completed", "succeeded", "done", "ok":
+		return "✓"
+	case "in_progress", "running", "started":
+		return "›"
+	case "failed", "error", "cancelled", "uncertain":
+		return "×"
+	}
+	return "·"
 }
 
 func (state model) agentConvListView(width, height int) string {
 	innerWidth, innerHeight := max(1, width-4), max(1, height-2)
-	lines := []string{magenta.Render("CONVERSATIONS"), dim.Render("↑↓ select · Enter open · Ctrl+D delete · Esc back"), ""}
+	lines := []string{cyan.Render(consoletext.Line(state.t("Conversations"), innerWidth)), ""}
+	rows := []string{}
 	if len(state.agent.conversations) == 0 {
-		lines = append(lines, dim.Render("No conversations yet. Press Ctrl+N to start one."))
+		rows = append(rows, dim.Render(consoletext.Line(state.t("There are no conversations yet."), innerWidth)))
 	}
+	titleWidth := clamp(innerWidth-30, 12, 60)
 	for i, c := range state.agent.conversations {
 		mark, st := "  ", dim
 		if i == state.agent.convCursor {
 			mark, st = "> ", selected
 		}
-		line := fmt.Sprintf("%s%-28s %-12s %s", mark, emptyAs(c.Title, c.ID), emptyAs(c.Provider, "auto"), c.State)
-		lines = append(lines, st.Render(consoletext.Line(line, innerWidth)))
+		rows = append(rows, st.Render(consoletext.Line(mark+columns(column{emptyAs(c.Title, c.ID), titleWidth}, column{c.Provider, 0}), innerWidth)))
 	}
-	return box(fill(lines, innerHeight), width, height)
+	lines = append(lines, window(rows, state.agent.convCursor, innerHeight-4)...)
+	return box(withHint(lines, state.t("↑↓ select · Enter open · Ctrl+D delete · Esc back"), innerWidth, innerHeight), width, height)
 }
 
 func (state model) agentQuestionView(width, height int) string {
 	innerWidth, innerHeight := max(1, width-4), max(1, height-2)
 	q := state.agent.question
 	spec := q.Record.Questions[clamp(q.QIdx, 0, len(q.Record.Questions)-1)]
-	lines := []string{
-		cyan.Render(consoletext.Line(fmt.Sprintf("QUESTION %d/%d", q.QIdx+1, len(q.Record.Questions)), innerWidth)),
-		consoletext.Line(spec.Question, innerWidth),
-		"",
-	}
+	lines := []string{cyan.Render(consoletext.Line(state.t("Question %d of %d", q.QIdx+1, len(q.Record.Questions)), innerWidth))}
+	lines = append(append(lines, firstLines(spec.Question, innerWidth, max(1, innerHeight/3))...), "")
+	rows, chosen := []string{}, 0
 	for i, opt := range spec.Options {
-		cur := " "
+		cur, style := " ", value
 		if i == q.Cursor {
-			cur = ">"
+			cur, style, chosen = ">", selected, len(rows)
 		}
 		mark := "( )"
 		if spec.MultiSelect {
@@ -579,13 +659,19 @@ func (state model) agentQuestionView(width, height int) string {
 		} else if q.Selected[q.QIdx][i] {
 			mark = "(o)"
 		}
-		lines = append(lines, consoletext.Line(fmt.Sprintf("%s %s %s", cur, mark, opt.Label), innerWidth))
+		rows = append(rows, style.Render(consoletext.Line(fmt.Sprintf("%s %s %s", cur, mark, opt.Label), innerWidth)))
+		if i == q.Cursor && opt.Description != "" {
+			rows = append(rows, styledLines(dim, indented(indented(firstLines(opt.Description, max(1, innerWidth-6), 2))))...)
+		}
 	}
 	if other := q.Other[q.QIdx]; other != "" || q.Typing {
-		lines = append(lines, "", consoletext.Line("Other: "+other+"█", innerWidth))
+		rows = append(rows, "", consoletext.Line(state.t("Own answer: %s", other)+"█", innerWidth))
+		if q.Typing {
+			chosen = len(rows) - 1
+		}
 	}
-	lines = append(lines, "", help.Render(consoletext.Line("↑↓ move · Space toggle · o custom · Tab next · Enter submit · Esc skip", innerWidth)))
-	return box(fill(lines, innerHeight), width, height)
+	lines = append(lines, window(rows, chosen, innerHeight-len(lines)-2)...)
+	return box(withHint(lines, state.t("↑↓ move · Space choose · O own answer · Tab next · Enter send · Esc later"), innerWidth, innerHeight), width, height)
 }
 
 func (state model) startAndOpenModuleConsole(name string) tea.Cmd {
@@ -616,45 +702,37 @@ func (state model) startAndOpenModuleConsole(name string) tea.Cmd {
 			case <-time.After(150 * time.Millisecond):
 			}
 		}
-		return moduleConsoleReadyMsg{module: name, err: fmt.Errorf("module %s did not reach running state in time", name)}
+		return moduleConsoleReadyMsg{module: name, err: errors.New(state.t("%s did not start in time", state.title(name)))}
 	})
 }
 
-var _ = lipgloss.RoundedBorder
-
 type mcpSettingsRow struct {
 	label     string
+	detail    string
 	current   string
 	inputKind inputKind
 	toggle    func(MCPSettingsSnapshot) MCPSettingsPatch
 }
 
-func mcpSettingsRows(s MCPSettingsSnapshot) []mcpSettingsRow {
+func mcpSettingsRows(s MCPSettingsSnapshot, language string) []mcpSettingsRow {
+	text := func(english string) string { return terminalText(language, english) }
+	group := func(label, detail string, enabled bool, patch func(*bool) MCPSettingsPatch) mcpSettingsRow {
+		next := !enabled
+		return mcpSettingsRow{
+			label: text(label), detail: text(detail), current: model{language: language}.onOff(enabled),
+			toggle: func(MCPSettingsSnapshot) MCPSettingsPatch { return patch(&next) },
+		}
+	}
 	return []mcpSettingsRow{
-		{label: "MCP port (0=off)", current: fmt.Sprint(s.MCPPort), inputKind: inputMCPPort},
-		{label: "MCP read", current: onOff(s.Read), toggle: func(cur MCPSettingsSnapshot) MCPSettingsPatch { v := !cur.Read; return MCPSettingsPatch{Read: &v} }},
-		{label: "MCP development", current: onOff(s.Development), toggle: func(cur MCPSettingsSnapshot) MCPSettingsPatch {
-			v := !cur.Development
-			return MCPSettingsPatch{Development: &v}
-		}},
-		{label: "MCP app_api", current: onOff(s.AppAPI), toggle: func(cur MCPSettingsSnapshot) MCPSettingsPatch { v := !cur.AppAPI; return MCPSettingsPatch{AppAPI: &v} }},
-		{label: "MCP app_ui", current: onOff(s.AppUI), toggle: func(cur MCPSettingsSnapshot) MCPSettingsPatch { v := !cur.AppUI; return MCPSettingsPatch{AppUI: &v} }},
-		{label: "MCP install", current: onOff(s.Install), toggle: func(cur MCPSettingsSnapshot) MCPSettingsPatch {
-			v := !cur.Install
-			return MCPSettingsPatch{Install: &v}
-		}},
-		{label: "MCP main_agent", current: onOff(s.MainAgent), toggle: func(cur MCPSettingsSnapshot) MCPSettingsPatch {
-			v := !cur.MainAgent
-			return MCPSettingsPatch{MainAgent: &v}
-		}},
-		{label: "MCP host_control", current: onOff(s.HostControl), toggle: func(cur MCPSettingsSnapshot) MCPSettingsPatch {
-			v := !cur.HostControl
-			return MCPSettingsPatch{HostControl: &v}
-		}},
-		{label: "MCP maintenance", current: onOff(s.Maintenance), toggle: func(cur MCPSettingsSnapshot) MCPSettingsPatch {
-			v := !cur.Maintenance
-			return MCPSettingsPatch{Maintenance: &v}
-		}},
-		{label: "Debug port (0=off)", current: fmt.Sprint(s.DebugPort), inputKind: inputDebugPort},
+		{label: text("MCP port, 0 to switch off"), detail: text("Where other programs and agents reach Multidex."), current: fmt.Sprint(s.MCPPort), inputKind: inputMCPPort},
+		group("Read", "Instructions, the list of modules and their state.", s.Read, func(v *bool) MCPSettingsPatch { return MCPSettingsPatch{Read: v} }),
+		group("Build modules", "Private workspaces, sources and builds.", s.Development, func(v *bool) MCPSettingsPatch { return MCPSettingsPatch{Development: v} }),
+		group("Call modules", "The functions that modules declare.", s.AppAPI, func(v *bool) MCPSettingsPatch { return MCPSettingsPatch{AppAPI: v} }),
+		group("See and use windows", "Reads and clicks in the open interface.", s.AppUI, func(v *bool) MCPSettingsPatch { return MCPSettingsPatch{AppUI: v} }),
+		group("Install modules", "Installs and updates modules.", s.Install, func(v *bool) MCPSettingsPatch { return MCPSettingsPatch{Install: v} }),
+		group("Main agent", "Gives tasks to the main agent.", s.MainAgent, func(v *bool) MCPSettingsPatch { return MCPSettingsPatch{MainAgent: v} }),
+		group("Control the host", "Starts, stops and configures modules.", s.HostControl, func(v *bool) MCPSettingsPatch { return MCPSettingsPatch{HostControl: v} }),
+		group("Maintenance", "Settings, updates and stopping Multidex.", s.Maintenance, func(v *bool) MCPSettingsPatch { return MCPSettingsPatch{Maintenance: v} }),
+		{label: text("Debug port, 0 to switch off"), detail: text("Diagnostics for developers of modules."), current: fmt.Sprint(s.DebugPort), inputKind: inputDebugPort},
 	}
 }

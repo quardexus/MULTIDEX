@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -62,6 +63,54 @@ type ChannelVersionActivationWorkspace interface {
 // The destination and overwrite guarantees match VersionExportWorkspace.
 type ChannelVersionExportWorkspace interface {
 	ExportModuleVersionChannel(ctx context.Context, name, version, channel, destination string) (string, error)
+}
+
+// ModuleActionsWorkspace describes the modules in the words of their authors
+// and runs the functions they declare, with the rights of the person at this
+// terminal.
+type ModuleActionsWorkspace interface {
+	ModuleSummaries(context.Context) (map[string]ModuleSummary, error)
+	ModuleActions(ctx context.Context, module string) ([]ModuleAction, error)
+	RunModuleAction(ctx context.Context, call ModuleActionCall) (ModuleActionResult, error)
+	DecideModuleAction(ctx context.Context, planID string, allow bool) error
+}
+
+// ModuleSummary holds what an installed module says about itself.
+type ModuleSummary struct {
+	Title       string
+	Description string
+	Type        string // app, tool or skill
+	Version     string
+	BuiltAt     string // RFC 3339, empty when unknown
+	InstalledAt string
+	Actions     int
+}
+
+// ModuleAction is one function of a module's API.
+type ModuleAction struct {
+	Name        string
+	Title       string
+	Description string
+	Effects     string // read, write or destructive
+	Input       map[string]any
+	// NeedsWindow: the function runs in the module's page, and no window shows it.
+	NeedsWindow bool
+}
+
+type ModuleActionCall struct {
+	Module string
+	Action string
+	Args   map[string]any
+	PlanID string // of an approved plan, for exactly these arguments
+}
+
+// ModuleActionResult is the answer of the module, or a plan the host wants the
+// operator to approve first.
+type ModuleActionResult struct {
+	Value       any
+	PlanID      string
+	Consequence string
+	Elapsed     time.Duration
 }
 
 // PackageTrustRequiredError is returned by a host only after it has verified

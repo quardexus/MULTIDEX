@@ -291,7 +291,7 @@ func RunWithLoader(options Options, loader Loader) error {
 		phase: phaseLoading, follow: true, loadStatus: "Starting",
 		language: normalizeTerminalLanguage(options.Language),
 	}
-	programOptions := []tea.ProgramOption{}
+	programOptions := keyboardInput()
 	if options.AltScreen {
 		programOptions = append(programOptions, tea.WithAltScreen())
 	}

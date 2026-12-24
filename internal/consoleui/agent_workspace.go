@@ -68,6 +68,10 @@ type AgentProviderOption struct {
 	Online  bool     `json:"online"`
 	Models  []string `json:"models,omitempty"`
 	Efforts []string `json:"efforts,omitempty"`
+	// DefaultModel is the first model that can hold a conversation.
+	DefaultModel string `json:"default_model,omitempty"`
+	// Hidden: the user left it out of the provider lists.
+	Hidden bool `json:"hidden,omitempty"`
 }
 
 // BusApprovalItem describes one pending App Bus plan waiting for user consent.
@@ -80,11 +84,9 @@ type BusApprovalItem struct {
 // AgentCatalogSnapshot summarizes agent providers, active defaults, memory, and
 // pending bus approvals.
 type AgentCatalogSnapshot struct {
-	Providers       []AgentProviderOption `json:"providers"`
-	DefaultProvider string                `json:"default_provider,omitempty"`
-	DefaultModel    string                `json:"default_model,omitempty"`
-	SmartMemory     bool                  `json:"smart_memory"`
-	PendingPlans    []BusApprovalItem     `json:"pending_plans,omitempty"`
+	Providers    []AgentProviderOption `json:"providers"`
+	SmartMemory  bool                  `json:"smart_memory"`
+	PendingPlans []BusApprovalItem     `json:"pending_plans,omitempty"`
 }
 
 // AgentConversationSummary is one row in the conversation switcher.

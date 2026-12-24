@@ -4,45 +4,25 @@
 package consoleui
 
 import (
+	"fmt"
 	"os"
 	"strings"
 )
 
-// The terminal catalog is intentionally independent from the browser's
-// localStorage-backed language. Multidex has no backend locale contract, so a
-// console may switch language for its own lifetime without claiming that the
-// graphical UI changed too.
-var terminalCatalog = map[string]map[string]string{
-	"en": {
-		"nav.library": "Library", "nav.agent": "Agent", "nav.providers": "Providers", "nav.sharing": "Sharing", "nav.settings": "Settings",
-		"tab.overview": "Overview", "tab.logs": "Logs", "tab.details": "Details", "tab.config": "Config",
-		"tab.group": "Group", "tab.versions": "Versions", "tab.permissions": "API access",
-		"settings.title": "PLATFORM CONTROL", "settings.language": "Terminal language",
-		"settings.language.detail": "Changes this terminal only; browser language remains browser-owned",
-		"settings.autostart":       "Autostart Library", "settings.localhost": "Only localhost",
-		"settings.policy": "App API policy", "settings.browser": "Open browser",
-		"footer.quit": "q quit", "language.en": "English", "language.ru": "Russian",
-	},
-	"ru": {
-		"nav.library": "Библиотека", "nav.agent": "Агент", "nav.providers": "Провайдеры", "nav.sharing": "Общий доступ", "nav.settings": "Настройки",
-		"tab.overview": "Обзор", "tab.logs": "Логи", "tab.details": "Сведения", "tab.config": "Конфигурация",
-		"tab.group": "Группа", "tab.versions": "Версии", "tab.permissions": "Доступ API",
-		"settings.title": "УПРАВЛЕНИЕ ПЛАТФОРМОЙ", "settings.language": "Язык терминала",
-		"settings.language.detail": "Меняет только этот терминал; язык браузера хранится отдельно в браузере",
-		"settings.autostart":       "Автозапуск библиотеки", "settings.localhost": "Только localhost",
-		"settings.policy": "Политика API приложений", "settings.browser": "Открывать браузер",
-		"footer.quit": "q выход", "language.en": "Английский", "language.ru": "Русский",
-	},
-}
+// The terminal has its own language: the browser keeps its choice to itself,
+// and Multidex stores none on the host. Texts are written in English where
+// they are used; russian (i18n_ru.go) holds the translation of each.
 
 func normalizeTerminalLanguage(language string) string {
 	language = strings.TrimSpace(language)
-	if language == "" {
-		for _, key := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
-			if language = strings.TrimSpace(os.Getenv(key)); language != "" {
-				break
-			}
+	for _, key := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
+		if language != "" {
+			break
 		}
+		language = strings.TrimSpace(os.Getenv(key))
+	}
+	if language == "" {
+		language = systemLanguage()
 	}
 	language = strings.ToLower(strings.ReplaceAll(language, "_", "-"))
 	if language == "ru" || strings.HasPrefix(language, "ru-") || strings.HasPrefix(language, "russian") {
@@ -51,25 +31,41 @@ func normalizeTerminalLanguage(language string) string {
 	return "en"
 }
 
-func terminalText(language, key, fallback string) string {
-	language = normalizeTerminalLanguage(language)
-	if text := terminalCatalog[language][key]; text != "" {
-		return text
+func terminalText(language, english string, args ...any) string {
+	if language == "ru" {
+		if translated := russian[english]; translated != "" {
+			english = translated
+		}
 	}
-	if text := terminalCatalog["en"][key]; text != "" {
-		return text
+	if len(args) == 0 || !strings.Contains(english, "%") {
+		return english
 	}
-	return fallback
+	return fmt.Sprintf(english, args...)
 }
 
-func (state model) tr(key, fallback string) string {
-	return terminalText(state.language, key, fallback)
+// t returns a text of the console in the language of this terminal.
+func (state model) t(english string, args ...any) string {
+	return terminalText(state.language, english, args...)
 }
 
-func (state model) tabLabel(index int, fallback string) string {
-	keys := []string{"tab.overview", "tab.logs", "tab.details", "tab.config", "tab.group", "tab.versions", "tab.permissions"}
-	if index < 0 || index >= len(keys) {
-		return fallback
+func (state model) onOff(enabled bool) string {
+	if enabled {
+		return state.t("on")
 	}
-	return state.tr(keys[index], fallback)
+	return state.t("off")
+}
+
+func (state model) yesNo(value bool) string {
+	if value {
+		return state.t("yes")
+	}
+	return state.t("no")
+}
+
+func (state model) tabLabel(tab int) string {
+	labels := map[int]string{
+		tabOverview: "Overview", tabActions: "Actions", tabLogs: "Logs", tabDetails: "Details",
+		tabConfig: "Config", tabGroup: "Group", tabVersions: "Versions", tabPermissions: "API access",
+	}
+	return state.t(labels[tab])
 }

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
@@ -20,7 +19,7 @@ func (state model) View() string { //nolint:gocyclo
 		return ""
 	}
 	if state.width <= 0 || state.height <= 0 {
-		return "Starting…"
+		return state.t("Starting…")
 	}
 	if state.phase == phaseLoading || state.phase == phaseInterface || state.phase == phaseFailed {
 		return state.loadingView()
@@ -34,6 +33,9 @@ func (state model) View() string { //nolint:gocyclo
 	header := state.header()
 	footer := state.footer()
 	bodyHeight := max(1, state.height-2)
+	if state.helpOpen {
+		return joinScreen(state.width, state.height, header, state.helpView(state.width, bodyHeight), footer)
+	}
 	var body string
 	switch state.screen {
 	case screenAgent:
@@ -50,6 +52,23 @@ func (state model) View() string { //nolint:gocyclo
 	return joinScreen(state.width, state.height, header, body, footer)
 }
 
+type screenEntry struct {
+	screen int
+	label  string
+}
+
+// screens lists what this host offers, in the order of the number keys.
+func (state model) screens() []screenEntry {
+	entries := []screenEntry{{screenModules, "Library"}}
+	if state.options.Workspace == nil {
+		return entries
+	}
+	if state.hasAgentWorkspace() {
+		entries = append(entries, screenEntry{screenAgent, "Agent"})
+	}
+	return append(entries, screenEntry{screenProviders, "Providers"}, screenEntry{screenSharing, "Sharing"}, screenEntry{screenSettings, "Settings"})
+}
+
 func (state model) header() string {
 	runningCount := 0
 	for _, module := range state.modules {
@@ -61,66 +80,65 @@ func (state model) header() string {
 	if state.options.Version != "" {
 		version = " " + state.options.Version
 	}
-	brand := fmt.Sprintf(" ◆ %s%s  ·  %d/%d ACTIVE", strings.ToUpper(state.options.Title), version, runningCount, len(state.modules))
-	navigation := "[1 " + state.tr("nav.library", "Library") + "]"
-	if state.options.Workspace != nil {
-		if state.hasAgentWorkspace() {
-			navigation += "  [2 " + state.tr("nav.agent", "Agent") + "]  [3 " + state.tr("nav.providers", "Providers") + "]  [4 " + state.tr("nav.sharing", "Sharing") + "]  [5 " + state.tr("nav.settings", "Settings") + "]"
-		} else {
-			navigation += "  [2 " + state.tr("nav.providers", "Providers") + "]  [3 " + state.tr("nav.sharing", "Sharing") + "]  [4 " + state.tr("nav.settings", "Settings") + "]"
+	brand := " ◆ " + strings.ToUpper(state.options.Title)
+	full := brand + version + "  ·  " + state.t("%d/%d running", runningCount, len(state.modules))
+	for _, navigation := range []string{state.navigation("[%d %s]"), state.navigation("%d %s")} {
+		for _, left := range []string{full, brand + version, brand} {
+			if room := state.width - ansi.StringWidth(left) - ansi.StringWidth(navigation); room >= 2 {
+				return cyan.Render(left) + strings.Repeat(" ", room) + navigation
+			}
 		}
 	}
-	available := state.width - ansi.StringWidth(brand) - ansi.StringWidth(navigation)
-	line := brand
-	if available >= 2 {
-		line += strings.Repeat(" ", available) + navigation
-	}
-	return cyan.Render(consoletext.Line(line, state.width))
+	return cyan.Render(consoletext.Line(full, state.width))
 }
 
-func (state model) footer() string {
-	text := " q quit"
-	switch state.screen {
-	case screenModules:
-		text = " ↑↓ select · s start/stop · a autostart · ←→ pane · o config · g group · v versions · p API"
-		if state.tab == tabVersions {
-			text += " · e export · d delete old"
-		}
-		if current, ok := state.current(); ok && moduleInteractive(current) && state.tab < tabConfig {
-			text += " · enter CLI"
-		}
-		text += " · q quit"
-	case screenAgent:
-		text = " Enter send · Ctrl+L convs · Ctrl+N new · Ctrl+P/O/E/G route · Ctrl+T think · Ctrl+Y mem · Ctrl+X stop · Ctrl+C quit"
-	case screenProviders:
-		if state.providerPane == providerList {
-			text = " tab section · ↑↓ select · enter edit/load/unload · n add · x remove · r refresh · q quit"
+// navigation names the screens; the open one is in brackets in every format.
+func (state model) navigation(format string) string {
+	labels := []string{}
+	for index, entry := range state.screens() {
+		if entry.screen == state.screen {
+			labels = append(labels, activeTab.Render(fmt.Sprintf("[%d %s]", index+1, state.t(entry.label))))
 		} else {
-			text = " tab section · enter/e edit publisher identity · q quit"
+			labels = append(labels, dim.Render(fmt.Sprintf(format, index+1, state.t(entry.label))))
 		}
-	case screenSharing:
-		if state.sharingPane == 0 {
-			text = " tab remote store · ↑↓ select · enter/space change · r refresh · q quit"
-		} else {
-			text = " tab local sharing · l load · ↑↓ select · enter install · u store URL · q quit"
-		}
-	case screenSettings:
-		text = " ↑↓ select · enter/space change · r refresh · q quit"
 	}
+	return strings.Join(labels, " ")
+}
+
+// footer shows as many keys as the line holds; all of them are in the help.
+func (state model) footer() string {
 	if state.lastError != "" {
-		return failed.Render(consoletext.Line(" ERROR · "+state.lastError, state.width))
+		return failed.Render(consoletext.Line(" "+state.t("ERROR")+" · "+state.lastError, state.width))
 	}
 	if state.notice != "" {
 		return running.Render(consoletext.Line(" "+state.notice, state.width))
 	}
-	return help.Render(consoletext.Line(text, state.width))
+	if state.helpOpen {
+		return help.Render(consoletext.Line(" "+state.t("Any key closes the help"), state.width))
+	}
+	last := " · " + state.t("? all keys") + " · " + state.t("q quit")
+	if state.screen == screenAgent {
+		last = " · " + state.t("F1 all keys") + " · " + state.t("Ctrl+C quit")
+	}
+	line := ""
+	for _, item := range state.keyList() {
+		if !item.short {
+			continue
+		}
+		next := line + " · " + item.key + " " + item.text
+		if ansi.StringWidth(next)+ansi.StringWidth(last) > state.width {
+			break
+		}
+		line = next
+	}
+	return help.Render(consoletext.Line(" "+strings.TrimPrefix(line+last, " · "), state.width))
 }
 
 func (state model) modulesView(width, height int) string {
 	if width < 58 || height < 10 {
 		return state.compactModules(width, height)
 	}
-	leftWidth := clamp(width*32/100, 24, 34)
+	leftWidth := clamp(width*32/100, 24, 38)
 	if width-leftWidth < 30 {
 		leftWidth = width - 30
 	}
@@ -129,41 +147,51 @@ func (state model) modulesView(width, height int) string {
 	return lipgloss.JoinHorizontal(lipgloss.Top, left, right)
 }
 
+func (state model) tabBody(module server.ModuleInfo, width, height int) string {
+	switch state.tab {
+	case tabActions:
+		return state.actionsView(module.Name, width, height)
+	case tabLogs:
+		return state.logs(module, width, height)
+	case tabDetails:
+		return state.details(module, width, height)
+	case tabConfig:
+		return state.moduleConfigView(module, width, height)
+	case tabGroup:
+		return state.moduleGroupView(module, width, height)
+	case tabVersions:
+		return state.moduleVersionsView(module, width, height)
+	case tabPermissions:
+		return state.modulePermissionsView(module, width, height)
+	}
+	return state.overview(module, width, height)
+}
+
 func (state model) compactModules(width, height int) string {
 	innerWidth, innerHeight := max(1, width-4), max(1, height-2)
-	lines := []string{}
-	if current, ok := state.current(); ok {
-		if state.tab != tabOverview && innerHeight >= 2 {
-			var body string
-			switch state.tab {
-			case tabLogs:
-				body = state.logs(current, innerWidth, innerHeight)
-			case tabDetails:
-				body = state.details(current, innerWidth, innerHeight)
-			case tabConfig:
-				body = state.moduleConfigView(current, innerWidth, innerHeight)
-			case tabGroup:
-				body = state.moduleGroupView(current, innerWidth, innerHeight)
-			case tabVersions:
-				body = state.moduleVersionsView(current, innerWidth, innerHeight)
-			case tabPermissions:
-				body = state.modulePermissionsView(current, innerWidth, innerHeight)
-			}
-			return box(body, width, height)
-		}
-		status := strings.ToUpper(current.Status)
-		if current.Name == state.busyModule {
-			status = state.spin() + " " + strings.ToUpper(state.busyAction)
-		}
-		lines = append(lines, selected.Render(consoletext.Line(current.Name+"  "+status, innerWidth)))
-		lines = append(lines, dim.Render(fmt.Sprintf("Library entry %d of %d", state.selected+1, len(state.visibleModules()))))
-		if innerHeight > 3 {
-			lines = append(lines, "", consoletext.Line(current.LastError, innerWidth))
-		}
-	} else {
-		lines = append(lines, dim.Render("No Library entries configured."))
+	current, ok := state.current()
+	if !ok {
+		return box(dim.Render(consoletext.Line(state.emptyLibrary(), innerWidth)), width, height)
+	}
+	if state.tab != tabOverview && innerHeight >= 2 {
+		return box(state.tabBody(current, innerWidth, innerHeight), width, height)
+	}
+	status, _ := state.statusText(current)
+	lines := []string{
+		selected.Render(consoletext.Line(state.title(current.Name)+"  "+status, innerWidth)),
+		dim.Render(consoletext.Line(state.t("Module %d of %d", state.selected+1, len(state.visibleModules())), innerWidth)),
+	}
+	if innerHeight > 3 {
+		lines = append(lines, "", consoletext.Line(emptyAs(current.LastError, state.summaries[current.Name].Description), innerWidth))
 	}
 	return box(strings.Join(lines, "\n"), width, height)
+}
+
+func (state model) emptyLibrary() string {
+	if state.moduleFilter != "" {
+		return state.t("Nothing matches “%s”", state.moduleFilter)
+	}
+	return state.t("The Library is empty")
 }
 
 func (state model) left(width, height int) string {
@@ -177,36 +205,25 @@ func (state model) left(width, height int) string {
 	lines := make([]string, 0, innerHeight)
 	for index := start; index < end; index++ {
 		module := items[index]
-		marker, style := "  ", dim
+		marker, style := "  ", value
+		if !moduleActive(module.Status) {
+			style = dim
+		}
 		if index == state.selected {
 			marker, style = "> ", selected
 		}
-		status, statusStyle := "STP", dim
-		switch module.Status {
-		case "running":
-			status, statusStyle = "RUN", running
-		case "starting", "stopping":
-			status, statusStyle = "...", warning
-		case "error":
-			status, statusStyle = "ERR", failed
-		}
-		if module.Name == state.busyModule {
-			status, statusStyle = state.spin()+"  ", warning
-		}
+		status, statusStyle := state.statusText(module)
+		sign, _ := ansi.Truncate(status, 1, ""), 0
 		cli := "   "
 		if moduleInteractive(module) {
 			cli = cyan.Render("CLI")
 		}
-		nameWidth := max(1, innerWidth-10)
-		name := padCells(consoletext.Line(module.Name, nameWidth), nameWidth)
-		lines = append(lines, style.Render(marker+name)+" "+cli+" "+statusStyle.Render(status))
+		nameWidth := max(1, innerWidth-8)
+		name := padCells(consoletext.Line(state.title(module.Name), nameWidth), nameWidth)
+		lines = append(lines, style.Render(marker)+statusStyle.Render(sign)+" "+style.Render(name)+" "+cli)
 	}
 	if len(lines) == 0 {
-		if state.moduleFilter != "" {
-			lines = append(lines, dim.Render("No modules match /"+state.moduleFilter))
-		} else {
-			lines = append(lines, dim.Render("Library is empty"))
-		}
+		lines = append(lines, dim.Render(consoletext.Line(state.emptyLibrary(), innerWidth)))
 	}
 	return box(fill(lines, innerHeight), width, height)
 }
@@ -215,75 +232,85 @@ func (state model) right(width, height int) string {
 	innerWidth, innerHeight := max(1, width-4), max(1, height-2)
 	current, ok := state.current()
 	if !ok {
-		return box(dim.Render("No Library entries configured."), width, height)
+		return box(dim.Render(consoletext.Line(state.emptyLibrary(), innerWidth)), width, height)
 	}
-	tabCount := state.moduleTabCount()
-	if state.tab >= tabCount {
-		state.tab = 0
-	}
-	tabParts := make([]string, tabCount)
-	for index, fallback := range tabs[:tabCount] {
-		name := state.tabLabel(index, fallback)
-		if index == state.tab {
-			tabParts[index] = activeTab.Render(name)
-		} else {
-			tabParts[index] = dim.Render(name)
-		}
-	}
-	bodyHeight := max(1, innerHeight-2)
-	var body string
-	switch state.tab {
-	case tabOverview:
-		body = state.overview(current, innerWidth, bodyHeight)
-	case tabLogs:
-		body = state.logs(current, innerWidth, bodyHeight)
-	case tabDetails:
-		body = state.details(current, innerWidth, bodyHeight)
-	case tabConfig:
-		body = state.moduleConfigView(current, innerWidth, bodyHeight)
-	case tabGroup:
-		body = state.moduleGroupView(current, innerWidth, bodyHeight)
-	case tabVersions:
-		body = state.moduleVersionsView(current, innerWidth, bodyHeight)
-	case tabPermissions:
-		body = state.modulePermissionsView(current, innerWidth, bodyHeight)
+	if !state.hasTab(state.tab) {
+		state.tab = tabOverview
 	}
 	separator := dim.Render(strings.Repeat("─", innerWidth))
-	content := fitStyledLine(strings.Join(tabParts, "  "), innerWidth) + "\n" + separator + "\n" + body
+	content := state.tabStrip(innerWidth) + "\n" + separator + "\n" + state.tabBody(current, innerWidth, max(1, innerHeight-2))
 	return box(content, width, height)
+}
+
+// tabStrip keeps the open tab in sight when the line is too short for all.
+func (state model) tabStrip(width int) string {
+	tabs := state.moduleTabs()
+	labels, active := make([]string, len(tabs)), 0
+	for index, tab := range tabs {
+		labels[index] = state.tabLabel(tab)
+		if tab == state.tab {
+			active = index
+		}
+	}
+	first, last := active, active
+	length := func() int {
+		total := 0
+		for index := first; index <= last; index++ {
+			total += ansi.StringWidth(labels[index]) + 2
+		}
+		if first > 0 {
+			total += 2
+		}
+		if last < len(labels)-1 {
+			total += 2
+		}
+		return total - 2
+	}
+	for grown := true; grown; {
+		grown = false
+		if last < len(labels)-1 {
+			if last++; length() <= width {
+				grown = true
+			} else {
+				last--
+			}
+		}
+		if first > 0 {
+			if first--; length() <= width {
+				grown = true
+			} else {
+				first++
+			}
+		}
+	}
+	parts := []string{}
+	if first > 0 {
+		parts = append(parts, dim.Render("‹"))
+	}
+	for index := first; index <= last; index++ {
+		if index == active {
+			parts = append(parts, activeTab.Render(labels[index]))
+		} else {
+			parts = append(parts, dim.Render(labels[index]))
+		}
+	}
+	if last < len(labels)-1 {
+		parts = append(parts, dim.Render("›"))
+	}
+	return fitStyledLine(strings.Join(parts, "  "), width)
 }
 
 func moduleInteractive(module server.ModuleInfo) bool {
 	return module.Console != nil && module.Console.Interactive()
 }
 
-func (state model) overview(module server.ModuleInfo, width, height int) string {
-	lines := []string{row("Name", module.Name, width), row("Status", module.Status, width), row("Autostart", onOff(module.Autostart), width)}
-	if module.Name == state.busyModule {
-		lines = append(lines, row("Action", state.spin()+" "+state.busyAction, width))
-	}
-	if module.Port > 0 {
-		lines = append(lines, row("Port", fmt.Sprint(module.Port), width))
-	}
-	if module.PID > 0 {
-		lines = append(lines, row("PID", fmt.Sprint(module.PID), width))
-	}
-	if module.StartTime != nil {
-		lines = append(lines, row("Uptime", formatDuration(time.Since(*module.StartTime)), width))
-	}
-	if module.LastError != "" {
-		lines = append(lines, "", failed.Render(consoletext.Line(module.LastError, width)))
-	}
-	if !moduleInteractive(module) {
-		lines = append(lines, "", dim.Render(consoletext.Line("Native CLI: not provided; lifecycle, logs, details, and management remain available.", width)))
-	}
-	return fill(lines, height)
-}
-
 func (state model) logs(module server.ModuleInfo, width, height int) string {
 	entries := []string{}
 	if state.engine != nil {
 		entries = state.engine.GetLogs(module.Name)
+	}
+	if len(entries) == 0 {
+		return fill([]string{dim.Render(consoletext.Line(state.t("No log output yet."), width))}, height)
 	}
 	return renderLogs(entries, width, height, state.follow, state.logOffset)
 }
@@ -308,22 +335,23 @@ func renderLogs(entries []string, width, height int, follow bool, offset int) st
 	for index := start; index < len(entries) && len(lines) < contentHeight; index++ {
 		lines = append(lines, consoletext.Line(entries[index], width))
 	}
-	if len(lines) == 0 {
-		lines = append(lines, dim.Render("No log output yet."))
-	}
 	for len(lines) < contentHeight {
 		lines = append(lines, "")
 	}
 	if showFollow {
-		lines = append(lines, running.Render("↓ follow"))
+		lines = append(lines, running.Render("↓"))
 	}
 	return fill(lines, height)
 }
 
 func (state model) details(module server.ModuleInfo, width, height int) string {
-	lines := []string{row("Command", module.Command, width), row("Workdir", module.WorkDir, width), row("Frontend", onOff(module.Frontend), width)}
+	lines := append(wrappedRow(state.t("Command"), module.Command, width), wrappedRow(state.t("Folder"), module.WorkDir, width)...)
+	lines = append(lines, row(state.t("Window"), state.yesNo(module.Frontend), width))
+	if module.PID > 0 {
+		lines = append(lines, row(state.t("Process"), fmt.Sprint(module.PID), width))
+	}
 	if len(module.Args) > 0 {
-		lines = append(lines, row("Arguments", strings.Join(module.Args, " "), width))
+		lines = append(lines, wrappedRow(state.t("Arguments"), strings.Join(module.Args, " "), width)...)
 	}
 	if len(module.Parameters) > 0 {
 		keys := make([]string, 0, len(module.Parameters))
@@ -331,7 +359,7 @@ func (state model) details(module server.ModuleInfo, width, height int) string {
 			keys = append(keys, key)
 		}
 		sort.Strings(keys)
-		lines = append(lines, "", dim.Render("Parameters:"))
+		lines = append(lines, "", dim.Render(state.t("Parameters:")))
 		for _, key := range keys {
 			lines = append(lines, consoletext.Line("  "+key+"="+fmt.Sprint(module.Parameters[key]), width))
 		}
@@ -341,14 +369,14 @@ func (state model) details(module server.ModuleInfo, width, height int) string {
 
 func (state model) moduleManagementView(module server.ModuleInfo, width, height int) (ModuleManagement, bool, string) {
 	if _, ok := state.managementWorkspace(); !ok {
-		return ModuleManagement{}, false, fill([]string{dim.Render(consoletext.Line("This host does not provide Multidex Library management.", width))}, height)
+		return ModuleManagement{}, false, fill([]string{dim.Render(consoletext.Line(state.t("This host does not manage the Library."), width))}, height)
 	}
 	if state.moduleManagementLoading == module.Name {
-		return ModuleManagement{}, false, fill([]string{warning.Render(state.spin() + " Loading " + module.Name + " management data…")}, height)
+		return ModuleManagement{}, false, fill([]string{warning.Render(consoletext.Line(state.spin()+" "+state.t("Loading"), width))}, height)
 	}
 	snapshot, ok := state.moduleManagement[module.Name]
 	if !ok {
-		return ModuleManagement{}, false, fill([]string{dim.Render("Press R to load management data.")}, height)
+		return ModuleManagement{}, false, fill([]string{dim.Render(consoletext.Line(state.t("Press R to load."), width))}, height)
 	}
 	return snapshot, true, ""
 }
@@ -359,13 +387,11 @@ func (state model) moduleConfigView(module server.ModuleInfo, width, height int)
 		return placeholder
 	}
 	config := snapshot.Config
-	lines := []string{
-		row("Command", config.Command, width), row("Workdir", config.WorkDir, width),
-		row("Version", config.Version, width), row("Frontend", onOff(config.Frontend), width),
-		row("Autostart", onOff(config.Autostart), width),
-	}
+	lines := append(wrappedRow(state.t("Command"), config.Command, width), wrappedRow(state.t("Folder"), config.WorkDir, width)...)
+	lines = append(lines, row(state.t("Version"), config.Version, width), row(state.t("Window"), state.yesNo(config.Frontend), width),
+		row(state.t("Autostart"), state.onOff(config.Autostart), width))
 	if len(config.Args) > 0 {
-		lines = append(lines, row("Arguments", strings.Join(config.Args, " "), width))
+		lines = append(lines, wrappedRow(state.t("Arguments"), strings.Join(config.Args, " "), width)...)
 	}
 	keys := make([]string, 0, len(config.Env))
 	secretNames := make(map[string]bool, len(config.SecretEnvKeys))
@@ -380,7 +406,7 @@ func (state model) moduleConfigView(module server.ModuleInfo, width, height int)
 	}
 	sort.Strings(keys)
 	if len(keys) > 0 {
-		lines = append(lines, "", dim.Render("Environment:"))
+		lines = append(lines, "", dim.Render(state.t("Environment:")))
 		for _, key := range keys {
 			lines = append(lines, consoletext.Line("  "+key+"="+config.Env[key], width))
 		}
@@ -388,13 +414,35 @@ func (state model) moduleConfigView(module server.ModuleInfo, width, height int)
 	if len(config.SecretEnvKeys) > 0 {
 		secretKeys := append([]string(nil), config.SecretEnvKeys...)
 		sort.Strings(secretKeys)
-		lines = append(lines, "", dim.Render("Secrets (names only):"))
+		lines = append(lines, "", dim.Render(state.t("Secrets, names only:")))
 		for _, key := range secretKeys {
-			lines = append(lines, consoletext.Line("  "+key+"=[saved, write-only]", width))
+			lines = append(lines, consoletext.Line("  "+key+"="+state.t("[saved, write-only]"), width))
 		}
 	}
-	lines = append(lines, "", cyan.Render("Enter/E: edit secret-free JSON · R: reload"))
-	return fill(lines, height)
+	return withHint(lines, state.t("Enter edit as JSON without secrets · R reload"), width, height)
+}
+
+// withHint keeps the last line for the keys of a pane, also when it is full.
+func withHint(lines []string, hint string, width, height int) string {
+	if height < 3 {
+		return fill(lines, height)
+	}
+	if len(lines) > height-2 {
+		lines = lines[:height-2]
+	}
+	for len(lines) < height-1 {
+		lines = append(lines, "")
+	}
+	return fill(append(lines, help.Render(consoletext.Line(hint, width))), height)
+}
+
+// window returns the part of rows that shows the selected one.
+func window(rows []string, selected, room int) []string {
+	if room = max(1, room); len(rows) <= room {
+		return rows
+	}
+	start := clamp(selected-room/2, 0, len(rows)-room)
+	return rows[start : start+room]
 }
 
 func (state model) moduleGroupView(module server.ModuleInfo, width, height int) string {
@@ -402,24 +450,25 @@ func (state model) moduleGroupView(module server.ModuleInfo, width, height int) 
 	if !ok {
 		return placeholder
 	}
-	lines := []string{row("Current group", emptyAs(snapshot.GroupID, "automatic"), width), ""}
+	lines := []string{row(state.t("Group"), emptyAs(snapshot.GroupID, state.t("automatic")), width), ""}
+	rows := []string{}
 	for index, group := range snapshot.Groups {
 		marker, style := "  ", dim
 		if index == state.groupSelected {
 			marker, style = "> ", selected
 		}
-		kind := "custom"
+		kind := state.t("own")
 		if group.System {
-			kind = "system"
+			kind = state.t("built-in")
 		}
-		line := fmt.Sprintf("%s%-22s %-10s %d entries", marker, emptyAs(group.Title, group.ID), kind, group.ModuleCount)
-		lines = append(lines, style.Render(consoletext.Line(line, width)))
+		title := padCells(consoletext.Line(emptyAs(group.Title, group.ID), 22), 22)
+		rows = append(rows, style.Render(consoletext.Line(fmt.Sprintf("%s%s %s %s", marker, title, padCells(kind, 10), state.t("modules: %d", group.ModuleCount)), width)))
 	}
 	if len(snapshot.Groups) == 0 {
-		lines = append(lines, dim.Render("No presentation groups are available."))
+		rows = append(rows, dim.Render(state.t("There are no groups.")))
 	}
-	lines = append(lines, "", cyan.Render("↑↓ select · Enter assign · R reload"))
-	return fill(lines, height)
+	lines = append(lines, window(rows, state.groupSelected, height-4)...)
+	return withHint(lines, state.t("↑↓ select · Enter move here · R reload"), width, height)
 }
 
 func (state model) moduleVersionsView(module server.ModuleInfo, width, height int) string {
@@ -427,7 +476,8 @@ func (state model) moduleVersionsView(module server.ModuleInfo, width, height in
 	if !ok {
 		return placeholder
 	}
-	lines := []string{row("Installed", snapshot.Config.Version, width), ""}
+	lines := []string{row(state.t("Installed"), snapshot.Config.Version, width), ""}
+	rows := []string{}
 	for index, version := range snapshot.Versions {
 		marker, style := "  ", dim
 		if index == state.versionSelected {
@@ -435,18 +485,17 @@ func (state model) moduleVersionsView(module server.ModuleInfo, width, height in
 		}
 		status := version.Channel
 		if version.Active {
-			status = "active"
+			status = state.t("active")
 		} else if version.Latest {
-			status = "latest"
+			status = state.t("latest")
 		}
-		line := fmt.Sprintf("%s%-18s %-11s %s", marker, version.Version, emptyAs(status, "archived"), formatBytes(version.Size))
-		lines = append(lines, style.Render(consoletext.Line(line, width)))
+		rows = append(rows, style.Render(consoletext.Line(fmt.Sprintf("%s%s %s %s", marker, padCells(version.Version, 18), padCells(emptyAs(status, "—"), 11), formatBytes(version.Size)), width)))
 	}
 	if len(snapshot.Versions) == 0 {
-		lines = append(lines, dim.Render("No archived versions are available."))
+		rows = append(rows, dim.Render(state.t("There are no saved versions.")))
 	}
-	lines = append(lines, "", cyan.Render("↑↓ select · Enter activate · R reload"))
-	return fill(lines, height)
+	lines = append(lines, window(rows, state.versionSelected, height-4)...)
+	return withHint(lines, state.t("Enter use this version · E export · D delete old ones"), width, height)
 }
 
 func (state model) modulePermissionsView(module server.ModuleInfo, width, height int) string {
@@ -454,46 +503,61 @@ func (state model) modulePermissionsView(module server.ModuleInfo, width, height
 	if !ok {
 		return placeholder
 	}
-	lines := []string{row("Policy", emptyAs(snapshot.PolicyMode, "open"), width), ""}
+	lines := []string{row(state.t("Policy"), state.policyLabel(snapshot.PolicyMode), width), ""}
+	rows, chosen := []string{}, 0
 	for index, consent := range snapshot.Consents {
 		marker, style := "  ", dim
 		if index == state.consentSelected {
-			marker, style = "> ", selected
+			marker, style, chosen = "> ", selected, len(rows)
 		}
-		status := "pending"
+		status := state.t("waiting")
 		if consent.Decided && consent.Allowed {
-			status = "allowed"
+			status = state.t("allowed")
 		} else if consent.Decided {
-			status = "denied"
+			status = state.t("denied")
 		}
-		line := fmt.Sprintf("%s%s → %s.%s  [%s/%s]", marker, consent.Caller, consent.App, consent.Tool, status, consent.Effects)
-		lines = append(lines, style.Render(consoletext.Line(line, width)))
-		if index == state.consentSelected && consent.Why != "" {
-			lines = append(lines, dim.Render(consoletext.Line("    "+consent.Why, width)))
+		line := fmt.Sprintf("%s%s → %s.%s  [%s · %s]", marker, consent.Caller, consent.App, consent.Tool, status, state.t(effectLabel(consent.Effects)))
+		rows = append(rows, style.Render(consoletext.Line(line, width)))
+		if index != state.consentSelected {
+			continue
 		}
-		if index == state.consentSelected && consent.ProviderID != "" {
-			lines = append(lines,
-				dim.Render(consoletext.Line(fmt.Sprintf("    Provider: %s (%s) · %s", emptyAs(consent.ProviderName, consent.ProviderID), consent.ProviderID, consent.ProviderType), width)),
-				dim.Render(consoletext.Line("    Destination: "+consent.Destination, width)),
-				dim.Render(consoletext.Line("    Model: "+emptyAs(consent.Model, "not configured"), width)),
-				dim.Render(consoletext.Line("    Hard quota: "+consent.Limits, width)),
-				dim.Render(consoletext.Line("    Remaining / reset: "+consent.Budget, width)),
-			)
+		note := func(text string) { rows = append(rows, dim.Render(consoletext.Line("    "+text, width))) }
+		if consent.Why != "" {
+			note(consent.Why)
+		}
+		if consent.ProviderID != "" {
+			note(state.t("Provider: %s", fmt.Sprintf("%s (%s) · %s", emptyAs(consent.ProviderName, consent.ProviderID), consent.ProviderID, consent.ProviderType)))
+			note(state.t("Address: %s", consent.Destination))
+			note(state.t("Model: %s", emptyAs(consent.Model, state.t("not set"))))
+			note(state.t("Limit: %s", consent.Limits))
+			note(state.t("Left: %s", consent.Budget))
 		}
 	}
 	if len(snapshot.Consents) == 0 {
-		lines = append(lines, dim.Render("No module API or provider permissions require a decision."))
+		rows = append(rows, dim.Render(consoletext.Line(state.t("No permission needs a decision."), width)))
 	}
-	lines = append(lines, "", cyan.Render("↑↓ select · Y allow · D deny · Enter toggle · R reload"))
-	return fill(lines, height)
+	lines = append(lines, window(rows, chosen, height-4)...)
+	return withHint(lines, state.t("↑↓ select · Y allow · D deny · R reload"), width, height)
+}
+
+func (state model) policyLabel(mode string) string {
+	switch mode {
+	case "declared":
+		return state.t("only what a module declared")
+	case "grants":
+		return state.t("only what you allowed")
+	case "disabled":
+		return state.t("off")
+	}
+	return state.t("everything inside the declared API")
 }
 
 func (state model) providersView(width, height int) string {
 	innerWidth, innerHeight := max(1, width-4), max(1, height-2)
 	if state.workspaceLoading || !state.workspaceLoaded {
-		return box(centerBlock([]string{state.spin() + " Loading providers"}, innerWidth, innerHeight), width, height)
+		return box(centerBlock([]string{state.spin() + " " + state.t("Loading providers")}, innerWidth, innerHeight), width, height)
 	}
-	paneNames := []string{"Providers & models", "Publisher identity"}
+	paneNames := []string{state.t("Providers & models"), state.t("Publisher")}
 	paneParts := make([]string, len(paneNames))
 	for index, name := range paneNames {
 		if index == state.providerPane {
@@ -508,16 +572,15 @@ func (state model) providersView(width, height int) string {
 		lines = append(lines, state.providersLines(innerWidth, contentHeight)...)
 	} else {
 		identity := []string{
-			magenta.Render("PACKAGE SIGNING IDENTITY"), "",
-			row("Publisher", emptyAs(state.workspace.Identity.AuthorName, "not set"), innerWidth),
-			row("Quardexus ID", emptyAs(state.workspace.Identity.Account, "local publisher"), innerWidth), "",
-			dim.Render(consoletext.Line("This name is written into packages signed on this host.", innerWidth)),
-			dim.Render(consoletext.Line("Private signing material never leaves the compiled backend.", innerWidth)), "",
+			row(state.t("Publisher"), emptyAs(state.workspace.Identity.AuthorName, state.t("not set")), innerWidth),
+			row("Quardexus ID", emptyAs(state.workspace.Identity.Account, state.t("not linked")), innerWidth), "",
+			dim.Render(consoletext.Line(state.t("This name stands in the packages signed on this computer."), innerWidth)),
+			dim.Render(consoletext.Line(state.t("The signing key never leaves the program."), innerWidth)), "",
 		}
 		if strings.TrimSpace(state.workspace.Identity.Account) != "" {
-			identity = append(identity, warning.Render(consoletext.Line("Locked to Quardexus ID ("+state.workspace.Identity.Account+").", innerWidth)))
+			identity = append(identity, warning.Render(consoletext.Line(state.t("Locked to Quardexus ID (%s).", state.workspace.Identity.Account), innerWidth)))
 		} else {
-			identity = append(identity, cyan.Render("Press Enter to edit the publisher name."))
+			identity = append(identity, cyan.Render(consoletext.Line(state.t("Enter changes the name."), innerWidth)))
 		}
 		lines = append(lines, strings.Split(fill(identity, contentHeight), "\n")...)
 	}
@@ -525,39 +588,54 @@ func (state model) providersView(width, height int) string {
 }
 
 func (state model) providersLines(width, height int) []string {
-	lines := []string{magenta.Render("PROVIDERS"), dim.Render("API providers, local engines, and detected CLIs")}
+	rows := []string{}
 	for index, provider := range state.workspace.Providers {
 		marker, style := "  ", dim
 		if index == state.providerSelected {
 			marker, style = "> ", selected
 		}
-		kind := providerSurfaceLabel(provider)
-		status := "ready"
+		status := state.t("ready")
 		if !provider.Available {
-			status = emptyAs(provider.Note, "unavailable")
+			status = emptyAs(provider.Note, state.t("unavailable"))
 		}
 		if provider.Type == "builtin" && provider.Progress > 0 && provider.Progress < 1 {
-			status = fmt.Sprintf("%s %d%%", emptyAs(provider.Note, "loading"), int(provider.Progress*100))
+			status = fmt.Sprintf("%s %d%%", emptyAs(provider.Note, state.t("loading")), int(provider.Progress*100))
 		}
-		modelName := emptyAs(provider.Model, "auto")
-		line := fmt.Sprintf("%s%-20s %-18s %-12s %s", marker, provider.Name, kind, modelName, status)
-		lines = append(lines, style.Render(consoletext.Line(line, width)))
+		rows = append(rows, style.Render(consoletext.Line(marker+columns(
+			column{provider.Name, 24}, column{state.t(providerSurfaceLabel(provider)), 20},
+			column{emptyAs(provider.Model, state.t("any model")), 24}, column{status, 0}), width)))
 	}
 	if len(state.workspace.Providers) == 0 && !state.showOfflineProviders {
-		lines = append(lines, dim.Render("  No providers configured or detected."))
+		rows = append(rows, dim.Render("  "+state.t("No provider is set up or found.")))
 	}
 	if state.showOfflineProviders && len(state.workspace.AllLocalCLIProviders) > 0 {
-		lines = append(lines, "", dim.Render("ALL LOCAL & CLI PROVIDERS (press v to collapse)"))
-		for _, p := range state.workspace.AllLocalCLIProviders {
-			st := "offline"
-			if p.Available {
-				st = "online"
+		rows = append(rows, "", dim.Render(state.t("Everything Multidex looks for on this computer")))
+		for _, provider := range state.workspace.AllLocalCLIProviders {
+			status := state.t("not found")
+			if provider.Available {
+				status = state.t("ready")
 			}
-			line := fmt.Sprintf("  %-20s %-18s %s", p.Name, providerSurfaceLabel(p), st)
-			lines = append(lines, dim.Render(consoletext.Line(line, width)))
+			rows = append(rows, dim.Render(consoletext.Line("  "+columns(
+				column{provider.Name, 24}, column{state.t(providerSurfaceLabel(provider)), 20}, column{status, 0}), width)))
 		}
 	}
-	return strings.Split(fill(lines, height), "\n")
+	return strings.Split(fill(window(rows, state.providerSelected, height), height), "\n")
+}
+
+type column struct {
+	text  string
+	width int // 0 leaves the rest of the line
+}
+
+func columns(cells ...column) string {
+	parts := make([]string, len(cells))
+	for index, cell := range cells {
+		parts[index] = cell.text
+		if cell.width > 0 {
+			parts[index] = padCells(consoletext.Line(cell.text, cell.width), cell.width)
+		}
+	}
+	return strings.Join(parts, " ")
 }
 
 func providerSurfaceLabel(provider Provider) string {
@@ -583,116 +661,110 @@ func providerSurfaceLabel(provider Provider) string {
 func (state model) settingsView(width, height int) string {
 	innerWidth, innerHeight := max(1, width-4), max(1, height-2)
 	if state.workspaceLoading || !state.workspaceLoaded {
-		return box(centerBlock([]string{state.spin() + " Loading platform settings"}, innerWidth, innerHeight), width, height)
+		return box(centerBlock([]string{state.spin() + " " + state.t("Loading settings")}, innerWidth, innerHeight), width, height)
 	}
 	host := state.workspace.Host
-	rows := settingsRows(host, state.language)
-	lines := []string{magenta.Render(state.tr("settings.title", "PLATFORM CONTROL")), row("API port", fmt.Sprint(host.Port), innerWidth), ""}
-	for index, item := range rows {
+	settings := settingsRows(host, state.language)
+	rows, chosen, note := []string{}, 0, ""
+	add := func(index int, label, current, detail string) {
 		marker, style := "  ", dim
 		if index == state.settingsSelected {
-			marker, style = "> ", selected
+			marker, style, chosen, note = "> ", selected, len(rows), detail
 		}
-		line := fmt.Sprintf("%s%-22s %s", marker, item.label, item.current)
-		lines = append(lines, style.Render(consoletext.Line(line, innerWidth)))
-		if index == state.settingsSelected && innerHeight >= 12 {
-			lines = append(lines, dim.Render(consoletext.Line("    "+item.detail, innerWidth)))
-		}
+		rows = append(rows, style.Render(consoletext.Line(marker+columns(column{label, 30}, column{current, 0}), innerWidth)))
+	}
+	for index, item := range settings {
+		add(index, item.label, item.current, item.detail)
 	}
 	if _, ok := state.mcpWorkspace(); ok {
-		mrows := mcpSettingsRows(state.mcpSettings)
-		lines = append(lines, "", magenta.Render("MCP & DEBUG"))
-		for mi, item := range mrows {
-			selIdx := len(rows) + mi
-			marker, style := "  ", dim
-			if selIdx == state.settingsSelected {
-				marker, style = "> ", selected
-			}
-			line := fmt.Sprintf("%s%-22s %s", marker, item.label, item.current)
-			lines = append(lines, style.Render(consoletext.Line(line, innerWidth)))
+		rows = append(rows, "", dim.Render(state.t("Access for other programs (MCP) and debugging")))
+		for index, item := range mcpSettingsRows(state.mcpSettings, state.language) {
+			add(len(settings)+index, item.label, item.current, item.detail)
 		}
 	}
+	lines := []string{row(state.t("API port"), fmt.Sprint(host.Port), innerWidth), ""}
+	foot := firstLines(note, innerWidth, 2)
+	boundary := running.Render(consoletext.Line(state.t("The host answers only this computer or asks for a token."), innerWidth))
 	if host.ExposureWarning {
-		lines = append(lines, "", warning.Render(consoletext.Line("⚠ LAN access is enabled without MULTIDEX_ADMIN_TOKEN", innerWidth)),
-			dim.Render(consoletext.Line("Set the token or enable Only localhost to require a protected boundary.", innerWidth)))
-	} else {
-		lines = append(lines, "", running.Render("◆ Network boundary protected"))
+		boundary = warning.Render(consoletext.Line(state.t("⚠ The network can control this host: no MULTIDEX_ADMIN_TOKEN is set."), innerWidth))
 	}
+	lines = append(lines, window(rows, chosen, innerHeight-len(lines)-len(foot)-2)...)
+	for len(lines) < innerHeight-len(foot)-1 {
+		lines = append(lines, "")
+	}
+	lines = append(append(lines, styledLines(dim, foot)...), boundary)
 	return box(fill(lines, innerHeight), width, height)
 }
 
 func (state model) sharingView(width, height int) string {
 	innerWidth, innerHeight := max(1, width-4), max(1, height-2)
 	if state.workspaceLoading || !state.workspaceLoaded {
-		return box(centerBlock([]string{state.spin() + " Loading sharing workspace"}, innerWidth, innerHeight), width, height)
+		return box(centerBlock([]string{state.spin() + " " + state.t("Loading")}, innerWidth, innerHeight), width, height)
 	}
-	localTab, remoteTab := dim.Render("Local sharing"), dim.Render("Remote store")
+	localTab, remoteTab := dim.Render(state.t("My modules")), dim.Render(state.t("Store"))
 	if state.sharingPane == 0 {
-		localTab = activeTab.Render("Local sharing")
+		localTab = activeTab.Render(state.t("My modules"))
 	} else {
-		remoteTab = activeTab.Render("Remote store")
+		remoteTab = activeTab.Render(state.t("Store"))
 	}
-	tabs := fitStyledLine(localTab+"  "+remoteTab, innerWidth)
+	lines := []string{fitStyledLine(localTab+"  "+remoteTab, innerWidth), dim.Render(strings.Repeat("─", innerWidth))}
 	if state.sharingPane == 1 {
-		lines := []string{tabs, dim.Render(strings.Repeat("─", innerWidth))}
 		lines = append(lines, state.remoteSharingLines(innerWidth, max(1, innerHeight-2))...)
 		return box(fill(lines, innerHeight), width, height)
 	}
 	sharing := state.workspace.Sharing
-	controls := []struct{ label, current string }{
-		{"Allow app sharing", onOff(sharing.Enabled)},
-		{"Remote store", emptyAs(sharing.DefaultStoreURL, "not set")},
-	}
-	lines := []string{tabs, dim.Render(strings.Repeat("─", innerWidth)), magenta.Render("DEX DISTRIBUTION FABRIC"), row("Local catalog", sharing.LocalStoreURL, innerWidth), row("Archive", sharing.ArchivePath, innerWidth)}
-	lines = append(lines, "")
-	for index, item := range controls {
+	lines = append(lines, row(state.t("My address"), sharing.LocalStoreURL, innerWidth), row(state.t("Archive"), sharing.ArchivePath, innerWidth), "")
+	rows, chosen := []string{}, 0
+	add := func(index int, text string) {
 		marker, style := "  ", dim
 		if index == state.sharingSelected {
-			marker, style = "> ", selected
+			marker, style, chosen = "> ", selected, len(rows)
 		}
-		lines = append(lines, style.Render(consoletext.Line(fmt.Sprintf("%s%-19s %s", marker, item.label, item.current), innerWidth)))
+		rows = append(rows, style.Render(consoletext.Line(marker+text, innerWidth)))
 	}
-	lines = append(lines, "", dim.Render("SHARED PACKAGES"))
+	add(0, columns(column{state.t("Share modules with others"), 26}, column{state.onOff(sharing.Enabled), 0}))
+	add(1, columns(column{state.t("Store address"), 26}, column{emptyAs(sharing.DefaultStoreURL, state.t("not set")), 0}))
+	rows = append(rows, "", dim.Render(state.t("Which modules others can see")))
 	for index, app := range sharing.Apps {
-		selection := index + 2
-		marker, style := "  ", dim
-		if selection == state.sharingSelected {
-			marker, style = "> ", selected
-		}
-		status := "not archived"
+		status := state.t("no saved package")
 		if app.Archived && app.Shared {
-			status = "shared"
+			status = state.t("shared")
 		} else if app.Archived {
-			status = "private"
+			status = state.t("only here")
 		}
-		lines = append(lines, style.Render(consoletext.Line(fmt.Sprintf("%s%-24s %-12s %s", marker, app.DisplayName, app.Version, status), innerWidth)))
+		add(index+2, columns(column{app.DisplayName, 26}, column{app.Version, 12}, column{status, 0}))
 	}
 	if len(sharing.Apps) == 0 {
-		lines = append(lines, dim.Render("  No installed packages are available."))
+		rows = append(rows, dim.Render("  "+state.t("No module is installed.")))
 	}
+	lines = append(lines, window(rows, chosen, innerHeight-len(lines))...)
 	return box(fill(lines, innerHeight), width, height)
 }
 
 func (state model) remoteSharingLines(width, height int) []string {
-	lines := []string{magenta.Render("VERIFIED REMOTE CATALOG"), row("Store", state.workspace.Sharing.DefaultStoreURL, width), ""}
+	lines := []string{row(state.t("Store"), state.workspace.Sharing.DefaultStoreURL, width), ""}
 	if state.remoteLoading {
-		lines = append(lines, warning.Render(state.spin()+" Fetching and verifying signed catalog…"))
+		lines = append(lines, warning.Render(state.spin()+" "+state.t("Fetching and checking the signed catalog")))
 	} else if len(state.remotePackages) == 0 {
-		lines = append(lines, dim.Render("Press L to load the remote catalog."))
+		lines = append(lines, dim.Render(state.t("Press L to load the catalog.")))
 	}
+	rows := []string{}
 	for index, pkg := range state.remotePackages {
 		marker, style := "  ", dim
 		if index == state.remoteSelected {
 			marker, style = "> ", selected
 		}
-		status := "available"
+		status := state.t("can be installed")
 		if pkg.Installed {
-			status = "installed/update"
+			status = state.t("installed")
 		}
-		line := fmt.Sprintf("%s%-25s %-13s %s", marker, emptyAs(pkg.DisplayName, pkg.Name), pkg.Version, status)
-		lines = append(lines, style.Render(consoletext.Line(line, width)))
+		rows = append(rows, style.Render(consoletext.Line(marker+columns(column{emptyAs(pkg.DisplayName, pkg.Name), 26}, column{pkg.Version, 12}, column{status, 0}), width)))
 	}
-	lines = append(lines, "", dim.Render(consoletext.Line("Packages are digest-checked and source-signed by the compiled backend.", width)))
+	lines = append(lines, window(rows, state.remoteSelected, height-len(lines)-2)...)
+	for len(lines) < height-1 {
+		lines = append(lines, "")
+	}
+	lines = append(lines, dim.Render(consoletext.Line(state.t("Every package is checked against its digest and signature."), width)))
 	return strings.Split(fill(lines, height), "\n")
 }
 
@@ -702,7 +774,7 @@ func (state model) loadingView() string {
 	if width < 52 || height < len(logo)+9 {
 		logo = []string{strings.ToUpper(state.options.Title)}
 	}
-	status := state.spin() + "  " + emptyAs(state.loadStatus, "Starting")
+	status := state.spin() + "  " + state.t(emptyAs(state.loadStatus, "Starting"))
 	if state.phase == phaseFailed {
 		status = "×  " + state.loadError.Error()
 	}
@@ -714,9 +786,9 @@ func (state model) loadingView() string {
 	if pulseWidth > 0 {
 		pulse[state.frame%pulseWidth] = '◆'
 	}
-	phaseLabel := "BOOT SEQUENCE"
+	phaseLabel := state.t("BOOT SEQUENCE")
 	if state.phase == phaseInterface {
-		phaseLabel = "ENTERING WORKSPACE"
+		phaseLabel = state.t("ENTERING WORKSPACE")
 	}
 	lines := []string{magenta.Render("Q U A R D E X U S"), ""}
 	lines = append(lines, logo...)
@@ -725,21 +797,21 @@ func (state model) loadingView() string {
 }
 
 func (state model) inputView() string {
-	title := "Input"
+	title := ""
 	var input inputState
 	if state.input != nil {
 		input = *state.input
 		title = input.title
 	}
 	if state.providerForm != nil {
-		title = fmt.Sprintf("Provider setup %d/%d · %s", state.providerForm.step+1, len(providerFields), title)
+		title = state.t("Provider, step %d of %d", state.providerForm.step+1, len(providerFields)) + " · " + title
 	}
 	innerWidth := max(1, state.width-8)
 	contentHeight := max(1, state.height-8)
 	contents := renderInputContents(input, innerWidth, contentHeight)
-	helpText := "Enter save · Esc cancel · arrows move · Ctrl+U clear"
+	helpText := state.t("Enter save · Esc cancel · Ctrl+U clear")
 	if input.multiline {
-		helpText = "Ctrl+S validate/save · Enter newline · arrows move · Esc cancel"
+		helpText = state.t("Ctrl+S save · Enter new line · Esc cancel")
 	}
 	lines := []string{cyan.Render(consoletext.Line(title, innerWidth)), ""}
 	lines = append(lines, contents...)
@@ -790,12 +862,13 @@ func renderInputContents(input inputState, width, height int) []string {
 }
 
 func (state model) confirmView() string {
-	helpText := "Enter/y confirm · n/Esc cancel"
+	helpText := state.t("Enter/Y yes · N/Esc no")
 	if state.confirm.action == "remote-trust-install" {
-		helpText = "Enter/y trust source and install · o install once · n/Esc cancel"
+		helpText = state.t("Enter/Y trust and install · O install once · N/Esc no")
 	}
-	lines := []string{warning.Render(consoletext.Line(state.confirm.title, max(1, state.width-4))), "", helpText}
-	return centerBlock(lines, state.width, state.height)
+	width := max(1, min(state.width-4, 76))
+	lines := styledLines(warning, consoletext.Words(state.confirm.title, width))
+	return centerBlock(append(lines, "", helpText), state.width, state.height)
 }
 
 func (state model) spin() string { return spinnerFrames[state.frame%len(spinnerFrames)] }

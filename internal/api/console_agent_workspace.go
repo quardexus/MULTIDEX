@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -99,6 +100,14 @@ func (workspace *consoleWorkspace) SaveMCPSettings(ctx context.Context, patch co
 	return invokeConsoleHandler(ctx, http.MethodPut, "/api/v1/settings", body, nil, workspace.server.handlePutSettings)
 }
 
+func consoleProviderOption(p consoleui.Provider, hidden []string) consoleui.AgentProviderOption {
+	option := consoleui.AgentProviderOption{ID: p.ID, Name: p.Name, Surface: p.Surface, Online: true, Hidden: slices.Contains(hidden, p.ID)}
+	if p.Model != "" {
+		option.Models = []string{p.Model}
+	}
+	return option
+}
+
 func (workspace *consoleWorkspace) AgentCatalog(ctx context.Context) (consoleui.AgentCatalogSnapshot, error) {
 	s := workspace.server
 	snap, err := workspace.Snapshot(ctx)
@@ -106,19 +115,12 @@ func (workspace *consoleWorkspace) AgentCatalog(ctx context.Context) (consoleui.
 		return consoleui.AgentCatalogSnapshot{}, err
 	}
 	out := consoleui.AgentCatalogSnapshot{}
+	hidden := s.providers.Store().Load().HiddenProviders
 	for _, p := range snap.Providers {
 		if !p.Available {
 			continue
 		}
-		opt := consoleui.AgentProviderOption{
-			ID:      p.ID,
-			Name:    p.Name,
-			Surface: p.Surface,
-			Online:  true,
-		}
-		if p.Model != "" {
-			opt.Models = []string{p.Model}
-		}
+		opt := consoleProviderOption(p, hidden)
 		if desc, descErr := s.providers.DescribeModelsPreview(ctx, p.ID, p.Model); descErr == nil {
 			for _, m := range desc.Models {
 				if m != "" {
@@ -141,6 +143,7 @@ func (workspace *consoleWorkspace) AgentCatalog(ctx context.Context) (consoleui.
 				}
 			}
 		}
+		opt.DefaultModel = inference.PickChatModel(opt.Models)
 		out.Providers = append(out.Providers, opt)
 	}
 	if s.conversations != nil {

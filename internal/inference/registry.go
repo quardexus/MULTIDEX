@@ -621,6 +621,9 @@ func mergeConsecutiveRoles(msgs []Message) []Message {
 	return out
 }
 
+// PickChatModel returns the first model that can hold a conversation.
+func PickChatModel(models []string) string { return pickChatModel(models) }
+
 func pickChatModel(models []string) string {
 	for _, m := range models {
 		l := strings.ToLower(m)

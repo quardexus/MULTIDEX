@@ -6,16 +6,19 @@ package consoleui
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/quardexus/dexus/server"
 )
 
 func (state model) handleKey(key tea.KeyMsg) (tea.Model, tea.Cmd) { //nolint:gocyclo
 	if state.phase != phaseReady {
-		if key.String() == "q" || key.String() == "ctrl+c" {
+		if pressed := commandKey(key).String(); pressed == "q" || pressed == "ctrl+c" {
 			return state.quit()
 		}
 		return state, nil
@@ -27,63 +30,29 @@ func (state model) handleKey(key tea.KeyMsg) (tea.Model, tea.Cmd) { //nolint:goc
 		return state.handleInputKey(key)
 	}
 	if state.confirm != nil {
-		return state.handleConfirmKey(key)
+		return state.handleConfirmKey(commandKey(key))
 	}
-	switch key.String() {
-	case "q", "ctrl+c":
-		if state.screen == screenAgent && key.String() == "q" {
-			break
-		}
-		return state.quit()
-	case "1":
-		if state.screen == screenAgent && !state.agent.convListOpen {
-			break
-		}
-		state.screen = screenModules
+	if state.helpOpen {
+		state.helpOpen = false
 		return state, nil
-	case "2":
-		if state.screen == screenAgent && !state.agent.convListOpen {
-			break
-		}
-		if state.options.Workspace != nil {
-			if state.hasAgentWorkspace() {
-				state.screen = screenAgent
-				return state, state.refreshAgentScreen()
-			}
-			state.screen = screenProviders
-			return state, state.refreshWorkspace()
-		}
-	case "3":
-		if state.screen == screenAgent && !state.agent.convListOpen {
-			break
-		}
-		if state.options.Workspace != nil {
-			if state.hasAgentWorkspace() {
-				state.screen = screenProviders
-			} else {
-				state.screen = screenSharing
-			}
-			return state, state.refreshWorkspace()
-		}
-	case "4":
-		if state.screen == screenAgent && !state.agent.convListOpen {
-			break
-		}
-		if state.options.Workspace != nil {
-			if state.hasAgentWorkspace() {
-				state.screen = screenSharing
-			} else {
-				state.screen = screenSettings
-			}
-			return state, state.refreshWorkspace()
-		}
-	case "5":
-		if state.screen == screenAgent && !state.agent.convListOpen {
-			break
-		}
-		if state.options.Workspace != nil && state.hasAgentWorkspace() {
-			state.screen = screenSettings
-			return state, tea.Batch(state.refreshWorkspace(), state.refreshMCPSettings())
+	}
+	// A message stands in the footer until the next key.
+	state.lastError, state.notice = "", ""
+	typing := state.screen == screenAgent && !state.agent.convListOpen
+	if !typing {
+		key = commandKey(key)
+	}
+	pressed := key.String()
+	if pressed == "ctrl+c" || pressed == "q" && state.screen != screenAgent {
+		return state.quit()
+	}
+	if pressed == "f1" || pressed == "?" && !typing {
+		state.helpOpen = true
+		return state, nil
+	}
+	if number, ok := strings.CutPrefix(pressed, "alt+"); ok || !typing {
+		if index := strings.Index("123456789", number); len(number) == 1 && index >= 0 && index < len(state.screens()) {
+			return state.openScreen(state.screens()[index].screen)
 		}
 	}
 	switch state.screen {
@@ -101,7 +70,67 @@ func (state model) handleKey(key tea.KeyMsg) (tea.Model, tea.Cmd) { //nolint:goc
 	return state, nil
 }
 
+func (state model) openScreen(screen int) (tea.Model, tea.Cmd) {
+	entered := state.screen != screen
+	state.screen = screen
+	switch screen {
+	case screenModules:
+		if entered {
+			state.orderLibrary()
+			state.summariesLoading = true
+			return state, state.refreshSummaries()
+		}
+		return state, nil
+	case screenAgent:
+		return state, state.refreshAgentScreen()
+	case screenSettings:
+		return state, tea.Batch(state.refreshWorkspace(), state.refreshMCPSettings())
+	}
+	return state, state.refreshWorkspace()
+}
+
+// openTab opens a pane of the selected module and loads what it shows.
+func (state model) openTab(tab int) (tea.Model, tea.Cmd) {
+	state.tab, state.logOffset, state.actions.form = tab, 0, nil
+	if tab == tabActions {
+		if current, ok := state.current(); ok && (state.actions.module != current.Name || state.actions.failure != "") {
+			return state, state.loadActions(current.Name)
+		}
+		return state, nil
+	}
+	return state, state.refreshCurrentManagementPane()
+}
+
+// nextTab is the pane beside the open one.
+func (state model) nextTab(step int) int {
+	tabs := state.moduleTabs()
+	index := max(0, slices.Index(tabs, state.tab))
+	return tabs[(index+step+len(tabs))%len(tabs)]
+}
+
+func (state model) openModuleConsole(current server.ModuleInfo) (tea.Model, tea.Cmd) {
+	if !moduleInteractive(current) {
+		state.notice = state.t("This module is GUI-only: it has no terminal interface of its own")
+		return state, nil
+	}
+	if current.Status != "running" {
+		state.busyModule, state.busyAction = current.Name, "start"
+		return state, state.startAndOpenModuleConsole(current.Name)
+	}
+	process, err := state.engine.ModuleConsole(current.Name)
+	if err != nil {
+		state.lastError = err.Error()
+		return state, nil
+	}
+	return state, tea.Exec(terminalProgram{process}, func(err error) tea.Msg { return consoleExitMsg{err: err} })
+}
+
 func (state model) handleModuleKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if state.tab == tabActions {
+		if next, command, handled := state.handleActionsKey(key); handled {
+			return next, command
+		}
+	}
 	switch key.String() {
 	case "up", "k":
 		if state.adjustManagementSelection(-1) {
@@ -121,21 +150,19 @@ func (state model) handleModuleKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 	case "tab", "right", "l":
 		if _, ok := state.current(); ok {
-			state.tab = (state.tab + 1) % state.moduleTabCount()
-			state.logOffset = 0
-			return state, state.refreshCurrentManagementPane()
+			return state.openTab(state.nextTab(1))
 		}
 	case "shift+tab", "left", "h":
 		if _, ok := state.current(); ok {
-			count := state.moduleTabCount()
-			state.tab = (state.tab + count - 1) % count
-			state.logOffset = 0
-			return state, state.refreshCurrentManagementPane()
+			return state.openTab(state.nextTab(-1))
 		}
 	case "/":
-		state.input = &inputState{kind: inputModuleSearch, title: "Filter modules (empty clears filter)", value: []rune(state.moduleFilter)}
+		state.input = &inputState{kind: inputModuleSearch, title: state.t("Search the Library; an empty line shows everything"), value: []rune(state.moduleFilter)}
 		return state, nil
 	case "esc":
+		if state.tab != tabOverview {
+			return state.openTab(tabOverview)
+		}
 		if state.moduleFilter != "" {
 			state.moduleFilter = ""
 			state.selected = 0
@@ -143,40 +170,17 @@ func (state model) handleModuleKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return state, nil
 	case "c":
 		if current, ok := state.current(); ok && state.busyModule == "" {
-			if !moduleInteractive(current) {
-				state.notice = "Module is GUI-only (no native console mode declared)"
-				return state, nil
-			}
-			if current.Status != "running" {
-				state.busyModule, state.busyAction = current.Name, "start"
-				return state, state.startAndOpenModuleConsole(current.Name)
-			}
-			process, err := state.engine.ModuleConsole(current.Name)
-			if err != nil {
-				state.lastError = err.Error()
-				break
-			}
-			return state, tea.Exec(process, func(err error) tea.Msg { return consoleExitMsg{err: err} })
+			return state.openModuleConsole(current)
 		}
 	case "enter":
 		if state.tab >= tabConfig {
 			return state.handleModuleManagementEnter()
 		}
 		if current, ok := state.current(); ok && state.busyModule == "" {
-			if !moduleInteractive(current) {
-				state.notice = "Module is GUI-only (no native console mode declared)"
-				break
+			if _, runs := state.actionsWorkspace(); runs && !moduleInteractive(current) {
+				return state.openTab(tabActions)
 			}
-			if current.Status != "running" {
-				state.busyModule, state.busyAction = current.Name, "start"
-				return state, state.startAndOpenModuleConsole(current.Name)
-			}
-			process, err := state.engine.ModuleConsole(current.Name)
-			if err != nil {
-				state.lastError = err.Error()
-				break
-			}
-			return state, tea.Exec(process, func(err error) tea.Msg { return consoleExitMsg{err: err} })
+			return state.openModuleConsole(current)
 		}
 	case "s":
 		if current, ok := state.current(); ok && state.busyModule == "" {
@@ -236,36 +240,28 @@ func (state model) handleModuleKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 	case "i":
 		if state.options.Workspace != nil {
-			state.input = &inputState{kind: inputInstall, title: "Path to a .qbox package"}
+			state.input = &inputState{kind: inputInstall, title: state.t("Path to a .qbox file")}
 		}
 	case "x", "delete":
 		if current, ok := state.current(); ok && state.options.Workspace != nil {
-			state.confirm = &confirmState{title: "Uninstall " + current.Name + "?", action: "uninstall", name: current.Name}
+			state.confirm = &confirmState{title: state.t("Uninstall %s?", state.title(current.Name)), action: "uninstall", name: current.Name}
 		}
 	case "o":
-		if _, ok := state.managementWorkspace(); !ok {
-			break
+		if _, ok := state.managementWorkspace(); ok {
+			return state.openTab(tabConfig)
 		}
-		state.tab = tabConfig
-		return state, state.refreshCurrentManagementPane()
 	case "g":
-		if _, ok := state.managementWorkspace(); !ok {
-			break
+		if _, ok := state.managementWorkspace(); ok {
+			return state.openTab(tabGroup)
 		}
-		state.tab = tabGroup
-		return state, state.refreshCurrentManagementPane()
 	case "v":
-		if _, ok := state.managementWorkspace(); !ok {
-			break
+		if _, ok := state.managementWorkspace(); ok {
+			return state.openTab(tabVersions)
 		}
-		state.tab = tabVersions
-		return state, state.refreshCurrentManagementPane()
 	case "p":
-		if _, ok := state.managementWorkspace(); !ok {
-			break
+		if _, ok := state.managementWorkspace(); ok {
+			return state.openTab(tabPermissions)
 		}
-		state.tab = tabPermissions
-		return state, state.refreshCurrentManagementPane()
 	case "r":
 		return state, state.refreshCurrentManagementPane()
 	case "y":
@@ -295,7 +291,7 @@ func (state model) openVersionExport() (tea.Model, tea.Cmd) {
 	current, ok := state.current()
 	exporter, supported := state.options.Workspace.(VersionExportWorkspace)
 	if !ok || !supported {
-		state.lastError = "Version export is unavailable in this host"
+		state.lastError = state.t("This host cannot export versions")
 		return state, nil
 	}
 	snapshot, loaded := state.moduleManagement[current.Name]
@@ -305,7 +301,7 @@ func (state model) openVersionExport() (tea.Model, tea.Cmd) {
 	_ = exporter // capability was intentionally checked before opening input
 	version := snapshot.Versions[clamp(state.versionSelected, 0, len(snapshot.Versions)-1)]
 	if _, aware := state.options.Workspace.(ChannelVersionExportWorkspace); !aware && archiveChannelAmbiguous(snapshot.Versions, version.Version) {
-		state.lastError = "This host cannot select an archive channel for this version"
+		state.lastError = state.t("This host cannot choose between the channels of this version")
 		return state, nil
 	}
 	filename := version.Filename
@@ -317,7 +313,7 @@ func (state model) openVersionExport() (tea.Model, tea.Cmd) {
 	}
 	value := []rune(filepath.Clean(filename))
 	state.input = &inputState{
-		kind: inputVersionExport, title: "Export archived version (existing files are never overwritten)",
+		kind: inputVersionExport, title: state.t("Save this version as; an existing file is never replaced"),
 		value: value, cursor: len(value), cursorReady: true, name: current.Name, aux: version.Version, channel: version.Channel,
 	}
 	return state, nil
@@ -333,12 +329,20 @@ func archiveChannelAmbiguous(versions []ModuleVersion, version string) bool {
 	return count > 1
 }
 
-func (state model) moduleTabCount() int {
-	if _, ok := state.managementWorkspace(); ok {
-		return len(tabs)
+// moduleTabs lists the panes this host can fill, in the order they stand.
+func (state model) moduleTabs() []int {
+	tabs := []int{tabOverview}
+	if _, ok := state.actionsWorkspace(); ok {
+		tabs = append(tabs, tabActions)
 	}
-	return tabConfig
+	tabs = append(tabs, tabLogs, tabDetails)
+	if _, ok := state.managementWorkspace(); ok {
+		tabs = append(tabs, tabConfig, tabGroup, tabVersions, tabPermissions)
+	}
+	return tabs
 }
+
+func (state model) hasTab(tab int) bool { return slices.Contains(state.moduleTabs(), tab) }
 
 func (state *model) refreshCurrentManagementPane() tea.Cmd {
 	if state.tab < tabConfig {
@@ -383,7 +387,7 @@ func (state model) handleModuleManagementEnter() (tea.Model, tea.Cmd) {
 	}
 	workspace, managed := state.managementWorkspace()
 	if !managed {
-		state.lastError = "Module management is unavailable in this host"
+		state.lastError = state.t("This host does not manage the Library.")
 		return state, nil
 	}
 	snapshot, loaded := state.moduleManagement[current.Name]
@@ -408,19 +412,19 @@ func (state model) handleModuleManagementEnter() (tea.Model, tea.Cmd) {
 		}
 		version := snapshot.Versions[clamp(state.versionSelected, 0, len(snapshot.Versions)-1)]
 		if version.Active {
-			state.notice = current.Name + " " + version.Version + " is already active"
+			state.notice = state.t("%s %s is already in use", state.title(current.Name), version.Version)
 			return state, nil
 		}
 		if _, aware := state.options.Workspace.(ChannelVersionActivationWorkspace); !aware && archiveChannelAmbiguous(snapshot.Versions, version.Version) {
-			state.lastError = "This host cannot select an archive channel for this version"
+			state.lastError = state.t("This host cannot choose between the channels of this version")
 			return state, nil
 		}
-		label := current.Name + " " + version.Version
+		label := state.title(current.Name) + " " + version.Version
 		if version.Channel != "" {
 			label += " (" + version.Channel + ")"
 		}
 		state.confirm = &confirmState{
-			title:  "Activate " + label + "?",
+			title:  state.t("Use %s?", label),
 			action: "activate-version", name: current.Name, value: version.Version, channel: version.Channel,
 		}
 	case tabPermissions:
@@ -438,7 +442,7 @@ func (state model) openModuleConfigEditor() (tea.Model, tea.Cmd) {
 		return state, nil
 	}
 	if _, managed := state.managementWorkspace(); !managed {
-		state.lastError = "Module configuration is unavailable in this host"
+		state.lastError = state.t("This host does not manage the Library.")
 		return state, nil
 	}
 	snapshot, loaded := state.moduleManagement[current.Name]
@@ -462,7 +466,7 @@ func (state model) openModuleConfigEditor() (tea.Model, tea.Cmd) {
 		return state, nil
 	}
 	state.input = &inputState{
-		kind: inputModuleConfig, title: "Module config JSON (secret values stay write-only)", value: []rune(string(raw)),
+		kind: inputModuleConfig, title: state.t("Configuration as JSON; secret values are not shown"), value: []rune(string(raw)),
 		multiline: true, cursor: len([]rune(string(raw))), cursorReady: true, name: current.Name,
 	}
 	return state, nil
@@ -503,10 +507,10 @@ func (state model) handleProvidersKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	if key.String() == "a" || key.String() == "enter" || key.String() == "e" {
 		if strings.TrimSpace(state.workspace.Identity.Account) != "" {
-			state.notice = "Publisher name is locked to Quardexus ID (" + state.workspace.Identity.Account + ")"
+			state.notice = state.t("Locked to Quardexus ID (%s).", state.workspace.Identity.Account)
 			return state, nil
 		}
-		state.input = &inputState{kind: inputAuthor, title: "Publisher name", value: []rune(state.workspace.Identity.AuthorName)}
+		state.input = &inputState{kind: inputAuthor, title: state.t("Publisher name"), value: []rune(state.workspace.Identity.AuthorName)}
 	}
 	return state, nil
 }
@@ -545,7 +549,7 @@ func (state model) handleProviderKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if state.providerSelected < len(state.workspace.Providers) {
 			provider := state.workspace.Providers[state.providerSelected]
 			if provider.Managed {
-				state.confirm = &confirmState{title: "Remove provider " + provider.Name + "?", action: "delete-provider", name: provider.ID}
+				state.confirm = &confirmState{title: state.t("Remove provider %s?", provider.Name), action: "delete-provider", name: provider.ID}
 			}
 		}
 	case "v":
@@ -567,7 +571,7 @@ func (state model) handleSettingsKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "down", "j":
 		total := len(settingsRows(state.workspace.Host, state.language))
 		if _, ok := state.mcpWorkspace(); ok {
-			total += len(mcpSettingsRows(state.mcpSettings))
+			total += len(mcpSettingsRows(state.mcpSettings, state.language))
 		}
 		state.settingsSelected = min(max(0, total-1), state.settingsSelected+1)
 	case "enter", " ":
@@ -575,7 +579,7 @@ func (state model) handleSettingsKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		rows := settingsRows(settings, state.language)
 		if state.settingsSelected >= len(rows) {
 			if mw, ok := state.mcpWorkspace(); ok {
-				mrows := mcpSettingsRows(state.mcpSettings)
+				mrows := mcpSettingsRows(state.mcpSettings, state.language)
 				idx := state.settingsSelected - len(rows)
 				if idx >= 0 && idx < len(mrows) {
 					mrow := mrows[idx]
@@ -606,7 +610,7 @@ func (state model) handleSettingsKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 				state.language = "ru"
 			}
 			state.options.Language = state.language
-			state.notice = state.tr("settings.language", "Terminal language") + ": " + state.language
+			state.notice = state.t("Language of the terminal: %s", state.t("English"))
 			return state, nil
 		}
 		row.apply(&settings)
@@ -629,49 +633,35 @@ type settingsRow struct {
 	apply   func(*HostSettings)
 }
 
-func settingsRows(host HostSettings, languages ...string) []settingsRow {
-	language := "en"
-	if len(languages) > 0 {
-		language = normalizeTerminalLanguage(languages[0])
-	}
-	tr := func(key, fallback string) string { return terminalText(language, key, fallback) }
-	rows := []settingsRow{
+func settingsRows(host HostSettings, language string) []settingsRow {
+	text := func(english string) string { return terminalText(language, english) }
+	state := func(enabled bool) string { return model{language: language}.onOff(enabled) }
+	policy := model{language: language}.policyLabel(host.BusPolicyMode)
+	return []settingsRow{
 		{
-			label: tr("settings.autostart", "Autostart Library"), detail: "Launch Library entries marked for autostart during engine init",
-			current: onOff(host.AutostartModules), apply: func(settings *HostSettings) { settings.AutostartModules = !settings.AutostartModules },
+			label: text("Start modules with the host"), detail: text("Starts the modules marked for autostart when the host starts."),
+			current: state(host.AutostartModules), apply: func(settings *HostSettings) { settings.AutostartModules = !settings.AutostartModules },
 		},
 		{
-			label: tr("settings.localhost", "Only localhost"), detail: "Restrict the management API to this machine",
-			current: onOff(host.OnlyLocalhost), apply: func(settings *HostSettings) { settings.OnlyLocalhost = !settings.OnlyLocalhost },
+			label: text("Only localhost"), detail: text("Only programs on this computer can reach the host."),
+			current: state(host.OnlyLocalhost), apply: func(settings *HostSettings) { settings.OnlyLocalhost = !settings.OnlyLocalhost },
 		},
 		{
-			label: tr("settings.policy", "App API policy"), detail: "Open, declaration-based, or explicit per-tool grants",
-			current: emptyAs(host.BusPolicyMode, "open"), apply: func(settings *HostSettings) {
+			label: text("What modules may call"), detail: text("How far the functions of one module are open to another."),
+			current: policy, apply: func(settings *HostSettings) {
 				modes := []string{"open", "declared", "grants"}
-				current := 0
-				for index, mode := range modes {
-					if mode == settings.BusPolicyMode {
-						current = index
-						break
-					}
-				}
-				settings.BusPolicyMode = modes[(current+1)%len(modes)]
+				settings.BusPolicyMode = modes[(max(0, slices.Index(modes, settings.BusPolicyMode))+1)%len(modes)]
 			},
 		},
 		{
-			label: tr("settings.browser", "Open browser"), detail: "Open the web interface when a browser host starts",
-			current: onOff(host.OpenBrowser), apply: func(settings *HostSettings) { settings.OpenBrowser = !settings.OpenBrowser },
+			label: text("Open the browser"), detail: text("Opens the interface in the default browser when a host without a window starts."),
+			current: state(host.OpenBrowser), apply: func(settings *HostSettings) { settings.OpenBrowser = !settings.OpenBrowser },
+		},
+		{
+			label: text("Language"), detail: text("Changes this terminal only."),
+			current: text("English"), apply: nil,
 		},
 	}
-	currentKey := "language.en"
-	if language == "ru" {
-		currentKey = "language.ru"
-	}
-	rows = append(rows, settingsRow{
-		label: tr("settings.language", "Terminal language"), detail: tr("settings.language.detail", "Changes this terminal only"),
-		current: tr(currentKey, language), apply: nil,
-	})
-	return rows
 }
 
 func (state model) handleSharingKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -689,7 +679,7 @@ func (state model) handleSharingKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case "down", "j":
 			state.remoteSelected = min(max(0, len(state.remotePackages)-1), state.remoteSelected+1)
 		case "u":
-			state.input = &inputState{kind: inputStoreURL, title: "Default remote store URL", value: []rune(state.workspace.Sharing.DefaultStoreURL)}
+			state.input = &inputState{kind: inputStoreURL, title: state.t("Store address"), value: []rune(state.workspace.Sharing.DefaultStoreURL)}
 		case "l", "r":
 			return state, state.loadRemoteCatalog()
 		case "enter", " ":
@@ -710,15 +700,6 @@ func (state model) handleSharingKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		state.sharingSelected = max(0, state.sharingSelected-1)
 	case "down", "j":
 		state.sharingSelected = min(maxSelection, state.sharingSelected+1)
-	case "d":
-		sharing := state.workspace.Sharing
-		sharing.DefaultStoreURL = ""
-		state.workspaceLoading = true
-		workspace := state.options.Workspace
-		return state, state.command(func(ctx context.Context) tea.Msg {
-			err := workspace.SaveSharingSettings(ctx, sharing)
-			return workspaceActionMsg{action: "sharing-settings", err: err}
-		})
 	case "r":
 		return state, state.refreshWorkspace()
 	case "enter", " ":
@@ -733,13 +714,13 @@ func (state model) handleSharingKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 				return workspaceActionMsg{action: "sharing-settings", err: err}
 			})
 		case 1:
-			state.input = &inputState{kind: inputStoreURL, title: "Default remote store URL", value: []rune(sharing.DefaultStoreURL)}
+			state.input = &inputState{kind: inputStoreURL, title: state.t("Store address"), value: []rune(sharing.DefaultStoreURL)}
 		default:
 			index := state.sharingSelected - 2
 			if index >= 0 && index < len(sharing.Apps) {
 				app := sharing.Apps[index]
 				if !app.Archived {
-					state.lastError = "This app has no archived .qbox package"
+					state.lastError = state.t("This module has no saved package to share")
 					break
 				}
 				workspace := state.options.Workspace
@@ -758,6 +739,9 @@ func (state model) handleConfirmKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch key.String() {
 	case "n", "esc":
 		state.confirm = nil
+		if confirm.action == "module-action" {
+			return state, state.declineAction(confirm.value)
+		}
 		return state, nil
 	case "o":
 		if confirm.action != "remote-trust-install" {
@@ -773,6 +757,10 @@ func (state model) handleConfirmKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		})
 	case "y", "enter":
 		state.confirm = nil
+		if confirm.action == "module-action" {
+			next, command, _ := state.runAction(confirm.value)
+			return next, command
+		}
 		workspace := state.options.Workspace
 		if confirm.action == "remote-trust-install" {
 			decision := RemoteSourceDecision{Action: "trust_and_install", Pubkey: confirm.source.Pubkey,
@@ -792,7 +780,7 @@ func (state model) handleConfirmKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 				if err != nil {
 					return moduleManagementActionMsg{module: confirm.name, action: "prune", err: err}
 				}
-				return moduleManagementActionMsg{module: confirm.name, action: "prune", detail: fmt.Sprintf("deleted %d old version(s)", deleted)}
+				return moduleManagementActionMsg{module: confirm.name, action: "prune", detail: state.t("Old versions deleted: %d", deleted)}
 			})
 		}
 		if confirm.action == "uninstall" {
@@ -811,7 +799,7 @@ func (state model) handleConfirmKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			management, ok := workspace.(ModuleManagementWorkspace)
 			if !ok {
 				return state, state.command(func(context.Context) tea.Msg {
-					return moduleManagementActionMsg{module: confirm.name, action: "version", err: fmt.Errorf("module version management is unavailable")}
+					return moduleManagementActionMsg{module: confirm.name, action: "version", err: errors.New(state.t("This host does not manage the Library."))}
 				})
 			}
 			state.busyModule, state.busyAction = confirm.name, "version"

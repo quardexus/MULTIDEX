@@ -217,6 +217,8 @@ multidex-app --auth-url <url>    # Select an alternate IAM authentication endpoi
 multidex-app --auth-test         # Use local IAM test mode (shows Dev Mode badge)
 ```
 
+The terminal shows the same Library, agent, providers and settings, in English or Russian. **Actions** runs the functions a module declares: a form asks for the values, the answer appears as text, a table or JSON, and a dangerous function asks first. A module with its own terminal interface opens with `Enter`. `?` or `F1` lists the keys of the open screen.
+
 Port selection is configured in `multidex.json` (default `8000`; automatically advances to the next free port if busy).
 
 ### Known Current Boundaries

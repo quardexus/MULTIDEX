@@ -55,6 +55,16 @@ func Line(text string, width int) string {
 // Line, but preserves logical newlines and hard-wraps every result to width.
 // It is intended for multi-line user/model text rendered inside a TUI panel.
 func Wrap(text string, width int) []string {
+	return wrap(text, width, func(clean string) string { return ansi.Hardwrap(clean, width, true) })
+}
+
+// Words is Wrap for prose: lines break between words, and only a word longer
+// than the line is cut.
+func Words(text string, width int) []string {
+	return wrap(text, width, func(clean string) string { return ansi.Wrap(clean, width, "") })
+}
+
+func wrap(text string, width int, split func(string) string) []string {
 	if width <= 0 {
 		return nil
 	}
@@ -74,8 +84,7 @@ func Wrap(text string, width int) []string {
 			}
 		}
 	}
-	wrapped := ansi.Hardwrap(clean.String(), width, true)
-	lines := strings.Split(wrapped, "\n")
+	lines := strings.Split(split(clean.String()), "\n")
 	for index := range lines {
 		if ansi.StringWidth(lines[index]) > width {
 			lines[index] = ansi.Truncate(lines[index], width, "")

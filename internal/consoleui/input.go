@@ -17,59 +17,14 @@ import (
 func (state *model) startProviderForm(provider Provider) {
 	state.providerForm = &providerForm{provider: provider}
 	field := providerFields[0]
-	state.input = &inputState{kind: inputAuthor, title: providerFieldTitle(provider, 0), value: []rune(providerFieldValue(provider, 0)), secret: field.secret}
+	state.input = &inputState{kind: inputAuthor, title: state.providerFieldTitle(provider, 0), value: []rune(providerFieldValue(provider, 0)), secret: field.secret}
 }
 
 func (state model) handleInputKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	input := state.input
-	if !input.cursorReady {
-		input.cursor, input.cursorReady = len(input.value), true
-	}
-	input.cursor = clamp(input.cursor, 0, len(input.value))
 	switch key.String() {
 	case "esc", "ctrl+c":
 		state.input = nil
-		return state, nil
-	case "backspace":
-		if input.cursor > 0 {
-			input.value = append(input.value[:input.cursor-1], input.value[input.cursor:]...)
-			input.cursor--
-		}
-		return state, nil
-	case "delete":
-		if input.cursor < len(input.value) {
-			input.value = append(input.value[:input.cursor], input.value[input.cursor+1:]...)
-		}
-		return state, nil
-	case "left", "ctrl+b":
-		input.cursor = max(0, input.cursor-1)
-		return state, nil
-	case "right", "ctrl+f":
-		input.cursor = min(len(input.value), input.cursor+1)
-		return state, nil
-	case "home", "ctrl+a":
-		input.cursor = inputLineStart(input.value, input.cursor)
-		return state, nil
-	case "end", "ctrl+e":
-		input.cursor = inputLineEnd(input.value, input.cursor)
-		return state, nil
-	case "up":
-		if input.multiline {
-			input.cursor = moveInputCursorVertical(input.value, input.cursor, -1)
-		}
-		return state, nil
-	case "down":
-		if input.multiline {
-			input.cursor = moveInputCursorVertical(input.value, input.cursor, 1)
-		}
-		return state, nil
-	case "ctrl+u":
-		input.value, input.cursor = nil, 0
-		return state, nil
-	case "tab":
-		if input.multiline {
-			input.insert([]rune("  "))
-		}
 		return state, nil
 	case "ctrl+s":
 		if input.multiline {
@@ -77,21 +32,71 @@ func (state model) handleInputKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return state, nil
 	case "enter":
+		if !input.multiline {
+			return state.submitInput()
+		}
+	}
+	if !input.edit(key) {
+		input.errorText = state.t("The text is limited to 1 MiB")
+	}
+	return state, nil
+}
+
+// edit applies one editing key; false means that the text is full.
+func (input *inputState) edit(key tea.KeyMsg) bool {
+	if !input.cursorReady {
+		input.cursor, input.cursorReady = len(input.value), true
+	}
+	input.cursor = clamp(input.cursor, 0, len(input.value))
+	switch key.String() {
+	case "backspace":
+		if input.cursor > 0 {
+			input.value = append(input.value[:input.cursor-1], input.value[input.cursor:]...)
+			input.cursor--
+		}
+	case "delete":
+		if input.cursor < len(input.value) {
+			input.value = append(input.value[:input.cursor], input.value[input.cursor+1:]...)
+		}
+	case "left", "ctrl+b":
+		input.cursor = max(0, input.cursor-1)
+	case "right", "ctrl+f":
+		input.cursor = min(len(input.value), input.cursor+1)
+	case "home", "ctrl+a":
+		input.cursor = inputLineStart(input.value, input.cursor)
+	case "end", "ctrl+e":
+		input.cursor = inputLineEnd(input.value, input.cursor)
+	case "up":
+		if input.multiline {
+			input.cursor = moveInputCursorVertical(input.value, input.cursor, -1)
+		}
+	case "down":
+		if input.multiline {
+			input.cursor = moveInputCursorVertical(input.value, input.cursor, 1)
+		}
+	case "ctrl+u":
+		input.value, input.cursor = nil, 0
+	case "tab":
+		if input.multiline {
+			input.insert([]rune("  "))
+		}
+	case "enter":
 		if input.multiline {
 			input.insert([]rune{'\n'})
-			return state, nil
 		}
-		return state.submitInput()
 	default:
 		if len(key.Runes) > 0 && !key.Alt {
-			if len(string(input.value))+len(string(key.Runes)) > 1<<20 {
-				input.errorText = "Input is limited to 1 MiB"
-				return state, nil
+			text := typedText(key)
+			if !input.multiline {
+				text = strings.ReplaceAll(text, "\n", " ")
 			}
-			input.insert(key.Runes)
+			if len(string(input.value))+len(text) > 1<<20 {
+				return false
+			}
+			input.insert([]rune(text))
 		}
-		return state, nil
 	}
+	return true
 }
 
 func (input *inputState) insert(value []rune) {
@@ -141,7 +146,7 @@ func (state model) submitInput() (tea.Model, tea.Cmd) { //nolint:gocyclo
 	switch input.kind {
 	case inputInstall:
 		if text == "" {
-			input.errorText = "Package path is empty"
+			input.errorText = state.t("Enter the path")
 			return state, nil
 		}
 		state.input = nil
@@ -159,7 +164,7 @@ func (state model) submitInput() (tea.Model, tea.Cmd) { //nolint:gocyclo
 		})
 	case inputStoreURL:
 		if text == "" {
-			input.errorText = "Store URL is empty"
+			input.errorText = state.t("Enter the address")
 			return state, nil
 		}
 		state.input = nil
@@ -178,7 +183,7 @@ func (state model) submitInput() (tea.Model, tea.Cmd) { //nolint:gocyclo
 	case inputMCPPort:
 		port, err := strconv.Atoi(text)
 		if err != nil || port < 0 || port > 65535 {
-			input.errorText = "Port must be between 0 and 65535"
+			input.errorText = state.t("The port is a number from 0 to 65535")
 			return state, nil
 		}
 		state.input = nil
@@ -195,7 +200,7 @@ func (state model) submitInput() (tea.Model, tea.Cmd) { //nolint:gocyclo
 	case inputDebugPort:
 		port, err := strconv.Atoi(text)
 		if err != nil || port < 0 || port > 65535 {
-			input.errorText = "Port must be between 0 and 65535"
+			input.errorText = state.t("The port is a number from 0 to 65535")
 			return state, nil
 		}
 		state.input = nil
@@ -209,21 +214,27 @@ func (state model) submitInput() (tea.Model, tea.Cmd) { //nolint:gocyclo
 			})
 		}
 		return state, nil
+	case inputActionField:
+		if state.actions.form == nil {
+			state.input = nil
+			return state, nil
+		}
+		return state.submitActionField(input)
 	case inputModuleConfig:
 		workspace, managed := state.managementWorkspace()
 		if !managed || input.name == "" {
-			input.errorText = "Module configuration is unavailable"
+			input.errorText = state.t("This host does not manage the Library.")
 			return state, nil
 		}
 		var config ModuleConfig
 		decoder := json.NewDecoder(strings.NewReader(string(input.value)))
 		decoder.DisallowUnknownFields()
 		if err := decoder.Decode(&config); err != nil {
-			input.errorText = "Invalid module config JSON: " + err.Error()
+			input.errorText = state.t("Invalid module config JSON") + ": " + err.Error()
 			return state, nil
 		}
 		if err := decoder.Decode(&struct{}{}); err != io.EOF {
-			input.errorText = "Module config must contain exactly one JSON object"
+			input.errorText = state.t("Enter one JSON value")
 			return state, nil
 		}
 		if config.Env == nil {
@@ -246,11 +257,11 @@ func (state model) submitInput() (tea.Model, tea.Cmd) { //nolint:gocyclo
 	case inputVersionExport:
 		exporter, ok := state.options.Workspace.(VersionExportWorkspace)
 		if !ok || input.name == "" || input.aux == "" {
-			input.errorText = "Version export is unavailable"
+			input.errorText = state.t("This host cannot export versions")
 			return state, nil
 		}
 		if text == "" {
-			input.errorText = "Export path is empty"
+			input.errorText = state.t("Enter the path")
 			return state, nil
 		}
 		state.input = nil
@@ -263,7 +274,7 @@ func (state model) submitInput() (tea.Model, tea.Cmd) { //nolint:gocyclo
 			} else {
 				path, err = exporter.ExportModuleVersion(ctx, input.name, input.aux, text)
 			}
-			return moduleManagementActionMsg{module: input.name, action: "export", detail: "Exported " + path, input: &restore, err: err}
+			return moduleManagementActionMsg{module: input.name, action: "export", detail: state.t("Saved: %s", path), input: &restore, err: err}
 		})
 	}
 	return state, nil
@@ -273,17 +284,17 @@ var providerFields = []struct {
 	name   string
 	secret bool
 }{
-	{"Name", false}, {"Type (openai, anthropic, or ollama)", false}, {"Base URL", false},
-	{"Default model", false}, {"API key (empty keeps saved key)", true},
-	{"Extra headers JSON (empty keeps saved values)", true},
-	{"Max tokens (0 = provider default)", false}, {"Timeout seconds (0 = unlimited)", false},
+	{"Name", false}, {"Type: openai, anthropic or ollama", false}, {"Address of the API", false},
+	{"Model", false}, {"API key; an empty line keeps the saved one", true},
+	{"Extra headers as JSON; an empty line keeps the saved ones", true},
+	{"Most tokens in an answer, 0 for the provider's own limit", false}, {"Time limit in seconds, 0 for none", false},
 }
 
 func (state model) handleProviderFormKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	form := state.providerForm
 	if state.input == nil {
 		field := providerFields[form.step]
-		state.input = &inputState{kind: inputAuthor, title: providerFieldTitle(form.provider, form.step), value: []rune(providerFieldValue(form.provider, form.step)), secret: field.secret}
+		state.input = &inputState{kind: inputAuthor, title: state.providerFieldTitle(form.provider, form.step), value: []rune(providerFieldValue(form.provider, form.step)), secret: field.secret}
 		return state, nil
 	}
 	// Provider forms reuse the editor but commit each field locally.
@@ -291,15 +302,9 @@ func (state model) handleProviderFormKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "esc", "ctrl+c":
 		state.input, state.providerForm = nil, nil
 		return state, nil
-	case "backspace":
-		if len(state.input.value) > 0 {
-			state.input.value = state.input.value[:len(state.input.value)-1]
-		}
-	case "ctrl+u":
-		state.input.value = nil
 	case "enter":
 		if err := setProviderField(&form.provider, form.step, strings.TrimSpace(string(state.input.value))); err != nil {
-			state.lastError = err.Error()
+			state.input.errorText = err.Error()
 			return state, nil
 		}
 		state.input = nil
@@ -314,13 +319,11 @@ func (state model) handleProviderFormKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		next := providerFields[form.step]
 		state.input = &inputState{
-			kind: inputAuthor, title: providerFieldTitle(form.provider, form.step),
+			kind: inputAuthor, title: state.providerFieldTitle(form.provider, form.step),
 			value: []rune(providerFieldValue(form.provider, form.step)), secret: next.secret,
 		}
 	default:
-		if len(key.Runes) > 0 && !key.Alt {
-			state.input.value = append(state.input.value, key.Runes...)
-		}
+		state.input.edit(key)
 	}
 	state.providerForm = form
 	return state, nil
@@ -382,10 +385,10 @@ func setProviderField(provider *Provider, step int, text string) error {
 	return nil
 }
 
-func providerFieldTitle(provider Provider, step int) string {
-	title := providerFields[step].name
+func (state model) providerFieldTitle(provider Provider, step int) string {
+	title := state.t(providerFields[step].name)
 	if step == 5 && len(provider.HeaderKeys) > 0 {
-		title += "; saved names: " + strings.Join(provider.HeaderKeys, ", ")
+		title += "; " + state.t("saved: %s", strings.Join(provider.HeaderKeys, ", "))
 	}
 	return title
 }

@@ -21,9 +21,10 @@ import (
 
 const (
 	tabOverview = iota
+	tabActions
 	tabLogs
 	tabDetails
-	tabConfig
+	tabConfig // the panes from here on belong to the host's Library management
 	tabGroup
 	tabVersions
 	tabPermissions
@@ -50,7 +51,6 @@ const (
 )
 
 var (
-	tabs      = []string{"Overview", "Logs", "Details", "Config", "Group", "Versions", "API access"}
 	cyan      = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("39"))
 	selected  = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("212"))
 	dim       = lipgloss.NewStyle().Foreground(lipgloss.Color("245"))
@@ -148,6 +148,7 @@ const (
 	inputModuleSearch
 	inputMCPPort
 	inputDebugPort
+	inputActionField
 )
 
 type inputState struct {
@@ -189,6 +190,8 @@ type model struct {
 	phase   int
 
 	modules   []server.ModuleInfo
+	summaries map[string]ModuleSummary
+	order     map[string]int
 	selected  int
 	tab       int
 	logOffset int
@@ -223,6 +226,11 @@ type model struct {
 	mcpSettings          MCPSettingsSnapshot
 	mcpLoaded            bool
 	agent                agentState
+
+	actions  actionsState
+	helpOpen bool
+	// summariesLoading keeps the clock tick from asking twice.
+	summariesLoading bool
 
 	moduleManagement           map[string]ModuleManagement
 	moduleManagementLoading    string
@@ -288,11 +296,29 @@ func (state model) Update(message tea.Msg) (tea.Model, tea.Cmd) { //nolint:gocyc
 		if state.phase == phaseReady && state.engine != nil {
 			state.replaceModules(state.engine.ListModules())
 			state.clearCompletedModuleAction()
+			return state, tea.Batch(state.tick(), state.followModules())
 		}
 		return state, state.tick()
 	case interfaceReadyMsg:
 		state.phase = phaseReady
-		return state, state.refreshWorkspace()
+		state.orderLibrary()
+		state.summariesLoading = true
+		return state, tea.Batch(state.refreshWorkspace(), state.refreshSummaries())
+	case summariesMsg:
+		first := state.summaries == nil
+		state.summariesLoading = false
+		if message.err != nil {
+			state.lastError = message.err.Error()
+			break
+		}
+		state.summaries = message.items
+		if first {
+			state.orderLibrary()
+		}
+	case actionsMsg:
+		state.receiveActions(message)
+	case actionResultMsg:
+		state.receiveActionResult(message)
 	case failureExitMsg:
 		return state.quit()
 	case loadMsg:
@@ -302,7 +328,7 @@ func (state model) Update(message tea.Msg) (tea.Model, tea.Cmd) { //nolint:gocyc
 		}
 		if message.err != nil {
 			state.phase, state.loadError = phaseFailed, message.err
-			state.loadStatus = "Startup failed"
+			state.loadStatus = state.t("Startup failed")
 			return state, state.after(1800*time.Millisecond, func(time.Time) tea.Msg { return failureExitMsg{} })
 		}
 		if message.host.Engine == nil {
@@ -319,7 +345,7 @@ func (state model) Update(message tea.Msg) (tea.Model, tea.Cmd) { //nolint:gocyc
 			state.options.Version = message.host.Version
 		}
 		state.phase = phaseInterface
-		state.loadStatus = "Linking console workspace"
+		state.loadStatus = "Linking console workspace" // translated where it is shown
 		return state, state.after(1100*time.Millisecond, func(time.Time) tea.Msg { return interfaceReadyMsg{} })
 	case hostLogMsg:
 		// Process logs are retained in the log file and never become layout
@@ -336,13 +362,13 @@ func (state model) Update(message tea.Msg) (tea.Model, tea.Cmd) { //nolint:gocyc
 		if message.err != nil || message.action == "autostart" {
 			state.busyModule, state.busyAction = "", ""
 		}
-		state.setResult(message.err, successfulAction(message.action, message.module))
+		state.setResult(message.err, state.t(successfulAction(message.action), state.title(message.module)))
 		if state.engine != nil {
 			state.replaceModules(state.engine.ListModules())
 			state.clearCompletedModuleAction()
 		}
 	case consoleExitMsg:
-		state.setResult(message.err, "Module CLI closed")
+		state.setResult(message.err, "")
 		if state.engine != nil {
 			state.replaceModules(state.engine.ListModules())
 		}
@@ -362,13 +388,20 @@ func (state model) Update(message tea.Msg) (tea.Model, tea.Cmd) { //nolint:gocyc
 		if message.err != nil {
 			state.lastError = message.err.Error()
 		} else {
+			// The catalogue may come back in another order.
+			provider, modelName, effort := AgentProviderOption{}, state.currentAgentModel(), state.currentAgentEffort()
+			provider, _ = state.currentAgentProvider()
 			state.agent.catalog = message.catalog
+			if !state.agent.routed || !state.followRoute(provider.ID, modelName, effort) {
+				state.settleRoute()
+			}
 		}
 	case agentConvsMsg:
 		if message.err != nil {
 			state.lastError = message.err.Error()
 		} else {
 			state.agent.conversations = message.items
+			state.agent.convCursor = clamp(state.agent.convCursor, 0, max(0, len(message.items)-1))
 			if state.agent.active == nil && len(message.items) > 0 {
 				return state, state.loadAgentConversation(message.items[0].ID)
 			}
@@ -379,6 +412,7 @@ func (state model) Update(message tea.Msg) (tea.Model, tea.Cmd) { //nolint:gocyc
 		} else {
 			copyDetail := message.detail
 			state.agent.active = &copyDetail
+			state.settleRoute()
 			state.syncPendingQuestion()
 		}
 	case agentTurnEventMsg:
@@ -395,8 +429,8 @@ func (state model) Update(message tea.Msg) (tea.Model, tea.Cmd) { //nolint:gocyc
 		if message.ev.Err != "" {
 			state.lastError = message.ev.Err
 		}
-		if message.ev.unsent != "" && state.agent.composer == "" {
-			state.agent.composer = message.ev.unsent
+		if message.ev.unsent != "" && len(state.agent.composer.value) == 0 {
+			state.agent.composer = inputState{value: []rune(message.ev.unsent)}
 		}
 		if message.ev.Done {
 			state.agent.streaming = false
@@ -420,14 +454,14 @@ func (state model) Update(message tea.Msg) (tea.Model, tea.Cmd) { //nolint:gocyc
 			state.lastError = err.Error()
 			break
 		}
-		return state, tea.Exec(process, func(err error) tea.Msg { return consoleExitMsg{err: err} })
+		return state, tea.Exec(terminalProgram{process}, func(err error) tea.Msg { return consoleExitMsg{err: err} })
 	case mcpSettingsMsg:
 		if message.err == nil {
 			state.mcpSettings, state.mcpLoaded = message.snapshot, true
 		}
 	case workspaceActionMsg:
 		state.workspaceLoading = false
-		state.setResult(message.err, successfulWorkspaceAction(message.action))
+		state.setResult(message.err, state.t(successfulWorkspaceAction(message.action)))
 		if message.err == nil {
 			return state, state.refreshWorkspace()
 		}
@@ -454,12 +488,12 @@ func (state model) Update(message tea.Msg) (tea.Model, tea.Cmd) { //nolint:gocyc
 			break
 		}
 		if len(message.preview.Delete) == 0 {
-			state.setResult(nil, "There are no old versions of "+message.module+" to delete")
+			state.setResult(nil, state.t("%s has no old versions to delete", state.title(message.module)))
 			break
 		}
 		state.confirm = &confirmState{
-			title: fmt.Sprintf("Delete %d old archived version(s) of %s (%s)? The active version and the newest in each channel stay.",
-				len(message.preview.Delete), message.module, formatBytes(message.preview.Size)),
+			title: state.t("Delete old versions of %s: %d, %s in all? The active one and the newest in each channel stay.",
+				state.title(message.module), len(message.preview.Delete), formatBytes(message.preview.Size)),
 			action: "prune-versions", name: message.module, prune: message.preview.Delete,
 		}
 		state.lastError, state.notice = "", ""
@@ -468,7 +502,7 @@ func (state model) Update(message tea.Msg) (tea.Model, tea.Cmd) { //nolint:gocyc
 			state.input = message.input
 			state.input.errorText = message.err.Error()
 		}
-		success := successfulModuleManagementAction(message.action, message.module)
+		success := state.t(successfulModuleManagementAction(message.action), state.title(message.module))
 		if message.detail != "" {
 			success = message.detail
 		}
@@ -485,7 +519,7 @@ func (state model) Update(message tea.Msg) (tea.Model, tea.Cmd) { //nolint:gocyc
 		}
 	case providerMsg:
 		state.workspaceLoading = false
-		state.setResult(message.err, "Provider settings saved")
+		state.setResult(message.err, state.t("Provider saved"))
 		if message.err == nil {
 			return state, state.refreshWorkspace()
 		}
@@ -493,14 +527,15 @@ func (state model) Update(message tea.Msg) (tea.Model, tea.Cmd) { //nolint:gocyc
 		var remoteTrust *RemoteTrustRequiredError
 		if errors.As(message.err, &remoteTrust) {
 			identity := remoteTrust.Trust
-			prefix := "Trust source"
+			question := "Trust source %s (%s), publisher %s (%s)?"
 			if identity.KeyChanged {
-				prefix = "SOURCE KEY CHANGED — trust"
+				question = "SOURCE KEY CHANGED — trust %s (%s), publisher %s (%s)?"
 			}
+			unknown := state.t("unknown")
 			state.confirm = &confirmState{
-				title: fmt.Sprintf("%s %s (%s), publisher %s (%s)?", prefix,
-					emptyAs(identity.Name, "unknown"), identity.Fingerprint,
-					emptyAs(identity.AuthorAccountLabel, emptyAs(plainPublisherName(identity.AuthorName), "unknown")), identity.AuthorFingerprint),
+				title: state.t(question,
+					emptyAs(identity.Name, unknown), identity.Fingerprint,
+					emptyAs(identity.AuthorAccountLabel, emptyAs(plainPublisherName(identity.AuthorName), unknown)), identity.AuthorFingerprint),
 				action: "remote-trust-install", name: message.name,
 				remote: remoteTrust.Package, source: identity,
 			}
@@ -511,13 +546,13 @@ func (state model) Update(message tea.Msg) (tea.Model, tea.Cmd) { //nolint:gocyc
 		if errors.As(message.err, &trustRequired) {
 			identity := trustRequired.Trust
 			state.confirm = &confirmState{
-				title:  fmt.Sprintf("Trust %s (%s) and install?", emptyAs(identity.AccountLabel, emptyAs(plainPublisherName(identity.AuthorName), "this author")), identity.Fingerprint),
+				title:  state.t("Trust %s (%s) and install?", emptyAs(identity.AccountLabel, emptyAs(plainPublisherName(identity.AuthorName), state.t("this publisher"))), identity.Fingerprint),
 				action: "trust-install", name: message.name, trust: identity,
 			}
 			state.lastError, state.notice = "", ""
 			break
 		}
-		state.setResult(message.err, successfulAction(message.action, message.name))
+		state.setResult(message.err, state.t(successfulAction(message.action), state.title(message.name)))
 		if message.err == nil {
 			if message.action == "remote-install" {
 				for index := range state.remotePackages {
@@ -529,7 +564,8 @@ func (state model) Update(message tea.Msg) (tea.Model, tea.Cmd) { //nolint:gocyc
 			if state.engine != nil {
 				state.replaceModules(state.engine.ListModules())
 			}
-			return state, state.refreshWorkspace()
+			state.summariesLoading = true
+			return state, tea.Batch(state.refreshWorkspace(), state.refreshSummaries())
 		}
 	case remoteCatalogMsg:
 		state.remoteLoading = false
@@ -540,7 +576,7 @@ func (state model) Update(message tea.Msg) (tea.Model, tea.Cmd) { //nolint:gocyc
 		state.remotePackages = message.packages
 		state.remoteSelected = clamp(state.remoteSelected, 0, max(0, len(message.packages)-1))
 		state.lastError = ""
-		state.notice = fmt.Sprintf("Remote catalog loaded · %d packages", len(message.packages))
+		state.notice = state.t("Packages in the catalog: %d", len(message.packages))
 	case tea.KeyMsg:
 		return state.handleKey(message)
 	}
@@ -563,59 +599,68 @@ func friendlyHostLog(line string) string {
 
 func successfulWorkspaceAction(action string) string {
 	switch action {
-	case "host-settings":
-		return "Platform settings applied"
-	case "sharing-settings":
-		return "Sharing settings applied"
 	case "shared-app":
-		return "App sharing updated"
+		return "Sharing of the module changed"
 	case "provider-activate":
-		return "Built-in model activation started"
+		return "The built-in model is loading"
 	case "provider-unload":
-		return "Built-in model unloaded"
-	case "remote-install":
-		return "Remote package installed"
+		return "The built-in model is unloaded"
 	default:
-		return "Settings updated"
+		return "Saved"
 	}
 }
 
-func successfulAction(action, name string) string {
+// The texts below take the title of the module.
+func successfulAction(action string) string {
 	switch action {
 	case "start":
-		return name + " start requested"
+		return "%s is starting"
 	case "stop":
-		return name + " stop requested"
+		return "%s is stopping"
 	case "autostart":
-		return name + " autostart updated"
+		return "%s: autostart changed"
 	case "install":
-		return "Package installed"
+		return "Installed: %s"
 	case "uninstall":
-		return name + " uninstalled"
+		return "Uninstalled: %s"
 	case "delete-provider":
 		return "Provider removed"
 	case "remote-install":
-		return name + " installed from remote store"
+		return "Installed from the store: %s"
 	default:
-		return action + " complete"
+		return "%s: done"
 	}
 }
 
-func successfulModuleManagementAction(action, name string) string {
+func successfulModuleManagementAction(action string) string {
 	switch action {
 	case "config":
-		return name + " configuration saved"
+		return "%s: configuration saved"
 	case "group":
-		return name + " group updated"
+		return "%s: moved to the group"
 	case "version":
-		return name + " version activated"
+		return "%s: this version is in use now"
 	case "consent-allow":
-		return name + " API capability allowed"
+		return "%s: allowed"
 	case "consent-deny":
-		return name + " API capability denied"
+		return "%s: denied"
 	default:
-		return successfulAction(action, name)
+		return successfulAction(action)
 	}
+}
+
+// followModules asks for what is missing about modules that appeared or took
+// the place of the open one.
+func (state *model) followModules() tea.Cmd {
+	commands := []tea.Cmd{}
+	if state.missingSummaries() && !state.summariesLoading {
+		state.summariesLoading = true
+		commands = append(commands, state.refreshSummaries())
+	}
+	if current, ok := state.current(); ok && state.tab == tabActions && state.actions.module != current.Name {
+		commands = append(commands, state.loadActions(current.Name))
+	}
+	return tea.Batch(commands...)
 }
 
 func (state *model) setResult(err error, success string) {
@@ -638,7 +683,7 @@ func (state *model) replaceModules(next []server.ModuleInfo) {
 	if current, ok := state.current(); ok {
 		selectedName = current.Name
 	}
-	state.modules = next
+	state.modules = state.inOrder(next)
 	if selectedName != "" {
 		// selected indexes the filtered list the operator sees.
 		for index, module := range state.visibleModules() {
@@ -718,13 +763,16 @@ func (state model) visibleModules() []server.ModuleInfo {
 		return state.modules
 	}
 	q := strings.ToLower(strings.TrimSpace(state.moduleFilter))
-	out := make([]server.ModuleInfo, 0, len(state.modules))
+	var named, mentioned []server.ModuleInfo
 	for _, m := range state.modules {
-		if strings.Contains(strings.ToLower(m.Name), q) || strings.Contains(strings.ToLower(m.Status), q) {
-			out = append(out, m)
+		switch {
+		case strings.Contains(strings.ToLower(m.Name+"\n"+state.title(m.Name)), q):
+			named = append(named, m)
+		case strings.Contains(strings.ToLower(m.Status+"\n"+state.summaries[m.Name].Description), q):
+			mentioned = append(mentioned, m)
 		}
 	}
-	return out
+	return append(named, mentioned...)
 }
 
 func (state model) current() (server.ModuleInfo, bool) {

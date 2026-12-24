@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -76,6 +77,9 @@ func (workspace *consoleWorkspace) Snapshot(ctx context.Context) (consoleui.Work
 		}
 		out.Sharing.Apps = append(out.Sharing.Apps, item)
 	}
+	slices.SortStableFunc(out.Sharing.Apps, func(a, b consoleui.SharedApp) int {
+		return strings.Compare(strings.ToLower(a.DisplayName), strings.ToLower(b.DisplayName))
+	})
 	for _, provider := range settings.Providers {
 		out.Providers = append(out.Providers, consoleui.Provider{
 			ID: "api:" + provider.ID, Type: provider.Type, Surface: "api", Name: provider.Name,
