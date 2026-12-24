@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/quardexus/dexus/consolekit"
 	"github.com/quardexus/multidex/internal/installer"
 	"github.com/quardexus/multidex/internal/qdex"
 	"github.com/quardexus/multidex/internal/stackmanager"
@@ -125,10 +126,27 @@ func PlannedDraftManifest(m installer.Manifest, execution PlanExecution) (instal
 	} else {
 		m.Runtime.Mode = "binary"
 	}
+	if len(spec.Interfaces) > 0 {
+		m = withInterfaces(m, spec)
+	}
 	if err := validateAuthoringManifest(m, true); err != nil {
 		return installer.Manifest{}, err
 	}
 	return installer.NormalizeBuildDraftManifest(m)
+}
+
+// withInterfaces declares what the plan chose. A console client the package
+// already had keeps its own arguments.
+func withInterfaces(m installer.Manifest, spec stackmanager.BuildSpec) installer.Manifest {
+	if m.Frontend = spec.HasInterface(stackmanager.InterfaceGUI); !m.Frontend {
+		m.Index = ""
+	}
+	if !spec.HasInterface(stackmanager.InterfaceCLI) {
+		m.Console = nil
+	} else if m.Console == nil || !m.Console.Interactive() {
+		m.Console = &consolekit.Declaration{Schema: consolekit.SchemaVersion, Mode: consolekit.ModeNative, Renderer: consolekit.RendererPseudographic, Args: []string{"--console"}}
+	}
+	return m
 }
 
 func removePlannedOutputs(tree string) error {

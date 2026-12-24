@@ -125,6 +125,18 @@ function isPortableOption(opt) {
   return opt?.portable === true && nativeTargetsOf(opt).length > 1;
 }
 
+// A plan saved before this choice existed keeps what its package has.
+function savedInterfaces(spec) {
+  return Array.isArray(spec?.interfaces) && spec.interfaces.length ? spec.interfaces : ['gui'];
+}
+
+// A page needs no program; a console client needs one that can run in a terminal.
+function canHaveConsole(opt, targets) {
+  return opt?.backend !== false && opt?.cli !== false && (!targets.length || hasNativeTargets(targets));
+}
+
+const interfaceNames = list => list.map(id => id.toUpperCase()).join(', ');
+
 function hasAllDesktopTargets(targets) {
   return desktopTargets.every(id => targets.includes(id));
 }
@@ -144,9 +156,9 @@ function formatTargetSummary(targets, opt, text, compact = false) {
 }
 
 export function createConversationProjectCards(host, {api, t, current, preserveLayout, onContinue}) {
-  let saved = null, plan = null, root = null, form = null, status = null, apply = null, resume = null, refresh = null, source = null, reason = null, disposed = false, busy = false, uncertain = false, needsRefresh = false, smartError = '', serial = 0, awaiting = false;
+  let saved = null, plan = null, root = null, form = null, status = null, apply = null, resume = null, refresh = null, source = null, reason = null, interfaces = null, disposed = false, busy = false, uncertain = false, needsRefresh = false, smartError = '', serial = 0, awaiting = false;
   let smart = null;
-  let smartAccept = null, smartOther = null, smartParams = null;
+  let smartAccept = null, smartOther = null, smartParams = null, plainInterfaces = null;
   const fields = new Map(), bindings = [];
   let statusTranslation = null;
   const text = (key, fallback) => t(`development.${key}`, fallback);
@@ -171,7 +183,7 @@ export function createConversationProjectCards(host, {api, t, current, preserveL
     if (!status) return;
     status.hidden = !status.textContent.trim();
   }
-  function reset() { serial++; root?.remove(); root = form = null; smartAccept = smartOther = smartParams = null; fields.clear(); bindings.length = 0; plan = null; smart = null; busy = uncertain = needsRefresh = awaiting = false; smartError = ''; }
+  function reset() { serial++; root?.remove(); root = form = interfaces = null; smartAccept = smartOther = smartParams = null; fields.clear(); bindings.length = 0; plan = null; smart = null; busy = uncertain = needsRefresh = awaiting = false; smartError = ''; }
   function relabel() {
     for (const binding of bindings) binding();
     root?.setAttribute('aria-label', text(isSmartRecommendation(plan) && !recordOnly() ? (smart?.expanded || smart?.editing ? 'choose_stack' : 'recommended_stack') : 'build_plan', 'Build choices'));
@@ -241,6 +253,7 @@ export function createConversationProjectCards(host, {api, t, current, preserveL
       selectedVariantByProvider,
       selectedTargets,
       selectedEnvID,
+      interfaces: new Set((!prev || prev.planRevision !== value.revision) ? savedInterfaces(value.spec) : prev.interfaces),
       includeSources: (!prev || prev.planRevision !== value.revision) ? value.spec.source?.policy !== 'omit' : prev.includeSources,
       omitReason: (!prev || prev.planRevision !== value.revision) ? (value.spec.source?.reason || '') : prev.omitReason,
       paramsOpen: prev ? prev.paramsOpen : false,
@@ -251,6 +264,37 @@ export function createConversationProjectCards(host, {api, t, current, preserveL
     if (!plan || !smart) return null;
     const profiles = collectSmartProfiles(plan);
     return profiles.find(p => p.id === smart.selectedProfileID) || profiles[0] || null;
+  }
+  function chosenInterfaces(opt) {
+    if (!canHaveConsole(opt, [...(smart.selectedTargets.get(opt.id) || [])])) return ['gui'];
+    return ['gui', 'cli'].filter(id => smart.interfaces.has(id));
+  }
+  // Returns a repaint for the moment when another stack or target is chosen.
+  function renderInterfaces(container, available, chosen, onChange) {
+    interfaces = node('fieldset', 'agent-project-targets', container);
+    interfaces.name = 'interfaces';
+    bind(node('legend', '', interfaces), 'interface', 'Interface');
+    const boxes = [['gui', 'interface_gui', 'GUI · a page in Multidex'], ['cli', 'interface_cli', 'CLI · its own terminal interface']].map(([id, key, fallback]) => {
+      const row = node('label', '', interfaces), input = node('input', '', row);
+      input.type = 'checkbox'; input.value = id;
+      input.addEventListener('change', () => {
+        if (input.checked) chosen.add(id); else chosen.delete(id);
+        repaint(); onChange();
+      });
+      bind(node('span', '', row), key, fallback);
+      return input;
+    });
+    const hint = bind(node('p', 'development-message', interfaces), 'interface_cli_unavailable', 'The selected stack or platform cannot run a terminal interface.');
+    const repaint = () => {
+      const possible = available();
+      for (const input of boxes) {
+        input.checked = possible ? chosen.has(input.value) : input.value === 'gui';
+        input.disabled = !possible || input.checked && chosen.size === 1; // a module needs at least one
+      }
+      hint.hidden = possible;
+    };
+    repaint();
+    return repaint;
   }
   function smartReadyForSubmit(opt) {
     if (!opt || !smart) return false;
@@ -267,6 +311,7 @@ export function createConversationProjectCards(host, {api, t, current, preserveL
     if (!form) { if (refresh) root.setAttribute('aria-busy', String(busy)); return; }
     for (const field of fields.values()) field.disabled = busy || uncertain || field.dataset.empty === 'true';
     if (source) source.disabled = busy || uncertain;
+    if (interfaces) interfaces.disabled = busy || uncertain;
     if (reason) {
       reason.disabled = busy || uncertain;
       reason.hidden = source ? source.checked : true;
@@ -371,6 +416,8 @@ export function createConversationProjectCards(host, {api, t, current, preserveL
     const prevTargets = Array.isArray(plan.spec.targets) ? plan.spec.targets.join(',') : '';
     if (plan.state !== 'ready' || targetString !== prevTargets || answers.profile_id) answers.targets = targetString;
     if (envID && (plan.state !== 'ready' || plan.spec.environment_id !== envID || answers.profile_id)) answers.environment_id = envID;
+    const chosen = chosenInterfaces(opt).join(',');
+    if (chosen !== savedInterfaces(plan.spec).join(',')) answers.interfaces = chosen;
     const body = {expected_revision: plan.revision, answers};
     if (omission !== (plan.spec.source?.policy === 'omit') || omission && smart.omitReason.trim() !== plan.spec.source?.reason) {
       body.source_choice = omission ? {policy: 'omit', reason: smart.omitReason.trim()} : {policy: 'include'};
@@ -403,6 +450,7 @@ export function createConversationProjectCards(host, {api, t, current, preserveL
       const value = field.dataset.multiple === 'true' ? [...field.querySelectorAll('input:checked')].map(input => input.value).join(',') : field.value;
       if (value) answers[id] = value;
     }
+    if (plainInterfaces() !== savedInterfaces(plan.spec).join(',')) answers.interfaces = plainInterfaces();
     const omission = !source.checked;
     if (omission && !reason.value.trim()) { reason.focus(); translatedMessage('omit_reason_required', 'Explain why sources should be omitted from this project.'); return; }
     const body = {expected_revision: plan.revision, answers};
@@ -476,7 +524,9 @@ export function createConversationProjectCards(host, {api, t, current, preserveL
     }
     return labelEl;
   }
-  function renderSmartParamsContent(container, opt, onParamChange) {
+  function renderSmartParamsContent(container, opt, onChange) {
+    let repaintInterfaces;
+    const onParamChange = () => { repaintInterfaces(); onChange(); };
     container.replaceChildren();
     fields.clear();
     const targets = Array.isArray(opt.targets) ? opt.targets : [];
@@ -567,6 +617,8 @@ export function createConversationProjectCards(host, {api, t, current, preserveL
       }
     }
 
+    repaintInterfaces = renderInterfaces(container, () => canHaveConsole(opt, [...(smart.selectedTargets.get(opt.id) || [])]), smart.interfaces, onChange);
+
     const sourceLabel = node('label', 'agent-project-source', container);
     source = node('input', '', sourceLabel); source.type = 'checkbox'; source.name = 'include_sources'; source.checked = smart.includeSources;
     bind(node('span', '', sourceLabel), 'include_sources', 'Include project sources in the package');
@@ -586,6 +638,7 @@ export function createConversationProjectCards(host, {api, t, current, preserveL
       ['targets', savedTargets.length ? '__targets__' : ''],
       ['preserved_targets', preservedTargets.length ? '__preserved__' : ''],
       ['environment', plan.spec.environment_version],
+      ['interface', interfaceNames(plan.spec.interfaces || [])],
     ]) {
       if (!value) continue;
       bind(node('dt', '', summary), key, key);
@@ -598,7 +651,7 @@ export function createConversationProjectCards(host, {api, t, current, preserveL
   }
   function paintSmart() {
     const restore = preserveLayout(root, true);
-    root?.remove(); fields.clear(); bindings.length = 0; smartAccept = smartOther = smartParams = apply = resume = refresh = source = reason = null;
+    root?.remove(); fields.clear(); bindings.length = 0; smartAccept = smartOther = smartParams = apply = resume = refresh = source = reason = interfaces = null;
     initSmartState(plan);
     const profiles = collectSmartProfiles(plan);
     const groups = groupProfileOptions(profiles, plan.recommendation.primary_id);
@@ -677,7 +730,7 @@ export function createConversationProjectCards(host, {api, t, current, preserveL
       smartParams.addEventListener('toggle', () => { smart.paramsOpen = smartParams.open; });
       const summary = node('summary', '', smartParams);
       bindFn(summary, () => fmt('parameters_summary', 'Parameters · {sources}', {
-        sources: text(smart.includeSources ? 'sources_included_short' : 'sources_omitted_short', smart.includeSources ? 'with sources' : 'without sources'),
+        sources: `${chosenInterfaces(selectedOpt).includes('cli') ? `${interfaceNames(chosenInterfaces(selectedOpt))} · ` : ''}${text(smart.includeSources ? 'sources_included_short' : 'sources_omitted_short', smart.includeSources ? 'with sources' : 'without sources')}`,
       }));
       const body = node('div', 'agent-project-params-body', smartParams);
       renderSmartParamsContent(body, selectedOpt, () => { relabel(); controls(); });
@@ -790,7 +843,7 @@ export function createConversationProjectCards(host, {api, t, current, preserveL
     if (isSmartRecommendation(plan)) { paintSmart(); return; }
     const restore = preserveLayout(root, true);
     root?.remove(); fields.clear(); bindings.length = 0; smartAccept = smartOther = smartParams = null;
-    form = apply = resume = refresh = source = reason = status = null; statusTranslation = null;
+    form = apply = resume = refresh = source = reason = interfaces = status = null; statusTranslation = null;
     const record = recordOnly();
     root = node('section', `agent-project-plan${record ? ' is-record' : ''}`, host); root.setAttribute('aria-label', text('build_plan', 'Build choices')); root.dataset.planRef = plan.plan_ref;
     bind(node('strong', '', root), 'build_plan', 'Build choices');
@@ -800,7 +853,7 @@ export function createConversationProjectCards(host, {api, t, current, preserveL
     const preservedSet = new Set(preservedTargets);
     // Target labels follow the language like the rest of the card.
     const labels = targets => () => targets.map(target => developmentTarget(target, text).label).join(', ');
-    for (const [key, value] of [['stack', plan.spec.profile_id], ['targets', labels(Array.isArray(plan.spec.targets) ? plan.spec.targets : [])], ['preserved_targets', labels(preservedTargets)], ['environment', plan.spec.environment_version]]) {
+    for (const [key, value] of [['stack', plan.spec.profile_id], ['targets', labels(Array.isArray(plan.spec.targets) ? plan.spec.targets : [])], ['preserved_targets', labels(preservedTargets)], ['environment', plan.spec.environment_version], ['interface', interfaceNames(plan.spec.interfaces || [])]]) {
       if (!(typeof value === 'function' ? value() : value)) continue;
       bind(node('dt', '', summary), key, key);
       const cell = node('dd', '', summary);
@@ -864,6 +917,10 @@ export function createConversationProjectCards(host, {api, t, current, preserveL
         manager.addEventListener('click', () => { if (valid(saved)) document.dispatchEvent(new Event('mdx:open-development-environments')); });
       }
     }
+    const chosen = new Set(savedInterfaces(plan.spec)), stack = plan.choices.find(choice => choice.id === 'profile_id');
+    plainInterfaces = () => ['gui', 'cli'].filter(id => interfaces.querySelector(`input[value="${id}"]`).checked).join(',');
+    const repaintInterfaces = renderInterfaces(form, () => canHaveConsole({backend: plan.spec.backend, cli: stack?.options.find(option => option.id === fields.get('profile_id')?.value)?.cli}, plan.spec.targets || []), chosen, controls);
+    fields.get('profile_id')?.addEventListener('change', repaintInterfaces);
     const sourceLabel = node('label', 'agent-project-source', form);
     source = node('input', '', sourceLabel); source.type = 'checkbox'; source.name = 'include_sources'; source.checked = plan.spec.source?.policy !== 'omit';
     bind(node('span', '', sourceLabel), 'include_sources', 'Include project sources in the package');

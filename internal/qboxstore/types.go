@@ -36,6 +36,8 @@ type Manifest struct {
 	Compatibility *Compatibility           `json:"compatibility,omitempty"`
 	Source        *qdex.SourceAvailability `json:"source,omitempty"`
 	Requirements  *qdex.Requirements       `json:"requirements,omitempty"`
+
+	builtAt string // from signature.json
 }
 
 // RuntimeInfo describes external runtime requirements for a .qbox package.
@@ -96,7 +98,8 @@ type Release struct {
 	Size          int64                    `json:"size"`
 	Sha256        string                   `json:"sha256,omitempty"`
 	Notes         string                   `json:"notes,omitempty"`
-	PublishedAt   time.Time                `json:"published_at"`
+	PublishedAt   time.Time                `json:"published_at"` // date of the archive file
+	BuiltAt       string                   `json:"-"`            // from the signature; empty when it has none
 	DownloadURL   string                   `json:"download_url,omitempty"`
 	Platforms     []string                 `json:"platforms,omitempty"`
 	Runtime       RuntimeInfo              `json:"runtime,omitempty"`

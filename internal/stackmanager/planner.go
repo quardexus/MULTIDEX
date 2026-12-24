@@ -48,8 +48,11 @@ type PlanRequest struct {
 	// agents. It selects no build choice; the agent host uses it to name
 	// the instruction topics a ready plan needs next.
 	API bool `json:"api,omitempty"`
-	// BaseTargets are the platforms of the package behind base_ref, set by the host.
-	BaseTargets []string `json:"-"`
+	// Interfaces are gui, cli or both; by default a new module has a page only.
+	Interfaces []string `json:"interfaces,omitempty"`
+	// BaseTargets and BaseInterfaces describe the package behind base_ref, set by the host.
+	BaseTargets    []string `json:"-"`
+	BaseInterfaces []string `json:"-"`
 }
 
 // SourceDecision is intentionally absent from PlanRequest: neither a default
@@ -83,6 +86,7 @@ type ChoiceOption struct {
 	UsageCount      uint64         `json:"usage_count,omitempty"`
 	AppsCount       int            `json:"apps_count,omitempty"`
 	Backend         *bool          `json:"backend,omitempty"`
+	CLI             *bool          `json:"cli,omitempty"` // false: this backend stack cannot start a console client
 }
 type PlanChoice struct {
 	Multiple  bool           `json:"multiple,omitempty"`
@@ -272,6 +276,7 @@ func (m *Manager) buildProfileOptionLocked(provider Provider, profile Profile, a
 		UsageCount:   m.state.Preferences.Usage[profile.ID],
 		AppsCount:    appCounts[provider.ID],
 		Backend:      &backend,
+		CLI:          noConsole(profile),
 	}
 	hostID := m.options.Host.ID()
 	targets := make([]string, 0, len(profile.Capabilities))
@@ -361,6 +366,14 @@ func (m *Manager) Plan(ctx context.Context, owner, requestID string, request Pla
 		return PlanView{}, err
 	}
 	spec := BuildSpec{ID: id, Revision: 1, Project: request.Project, Backend: request.Backend, BaseRef: request.BaseRef, ProviderID: request.ProviderID, ProfileID: request.ProfileID, EnvironmentID: request.EnvironmentID, Entrypoint: request.Entrypoint, Targets: append([]string{}, request.Targets...), PreserveTargets: append([]string(nil), request.PreserveTargets...), Source: SourceChoice{Policy: "include"}}
+	switch {
+	case len(request.Interfaces) > 0:
+		spec.Interfaces = slices.Clone(request.Interfaces)
+	case len(request.BaseInterfaces) > 0:
+		spec.Interfaces = slices.Clone(request.BaseInterfaces)
+	case spec.BaseRef == "":
+		spec.Interfaces = []string{InterfaceGUI}
+	}
 	if !spec.Backend && spec.ProviderID == "" && spec.ProfileID == "" {
 		spec.ProviderID = "multidex.web"
 		spec.ProfileID = "multidex.web/static"
@@ -486,6 +499,9 @@ func (m *Manager) normalizeSpecLocked(spec *BuildSpec) error {
 			}
 		}
 	}
+	if err := normalizeInterfaces(spec); err != nil {
+		return err
+	}
 	if err := validateSourceChoice(spec.Source); err != nil {
 		return err
 	}
@@ -530,6 +546,7 @@ func (m *Manager) planViewLocked(spec BuildSpec, recRecommendation *PlanRecommen
 					ProviderID:   prov.ID,
 					ProviderName: prov.Name,
 					Variant:      ProfileVariantLabel(prov, p),
+					CLI:          noConsole(p),
 				})
 			}
 			return out
@@ -716,7 +733,7 @@ func (m *Manager) Configure(ctx context.Context, owner string, request Configure
 	}
 	for id := range request.Answers {
 		switch id {
-		case "profile_id", "targets", "environment_id":
+		case "profile_id", "targets", "environment_id", "interfaces":
 		default:
 			return PlanView{}, &Failure{Code: "invalid_choice", Message: "The answer is not a current choice: " + id}
 		}
@@ -736,6 +753,10 @@ func (m *Manager) Configure(ctx context.Context, owner string, request Configure
 			}
 		}
 		return false
+	}
+	// Checked with the stack and targets this same call chooses.
+	if value, ok := request.Answers["interfaces"]; ok {
+		rec.Spec.Interfaces = strings.Split(value, ",")
 	}
 	// Apply answers in deterministic dependency order (profile_id -> targets ->
 	// environment_id) so one atomic Configure call can confirm or revise stack,

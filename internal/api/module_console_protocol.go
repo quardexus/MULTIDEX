@@ -102,7 +102,7 @@ func (s *Server) moduleConsoleCapability(ctx context.Context, name string, allow
 			}
 			if app.ConsoleContract != nil {
 				out.Declared = true
-				out.Supported = app.ConsoleContract.Supported && (mod.Console == nil || mod.Console.Interactive())
+				out.Supported = app.ConsoleContract.Supported && mod.Console != nil && mod.Console.Interactive()
 				if app.ConsoleContract.Mode != "" {
 					out.Mode = app.ConsoleContract.Mode
 				}

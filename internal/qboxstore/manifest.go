@@ -87,6 +87,7 @@ func readCatalogManifestWithMode(reader io.ReaderAt, size int64, verifyArtifacts
 	if err != nil {
 		return nil, err
 	}
+	m.builtAt = archiveBuildTime(r.File)
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &fields); err != nil {
 		return nil, err
@@ -128,6 +129,21 @@ func readCatalogManifestWithMode(reader io.ReaderAt, size int64, verifyArtifacts
 		}
 	}
 	return m, nil
+}
+
+func archiveBuildTime(files []*zip.File) string {
+	for _, file := range files {
+		if file.Name != "signature.json" {
+			continue
+		}
+		signature, err := file.Open()
+		if err != nil {
+			return ""
+		}
+		defer signature.Close()
+		return qdex.SignedBuildTime(signature)
+	}
+	return ""
 }
 
 func validateCatalogArchiveBounds(files []*zip.File, doc *qdex.ManifestDocument, archiveSize int64) error {

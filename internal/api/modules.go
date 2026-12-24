@@ -1012,6 +1012,7 @@ func (s *Server) installVerifiedDexPackageLockedContext(ctx context.Context, pat
 	// Publish the live projection while the per-app mutation still owns its
 	// lock. Deferred HTTP/tool notifications may arrive after a newer install
 	// or uninstall and must never restore this older registry entry or type.
+	s.moduleDates.record(manifest.Name, expectedSHA256, time.Now())
 	s.projectInstalledModule(result, sigResult)
 
 	archiveDigest, digestErr := hashDexPackage(path)
@@ -2309,7 +2310,11 @@ func (s *Server) registerOrUpdateModule(result *installer.Result) error {
 		commandArgs = result.StructuredLaunch.Argv()
 	}
 	policy := qbox2RuntimePolicy(result.StructuredLaunch, result.InstallDir)
-	err := s.dexus.RegisterModuleWithRuntimePolicy(result.Manifest.Name, result.Manifest.Version, result.Command, commandArgs, workDir, result.Manifest.Autostart, result.Manifest.Frontend, result.Manifest.Console, policy)
+	console := result.Manifest.Console
+	if policy != nil && policy.Container != nil {
+		console = nil // a container has no terminal of the user
+	}
+	err := s.dexus.RegisterModuleWithRuntimePolicy(result.Manifest.Name, result.Manifest.Version, result.Command, commandArgs, workDir, result.Manifest.Autostart, result.Manifest.Frontend, console, policy)
 	if err == nil {
 		return nil
 	}
@@ -2340,7 +2345,7 @@ func (s *Server) registerOrUpdateModule(result *installer.Result) error {
 	if err := s.dexus.SetModuleConfig(result.Manifest.Name, cfg); err != nil {
 		return fmt.Errorf("update registered module: %w", err)
 	}
-	if err := s.dexus.SetModuleConsole(result.Manifest.Name, result.Manifest.Console); err != nil {
+	if err := s.dexus.SetModuleConsole(result.Manifest.Name, console); err != nil {
 		return fmt.Errorf("update module console capability: %w", err)
 	}
 	return nil
@@ -2516,19 +2521,15 @@ func (s *Server) enrichModulesWithStoreMetadata(mods []dexussrv.ModuleInfo) []ma
 		} else {
 			item["runtime"] = "native"
 		}
-		if mod.Console != nil && mod.Console.Interactive() {
-			item["console_supported"] = true
-		} else {
-			item["console_supported"] = false
-		}
+		item["console_supported"] = mod.Console != nil && mod.Console.Interactive()
 		item["protocol_version"] = appcontract.StandardVersion
 		if s.appRegistry != nil {
 			if app, ok := s.appRegistry.Describe(mod.Name); ok {
 				if app.ProtocolVersion != "" {
 					item["protocol_version"] = app.ProtocolVersion
 				}
-				if app.ConsoleContract != nil {
-					item["console_supported"] = app.ConsoleSupported
+				if app.ConsoleContract != nil && !app.ConsoleContract.Supported {
+					item["console_supported"] = false
 				}
 				// Registry entries are derived from the committed installed manifest,
 				// including when archiving failed or an older release was activated.
@@ -3039,6 +3040,7 @@ func (s *Server) finalizeModuleUninstallState(name string) error {
 		s.bus.Publish("bus_registry_changed", map[string]interface{}{"name": name, "removed": true, "revision": s.appRegistry.Revision()})
 	}
 	s.forgetModuleType(name)
+	s.moduleDates.forget(name)
 	s.invalidateProductsCache()
 	s.notifyMCPListChanged()
 	return s.finalizeModuleDataDeletion(name)

@@ -367,6 +367,9 @@ func (h *agentToolHost) list(args map[string]interface{}, mode string) (interfac
 				item["package_type"] = entry.PackageType
 			}
 			item["console_supported"] = entry.ConsoleSupported
+			if h.development != nil && h.development.server != nil {
+				item["built_at"], item["installed_at"] = h.development.server.installedModuleDates(entry.Name, entry.Version)
+			}
 			if entry.ProtocolVersion != "" {
 				item["protocol_version"] = entry.ProtocolVersion
 			}

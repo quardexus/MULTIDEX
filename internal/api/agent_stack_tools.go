@@ -106,7 +106,7 @@ func (s *Server) agentStackTool(ctx context.Context, workspace *appbuild.Workspa
 		revision, err = manager.SetDefaults(preferences.Revision, preferences.Defaults)
 		result = map[string]any{"revision": revision}
 	case "projects.plan":
-		plan.BaseTargets = packageTargets(ctx, workspace, owner, plan.BaseRef)
+		plan.BaseTargets, plan.BaseInterfaces = packageTargets(ctx, workspace, owner, plan.BaseRef), packageInterfaces(ctx, workspace, owner, plan.BaseRef)
 		result, err = planReceipt(manager.Plan(ctx, owner, requestID, plan))
 	case "projects.configure":
 		result, err = planReceipt(manager.Configure(ctx, owner, configure))
@@ -169,6 +169,25 @@ func packageTargets(ctx context.Context, workspace *appbuild.Workspace, owner, r
 	return nil
 }
 
+// packageInterfaces returns what a saved package offers its user; a background service offers nothing.
+func packageInterfaces(ctx context.Context, workspace *appbuild.Workspace, owner, ref string) []string {
+	if workspace == nil || ref == "" {
+		return nil
+	}
+	base, err := workspace.Load(ctx, owner, ref)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	if base.Manifest.Frontend {
+		out = append(out, stackmanager.InterfaceGUI)
+	}
+	if base.Manifest.Console != nil && base.Manifest.Console.Interactive() {
+		out = append(out, stackmanager.InterfaceCLI)
+	}
+	return out
+}
+
 // readyPlanReceipt is a ready plan with the host's next step: the instruction
 // topics to read, in order, before staging (agent.PlanNextTopics).
 type readyPlanReceipt struct {
@@ -193,7 +212,7 @@ func planReceipt(view stackmanager.PlanView, err error) (any, error) {
 	}
 	switch view.State {
 	case "ready":
-		return readyPlanReceipt{PlanView: view, NextTopics: agent.PlanNextTopics(view.Spec.BaseRef, view.Spec.ProviderID, view.Spec.Backend, view.API), NextStep: agent.PlanNextStep}, nil
+		return readyPlanReceipt{PlanView: view, NextTopics: agent.PlanNextTopics(view.Spec.BaseRef, view.Spec.ProviderID, view.Spec.Backend, view.API, view.Spec.HasInterface(stackmanager.InterfaceCLI)), NextStep: agent.PlanNextStep}, nil
 	case "input_required":
 		choices := make([]agent.PlanChoice, 0, len(view.Choices))
 		for _, choice := range view.Choices {

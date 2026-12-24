@@ -110,6 +110,7 @@ func (s *Server) agentSourceVersionPage(ctx context.Context, app string, offset,
 		items = append(items, map[string]interface{}{
 			"version": item.Version, "based_on": item.BasedOn,
 			"channel": item.Channel, "published_at": item.PublishedAt,
+			"built_at": item.BuiltAt, "installed_at": s.moduleDates.installedAt(app, item.Sha256),
 			"active": item.Version == active && activeDigest != "" && strings.EqualFold(item.Sha256, activeDigest), "latest": start+index == 0,
 		})
 	}

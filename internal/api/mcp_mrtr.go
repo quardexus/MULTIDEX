@@ -24,6 +24,7 @@ import (
 	"github.com/quardexus/multidex/internal/agent"
 	"github.com/quardexus/multidex/internal/appcontract"
 	"github.com/quardexus/multidex/internal/securematerial"
+	"github.com/quardexus/multidex/internal/stackmanager"
 )
 
 const mcpChoiceTTL = 30 * time.Minute
@@ -67,6 +68,7 @@ type mcpPlanSpec struct {
 	EnvironmentID   string   `json:"environment_id,omitempty"`
 	Targets         []string `json:"targets,omitempty"`
 	PreserveTargets []string `json:"preserve_targets,omitempty"`
+	Interfaces      []string `json:"interfaces,omitempty"`
 }
 type mcpPlanInput struct {
 	State               string                 `json:"state"`
@@ -91,6 +93,7 @@ type mcpChoiceContinuation struct {
 	NextProviderID    string            `json:"next_provider_id,omitempty"`
 	AnswerFingerprint string            `json:"answer_fingerprint,omitempty"`
 	ConfigureAnswers  map[string]string `json:"configure_answers,omitempty"`
+	Interfaces        string            `json:"interfaces,omitempty"` // answered with the stack, sent with its variant
 	Declined          bool              `json:"declined,omitempty"`
 }
 
@@ -791,6 +794,23 @@ func mcpPlanChoiceSchema(plan mcpPlanInput) (map[string]interface{}, error) {
 	return mcpPlanChoiceSchemaForProvider(plan, "")
 }
 
+// mcpInterfacesProperty stands beside the stack: only a backend stack can have a
+// console client. One plain choice, so that every client can draw it.
+func mcpInterfacesProperty(plan mcpPlanInput) map[string]interface{} {
+	current := strings.Join(plan.Spec.Interfaces, ",")
+	if current == "" {
+		current = stackmanager.InterfaceGUI
+	}
+	return map[string]interface{}{
+		"type":        "string",
+		"title":       "Interface",
+		"description": "How people use the module. The console interface needs a backend stack.",
+		"enum":        []string{"gui", "gui,cli", "cli"},
+		"enumNames":   []string{"Page in Multidex (GUI)", "Page and console (GUI + CLI)", "Console only (CLI)"},
+		"default":     current,
+	}
+}
+
 func mcpPlanChoiceSchemaForProvider(plan mcpPlanInput, variantProviderID string) (map[string]interface{}, error) {
 	if len(plan.Choices) == 0 || len(plan.Choices) > 32 || plan.PlanRef == "" || len(plan.PlanRef) > 256 || plan.Revision < 1 {
 		return nil, errors.New("invalid build plan choices")
@@ -903,7 +923,7 @@ func mcpPlanChoiceSchemaForProvider(plan mcpPlanInput, variantProviderID string)
 		}
 		return map[string]interface{}{
 			"type":                 "object",
-			"properties":           map[string]interface{}{"profile_id": property},
+			"properties":           map[string]interface{}{"profile_id": property, "interfaces": mcpInterfacesProperty(plan)},
 			"required":             []string{"profile_id"},
 			"additionalProperties": false,
 		}, nil
@@ -947,7 +967,7 @@ func mcpPlanChoiceSchemaForProvider(plan mcpPlanInput, variantProviderID string)
 		}
 		return map[string]interface{}{
 			"type":                 "object",
-			"properties":           map[string]interface{}{choice.ID: property},
+			"properties":           map[string]interface{}{choice.ID: property, "interfaces": mcpInterfacesProperty(plan)},
 			"required":             required,
 			"additionalProperties": false,
 		}, nil
@@ -991,6 +1011,9 @@ func mcpPlanChoiceSchemaForProvider(plan mcpPlanInput, variantProviderID string)
 			property["default"] = choice.Suggested
 		}
 		properties[choice.ID] = property
+		if choice.ID == "profile_id" {
+			properties["interfaces"] = mcpInterfacesProperty(plan)
+		}
 		if choice.Required {
 			required = append(required, choice.ID)
 		}
@@ -1165,10 +1188,10 @@ func (s *Server) mcpResolveMRTRAnswers(session *mcpSession, runtime *mcpDevelopm
 }
 
 func (s *Server) mcpRequestPlanChoice(session *mcpSession, fingerprint string, plan mcpPlanInput) (*mcp.CallToolResult, error) {
-	return s.mcpRequestPlanChoiceWithProvider(session, fingerprint, plan, "")
+	return s.mcpRequestPlanChoiceWithProvider(session, fingerprint, plan, "", "")
 }
 
-func (s *Server) mcpRequestPlanChoiceWithProvider(session *mcpSession, fingerprint string, plan mcpPlanInput, variantProviderID string) (*mcp.CallToolResult, error) {
+func (s *Server) mcpRequestPlanChoiceWithProvider(session *mcpSession, fingerprint string, plan mcpPlanInput, variantProviderID, interfaces string) (*mcp.CallToolResult, error) {
 	schema, err := mcpPlanChoiceSchemaForProvider(plan, variantProviderID)
 	if err != nil {
 		return mcpSDKReceipt(agentToolFailure("invalid_plan", err.Error()))
@@ -1211,7 +1234,7 @@ func (s *Server) mcpRequestPlanChoiceWithProvider(session *mcpSession, fingerpri
 		if _, err := rand.Read(secret); err != nil {
 			return nil, err
 		}
-		record = mcpChoiceContinuation{Format: "mdx.mcp.choice/1", Owner: session.Workspace, Fingerprint: fingerprint, Token: base64.RawURLEncoding.EncodeToString(secret), Expires: time.Now().UTC().Add(mcpChoiceTTL), Phase: "projects.configure", Plan: plan, OperationID: "mrtr-" + key, VariantProviderID: variantProviderID}
+		record = mcpChoiceContinuation{Format: "mdx.mcp.choice/1", Owner: session.Workspace, Fingerprint: fingerprint, Token: base64.RawURLEncoding.EncodeToString(secret), Expires: time.Now().UTC().Add(mcpChoiceTTL), Phase: "projects.configure", Plan: plan, OperationID: "mrtr-" + key, VariantProviderID: variantProviderID, Interfaces: interfaces}
 		raw, _ = json.Marshal(record)
 		if err = securematerial.Write(path, raw, mcpDevelopmentRecordLimit); err != nil {
 			return mcpSDKReceipt(agentToolFailure("journal_failed", "Build choices were not durably saved"))
@@ -1267,7 +1290,7 @@ func (s *Server) mcpResumePlanChoice(ctx context.Context, session *mcpSession, f
 	}
 	schema, schemaErr := mcpPlanChoiceSchemaForProvider(record.Plan, record.VariantProviderID)
 	var configureAnswers map[string]string
-	nextProviderID := ""
+	nextProviderID, interfaces := "", record.Interfaces
 	if response.Action == "accept" {
 		if schemaErr != nil {
 			runtime.mu.Unlock()
@@ -1292,6 +1315,9 @@ func (s *Server) mcpResumePlanChoice(ctx context.Context, session *mcpSession, f
 			configureAnswers = record.ConfigureAnswers
 		} else {
 			validatedMap, _ := validated.(map[string]interface{})
+			if answer, _ := validatedMap["interfaces"].(string); answer != "" && answer != strings.Join(record.Plan.Spec.Interfaces, ",") {
+				interfaces = answer
+			}
 			if record.VariantProviderID == "" && mcpUsesGroupedStackChoice(record.Plan) {
 				if chosenID, _ := validatedMap["profile_id"].(string); chosenID != "" {
 					if group, ok := mcpFindStackGroup(record.Plan, chosenID); ok && group.Multi {
@@ -1305,6 +1331,9 @@ func (s *Server) mcpResumePlanChoice(ctx context.Context, session *mcpSession, f
 					runtime.mu.Unlock()
 					return invalid(err.Error())
 				}
+				if interfaces != "" {
+					configureAnswers["interfaces"] = interfaces
+				}
 			}
 		}
 	}
@@ -1313,6 +1342,7 @@ func (s *Server) mcpResumePlanChoice(ctx context.Context, session *mcpSession, f
 		record.Declined = response.Action != "accept"
 		record.ConfigureAnswers = configureAnswers
 		record.NextProviderID = nextProviderID
+		record.Interfaces = interfaces
 		raw, _ = json.Marshal(record)
 		if err = securematerial.Write(path, raw, mcpDevelopmentRecordLimit); err != nil {
 			runtime.mu.Unlock()
@@ -1324,7 +1354,7 @@ func (s *Server) mcpResumePlanChoice(ctx context.Context, session *mcpSession, f
 		return mcpSDKReceipt(agentToolFailure("choice_declined", "Build choices were declined; no configuration was applied"))
 	}
 	if record.NextProviderID != "" {
-		return s.mcpRequestPlanChoiceWithProvider(session, fingerprint, record.Plan, record.NextProviderID)
+		return s.mcpRequestPlanChoiceWithProvider(session, fingerprint, record.Plan, record.NextProviderID, record.Interfaces)
 	}
 	args := map[string]interface{}{"plan_ref": record.Plan.PlanRef, "expected_revision": record.Plan.Revision, "answers": configureAnswers}
 	receipt := s.mcpDevelopmentCall(ctx, session, "projects.configure", args, map[string]interface{}{"mdx/dedup_key": record.OperationID})

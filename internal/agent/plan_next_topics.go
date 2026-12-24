@@ -88,10 +88,11 @@ func PlanConfigureCall(planRef string, revision uint64, choices []PlanChoice) js
 // PlanNextTopics names, in reading order, the instruction topics a ready
 // project plan needs next: create for a new app or edit for a plan on an
 // existing package (base_ref), the selected provider's stack leaf, the core
-// build topic, build/server when the plan has a backend and app-api when the
-// app declares a module API. A provider without a stack leaf of its own (a
-// custom one) brings its instructions through stacks.resource instead.
-func PlanNextTopics(baseRef, providerID string, backend, api bool) []string {
+// build topic, build/server when the plan has a backend, build/console when the
+// module gets a console client and app-api when the app declares a module API.
+// A provider without a stack leaf of its own (a custom one) brings its
+// instructions through stacks.resource instead.
+func PlanNextTopics(baseRef, providerID string, backend, api, console bool) []string {
 	topics := []string{"create"}
 	if baseRef != "" {
 		topics[0] = "edit"
@@ -102,6 +103,9 @@ func PlanNextTopics(baseRef, providerID string, backend, api bool) []string {
 	topics = append(topics, "build")
 	if backend {
 		topics = append(topics, "build/server")
+	}
+	if console {
+		topics = append(topics, "build/console")
 	}
 	if api {
 		topics = append(topics, "app-api")

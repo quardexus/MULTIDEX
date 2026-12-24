@@ -202,6 +202,7 @@ type BuildSpec struct {
 	Entrypoint         string                    `json:"entrypoint"`
 	Targets            []string                  `json:"targets"`
 	PreserveTargets    []string                  `json:"preserve_targets,omitempty"`
+	Interfaces         []string                  `json:"interfaces,omitempty"`
 	Source             SourceChoice              `json:"source"`
 	Fingerprint        string                    `json:"fingerprint"`
 }

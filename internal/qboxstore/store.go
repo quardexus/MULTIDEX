@@ -809,6 +809,7 @@ func (s *Store) releaseFromDir(name, channel, version, versionDir, baseURL strin
 			Size:          size,
 			Sha256:        digest,
 			PublishedAt:   info.ModTime().UTC(),
+			BuiltAt:       manifest.builtAt,
 			Platforms:     append([]string(nil), manifest.Platforms...),
 			Runtime:       manifest.Runtime,
 			Dependencies:  append(qdex.Dependencies(nil), manifest.Dependencies...),

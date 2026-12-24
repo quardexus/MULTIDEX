@@ -32,6 +32,14 @@ clients use these same plan/configure actions. Empty environment choices mean
 prepare or attach a compatible environment first, then read `projects.status`.
 An accepted configuration is not a build or an installation.
 
+`spec.interfaces` says how a person uses the module: `gui` (its page, the
+default), `cli` (its own terminal interface) or both. It is an option, not a
+question: set `interfaces` in `projects.plan` when the request asks for a
+terminal interface, or change it later with `projects.configure` and
+`answers:{interfaces:"gui,cli"}`. A change of an existing package starts with
+what that package has. `cli` needs a backend stack other than PHP and at least
+one target that is not a container. Read build/console before writing one.
+
 Sources are included by default. Never omit them based on a provider, target,
 model preference, package declaration or global default. Only after the user
 explicitly chooses omission, call `projects.configure` with

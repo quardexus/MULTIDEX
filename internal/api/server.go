@@ -153,6 +153,7 @@ type Server struct {
 	// handler admission and the transport-bound final identity/grant verdict.
 	providerBeforeTransport func()
 	moduleLineages          *moduleLineageStore
+	moduleDates             *moduleDateStore
 	standaloneApprovals     *standaloneApprovalStore
 	staticServeMu           sync.Mutex
 	staticServeTotal        int
@@ -730,6 +731,7 @@ func NewServer(cfg *config.Config, webFS fs.FS, options ...ServerOption) (*Serve
 		providerQuotas:             providerQuotas,
 		providerQuotaPath:          providerQuotaPath,
 		moduleLineages:             moduleLineages,
+		moduleDates:                openModuleDateStore(filepath.Join(securityDir, "module-install-dates.json")),
 		standaloneApprovals:        standaloneApprovals,
 		mcpSessions:                make(map[string]*mcpSession),
 		moduleTypes:                make(map[string]string),

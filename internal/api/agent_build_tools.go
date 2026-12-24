@@ -274,6 +274,12 @@ func (s *Server) agentAppsPrepare(ctx context.Context, workspace *appbuild.Works
 		}
 		manifest.API = input.API
 	}
+	if execution != nil {
+		client := manifest.Console != nil && manifest.Console.Interactive()
+		if declared := manifest.API.Current(); declared != nil && declared.Console != nil && declared.Console.Supported != client {
+			return agentToolFailure("invalid_contract", "api console.supported must match the plan's interfaces; the host writes the manifest console section when they include cli (projects.configure answers interfaces)")
+		}
+	}
 	activeVersion, failureCode, err := s.checkAgentBuildBinding(ctx, binding, manifest)
 	if err != nil {
 		return agentToolFailure(failureCode, err.Error())
