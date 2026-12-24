@@ -26,6 +26,15 @@ that couples the management GUI and hidden WaveCut engine to the same browser
 and GPU process collection and also changes the cache root when an executable is
 renamed. Keep this delta explicit when updating the pinned upstream source.
 
+Bound functions answer the top frame only. WebView2 delivers messages of other
+frames elsewhere, but WebKit shows the message handler to every frame of the
+page, and installed modules are such frames. The Cocoa handler therefore checks
+`frameInfo.isMainFrame` and that the message is a string. WebKitGTK does not name
+the sending frame, so its start script, which runs in the top frame only, puts
+a random key of the window before every message. `on_message` also accepts only
+decimal ids, because `resolve` writes the id into script. Keep all three when
+updating the pinned upstream source.
+
 The existing Windows `PermissionRequested` callback also records permission
 kind, user initiation and a sanitized origin through the host log. An explicit
 native browser click can arm one download permission request for its exact

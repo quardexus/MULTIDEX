@@ -1046,6 +1046,11 @@ protected:
     if (found == bindings.end()) {
       return;
     }
+    // resolve() writes the id into script: take only the numbers bind() sends.
+    if (seq.empty() || seq.size() > 20 ||
+        seq.find_first_not_of("0123456789") != std::string::npos) {
+      return;
+    }
     const auto &context = found->second;
     context.callback(seq, args, context.arg);
   }
@@ -1120,6 +1125,7 @@ inline std::string json_parse(const std::string &s, const std::string &key,
 // ====================================================================
 //
 #include <cstdlib>
+#include <random>
 
 #include <JavaScriptCore/JavaScript.h>
 #include <gtk/gtk.h>
@@ -1294,14 +1300,22 @@ public:
                                     WebKitJavascriptResult *r, gpointer arg) {
                        auto *w = static_cast<gtk_webkit_engine *>(arg);
                        char *s = get_string_from_js_result(r);
-                       w->on_message(s);
+                       const std::string message = s ? s : "";
                        g_free(s);
+                       const auto &key = w->m_message_key;
+                       if (message.compare(0, key.size(), key) == 0) {
+                         w->on_message(message.substr(key.size()));
+                       }
                      }),
                      this);
     webkit_user_content_manager_register_script_message_handler(manager,
                                                                 "external");
-    init("window.external={invoke:function(s){window.webkit.messageHandlers."
-         "external.postMessage(s);}}");
+    // Every frame of a page sees the handler, and WebKitGTK does not say which
+    // one sent a message: only the start script of the top frame has this key.
+    init("(function(){var handler=window.webkit.messageHandlers.external,key='" +
+         m_message_key +
+         "';window.external={invoke:function(s){handler.postMessage(key+s);}};"
+         "})()");
 
     gtk_container_add(GTK_CONTAINER(m_window), GTK_WIDGET(m_webview));
     gtk_widget_show(GTK_WIDGET(m_webview));
@@ -1476,10 +1490,20 @@ private:
     }
   }
 
+  static std::string new_message_key() {
+    std::random_device random;
+    std::string key;
+    while (key.size() < 32) {
+      key += "0123456789abcdef"[random() & 15];
+    }
+    return key;
+  }
+
   bool m_owns_window{};
   bool m_gtk_initialized{};
   GtkWidget *m_window{};
   GtkWidget *m_webview{};
+  const std::string m_message_key{new_message_key()};
 };
 
 } // namespace detail
@@ -2093,9 +2117,16 @@ private:
       class_addMethod(
           cls, "userContentController:didReceiveScriptMessage:"_sel,
           (IMP)(+[](id self, SEL, id, id msg) {
+            // Every frame of a page sees the handler; only the top one may call.
+            auto frame = objc::msg_send<id>(msg, "frameInfo"_sel);
+            auto body = objc::msg_send<id>(msg, "body"_sel);
+            if (!objc::msg_send<BOOL>(frame, "isMainFrame"_sel) ||
+                !objc::msg_send<BOOL>(body, "isKindOfClass:"_sel,
+                                      "NSString"_cls)) {
+              return;
+            }
             auto w = get_associated_webview(self);
-            w->on_message(objc::msg_send<const char *>(
-                objc::msg_send<id>(msg, "body"_sel), "UTF8String"_sel));
+            w->on_message(objc::msg_send<const char *>(body, "UTF8String"_sel));
           }),
           "v@:@@");
       objc_registerClassPair(cls);

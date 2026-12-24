@@ -830,8 +830,8 @@ func run() int {
 			webview.SetTrayLabels(w, show, quit)
 		}
 	})
-	// WebView2 forwards the top-level shell's WebMessageReceived to Bind;
-	// installed cross-origin iframes have no frame-native bridge subscription.
+	// Bound functions answer the top frame only, on every system: installed
+	// modules run in frames (see internal/webview/UPSTREAM.md).
 	_ = w.Bind("nativeArmDownloadPermission", func(app, origin string, requestedAtMillis int64) string {
 		if !srv.IsInstalledModuleOrigin(app, origin) {
 			return ""
