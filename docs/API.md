@@ -197,6 +197,7 @@ Multidex exposes a **Model Context Protocol (MCP)** server over Streamable HTTP:
 | `GET` | `/api/v1/agent/providers` | List configured API providers (keys and secret headers sanitized) |
 | `PUT` | `/api/v1/agent/providers` | Create or update an API provider configuration |
 | `PUT` | `/api/v1/agent/provider-order` | Reorder providers in the selector |
+| `PUT` | `/api/v1/agent/provider-visibility` | Show or hide a built-in, local or CLI provider in the selector |
 | `DELETE` | `/api/v1/agent/providers/{id}` | Remove a configured API provider |
 | `GET` | `/api/v1/agent/providers/{id}/models` | Fetch available models from a saved provider |
 | `POST` | `/api/v1/agent/models` | Probe models using unsaved provider settings |

@@ -51,6 +51,8 @@ type Settings struct {
 	// in effect only while Smart Memory is on; switching memory off keeps this
 	// choice and every lesson, and only suspends the mechanism.
 	SelfImprovement bool `json:"self_improvement,omitempty"`
+	// HiddenProviders are the found providers left out of the provider lists.
+	HiddenProviders []string `json:"hidden_providers,omitempty"`
 }
 
 const maxProviderStoreBytes int64 = 2 << 20
@@ -84,6 +86,7 @@ type persistedSettings struct {
 	SmartMemoryEnabled    bool                `json:"smart_memory_enabled,omitempty"`
 	SmartMemoryAutosearch *bool               `json:"smart_memory_autosearch,omitempty"`
 	SelfImprovement       bool                `json:"self_improvement,omitempty"`
+	HiddenProviders       []string            `json:"hidden_providers,omitempty"`
 }
 
 type providerSecrets struct {
@@ -223,6 +226,7 @@ func (s *Store) loadWithFormat() (Settings, bool, error) {
 	out.SmartMemoryEnabled = persisted.SmartMemoryEnabled
 	out.SmartMemoryAutosearch = persisted.SmartMemoryAutosearch
 	out.SelfImprovement = persisted.SelfImprovement
+	out.HiddenProviders = persisted.HiddenProviders
 	out.Providers = make([]ProviderConfig, 0, len(persisted.Providers))
 	var carry []persistedProvider
 	var carryErrs []error
@@ -309,7 +313,7 @@ func (s *Store) saveIn(v Settings, upgraded bool) error {
 	if newGeneration {
 		seal = securematerial.SealValue
 	}
-	persisted := persistedSettings{AuthorName: v.AuthorName, Providers: make([]persistedProvider, 0, len(v.Providers)), SmartMemoryEnabled: v.SmartMemoryEnabled, SmartMemoryAutosearch: v.SmartMemoryAutosearch, SelfImprovement: v.SelfImprovement, ResultReviewEnabled: v.ResultReviewEnabled}
+	persisted := persistedSettings{AuthorName: v.AuthorName, Providers: make([]persistedProvider, 0, len(v.Providers)), SmartMemoryEnabled: v.SmartMemoryEnabled, SmartMemoryAutosearch: v.SmartMemoryAutosearch, SelfImprovement: v.SelfImprovement, ResultReviewEnabled: v.ResultReviewEnabled, HiddenProviders: v.HiddenProviders}
 	if newGeneration {
 		persisted.Version = providerStoreV2Version
 	}

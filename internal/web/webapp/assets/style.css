@@ -3781,6 +3781,11 @@ select option { font-weight: 400; }
   margin-bottom: 6px;
 }
 .agent-env-head .agent-settings-heading { margin-bottom: 0; }
+/* The box at the end of a row puts the provider into the list above the chat. */
+.agent-env-row { gap: 10px; }
+.agent-env-row .info-value { margin-inline-start: auto; text-align: end; }
+.agent-env-unlisted { flex: none; width: 16px; height: 16px; }
+label.agent-env-row { cursor: pointer; }
 .agent-env-toggle svg { transition: transform .15s ease-out; }
 .agent-env-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
 

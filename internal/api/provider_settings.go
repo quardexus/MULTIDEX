@@ -200,6 +200,8 @@ func (s *Server) handleAgentState(w http.ResponseWriter, r *http.Request) {
 		// Providers kept with a key that cannot be opened on this computer:
 		// the list marks them "enter the key again".
 		"locked_providers": s.providers.Store().LockedProviders(),
+		// Found providers the user left out of the provider lists.
+		"hidden_providers": append([]string{}, settings.HiddenProviders...),
 	})
 }
 

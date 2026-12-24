@@ -91,6 +91,8 @@
   .settings-row > .btn { max-width: 100%; white-space: normal; }
   .settings-row > input.settings-number { flex: 0 1 104px; }
   .info-row { flex-wrap: wrap; gap: 8px; }
+  .agent-env-row { flex-wrap: nowrap; }
+  .agent-env-unlisted { width: 24px; height: 24px; }
   .store-source-row { flex-wrap: wrap; }
   .store-source-row .input { flex-basis: 180px; }
   .btn, .btn--sm { min-height: 40px; height: auto; }

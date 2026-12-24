@@ -26,8 +26,11 @@ export function conversationModelChoices(provider, catalog, selected = '', trans
 }
 
 // Presentation metadata only. No conversation, provider execution or prompt policy.
+// An entry the user left out of the lists is marked hidden: it is still known,
+// so a conversation that uses it goes on, but it is not offered.
 export function conversationProviderGroups(state, translate = t) {
-  const builtin = state?.builtin;
+  const builtin = state?.builtin, left = new Set(state?.hidden_providers || []);
+  const offered = entries => left.size ? entries.map(entry => left.has(entry.id) ? {...entry, hidden: true} : entry) : entries;
   const internal = (builtin?.variants || []).map(v => ({
     id: `builtin:${v.id}`, label: v.bytes > 0 ? `${v.label} (${sizeGB(v.bytes)})` : v.label,
     shortLabel: v.label, variant: v.id, builtin: true, meta: v,
@@ -50,9 +53,9 @@ export function conversationProviderGroups(state, translate = t) {
     models: !String(model?.route).startsWith('builtin:'), meta: {device, route: model?.route},
   }));
   return [
-    {label: translate('agent.builtin', 'Internal'), entries: internal},
-    {label: translate('agent.group_api', 'API providers'), entries: providers},
-    {label: 'CLI · Terminal', entries: agents},
+    {label: translate('agent.builtin', 'Internal'), entries: offered(internal)},
+    {label: translate('agent.group_api', 'API providers'), entries: offered(providers)},
+    {label: 'CLI · Terminal', entries: offered(agents)},
     ...(devices.length ? [{label: translate('agent.group_devices', 'Other devices'), entries: devices}] : []),
   ];
 }
@@ -152,6 +155,7 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
   const modelPicker = createSelectPicker(models, {label: t('agent.model', 'Model')});
   let providerMarkup = '', modelMarkup = '';
   let providerOrderRevision = 0, latestProviderOrder = null;
+  let hiddenRevision = 0, latestHidden = null, listedHidden = '';
   const entries = () => groups.flatMap(g => g.entries);
   const current = () => entries().find(e => e.id === selection.provider);
   const shouldPollNative = () => !disposed && (builtinWatch || (visible && !!current()?.builtin));
@@ -250,8 +254,11 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
   function close() {
     picker?.classList.remove('open'); list?.classList.add('hidden'); display?.setAttribute('aria-expanded', 'false');
   }
+  // The provider in use stays in the list even when the user left it out.
+  const hiddenInUse = () => current()?.hidden ? selection.provider : '';
   function sync() {
     if (disposed) return;
+    if (hiddenInUse() !== listedHidden) { render(); return; }
     if (select) select.value = selection.provider;
     if (label) label.textContent = current()?.shortLabel || current()?.label ||
       (state ? selection.provider || t('agent.no_providers') : loadFailed
@@ -273,7 +280,8 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
         {id: selection.provider, label: selection.provider, models: !selection.provider.startsWith('builtin:'), meta: {}, unavailable: true},
       ]});
     }
-    if (!selection.provider) selection.provider = entries()[0]?.id || '';
+    if (!selection.provider) selection.provider = entries().find(entry => !entry.hidden)?.id || '';
+    listedHidden = hiddenInUse();
     const definitions = new Map(entries().filter(entry => entry.models).map(entry => [entry.id, JSON.stringify(entry.meta)]));
     for (const [id, value] of providerDefinitions) {
       if (definitions.get(id) === value) continue;
@@ -282,11 +290,12 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
       if (pendingEffort?.provider === id) pendingEffort.facts = null;
     }
     providerDefinitions.clear(); for (const [id, value] of definitions) providerDefinitions.set(id, value);
-    const markup = JSON.stringify(groups.map(group => [group.label, group.entries.map(entry => [entry.id, entry.label, entry.shortLabel, entry.unavailable])]));
+    const listed = groups.map(group => ({label: group.label, entries: group.entries.filter(entry => !entry.hidden || entry.id === listedHidden)}));
+    const markup = JSON.stringify(listed.map(group => [group.label, group.entries.map(entry => [entry.id, entry.label, entry.shortLabel, entry.unavailable])]));
     if (markup === providerMarkup) { sync(); return; }
     providerMarkup = markup;
     select.innerHTML = ''; list.innerHTML = '';
-    for (const group of groups.filter(g => g.entries.length)) {
+    for (const group of listed.filter(g => g.entries.length)) {
       const optgroup = document.createElement('optgroup'); optgroup.label = group.label;
       const heading = document.createElement('div'); heading.className = 'agent-provider-list-group'; heading.textContent = group.label;
       list.appendChild(heading);
@@ -304,7 +313,7 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
       }
       select.appendChild(optgroup);
     }
-    if (!entries().length) select.appendChild(option('', t('agent.no_providers')));
+    if (!listed.some(group => group.entries.length)) select.appendChild(option('', t('agent.no_providers')));
     sync();
   }
   function loadModels(provider, model = '') {
@@ -456,7 +465,13 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
       if (ordered) { state = ordered; render(); }
       return;
     }
-    const orderEpoch = providerOrderRevision;
+    if (snapshot?.hidden_providers_only) {
+      latestHidden = [...snapshot.hidden_providers];
+      ++hiddenRevision;
+      if (state) { state = {...state, hidden_providers: latestHidden}; render(); }
+      return;
+    }
+    const orderEpoch = providerOrderRevision, hiddenEpoch = hiddenRevision;
     const epoch = ++refreshRevision;
     loadFailed = false;
     sync();
@@ -473,6 +488,7 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
       if (disposed || epoch !== refreshRevision) return;
       state = ((!state || orderEpoch !== providerOrderRevision) && latestProviderOrder
         ? reorderedSnapshot(next, latestProviderOrder) : null) || next;
+      if (hiddenEpoch !== hiddenRevision) state = {...state, hidden_providers: latestHidden};
       render(); await choose(selection, false);
     } catch (error) { if (epoch === refreshRevision) { loadFailed = true; sync(); report(formatFriendlyError(error, t)); } }
   }

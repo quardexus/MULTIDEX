@@ -1391,6 +1391,7 @@ func (s *Server) setupRoutes(webFS fs.FS) {
 		"DELETE /api/v1/agent/builtin/cache":      s.handleAgentBuiltinCacheDelete,
 		"PUT /api/v1/agent/providers":             s.handleAgentUpsertProvider,
 		"PUT /api/v1/agent/provider-order":        s.handleAgentProviderOrder,
+		"PUT /api/v1/agent/provider-visibility":   s.handleAgentProviderVisibility,
 		"DELETE /api/v1/agent/providers/{id}":     s.handleAgentDeleteProvider,
 		"GET /api/v1/agent/providers/{id}/models": s.handleAgentModels,
 		"POST /api/v1/agent/models":               s.handleAgentProbeModels,

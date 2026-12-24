@@ -17,6 +17,7 @@ let stateRequest = null, stateMode = '';
 let owedRequest = null, owedMode = '';
 let stateEpoch = 0;
 let envExpanded = false;
+let hiddenWrite = Promise.resolve(), hiddenRevision = 0;
 const modelFormVersions = new WeakMap();
 let presetPicker = null, typePicker = null;
 function disposePickers() { presetPicker?.dispose(); typePicker?.dispose(); presetPicker = typePicker = null; }
@@ -64,12 +65,12 @@ async function loadState(mode = '') {
 }
 
 async function readState(mode = '') {
-  const epoch = ++stateEpoch;
+  const epoch = ++stateEpoch, hiddenEpoch = hiddenRevision;
   const query = mode ? '?' + encodeURIComponent(mode) + '=1' : '';
   try {
     const next = await api('GET', '/api/v1/agent/providers' + query, null, 60_000);
     if (epoch !== stateEpoch) return;
-    state = next;
+    state = hiddenEpoch === hiddenRevision ? next : {...next, hidden_providers: state.hidden_providers};
     document.dispatchEvent(new CustomEvent('mdx:providers-changed', { detail: state }));
   } catch (error) { if (epoch === stateEpoch) throw error; }
 }
@@ -219,13 +220,26 @@ function renderSettings() {
 
   const envPanel = document.createElement('div');
   envPanel.className = 'panel';
+  const saved = new Set((state.providers || []).map(provider => provider.base_url));
   const envItems = [
+    ...(state.builtin?.variants || []).map(v => ({
+      id: `builtin:${v.id}`,
+      name: v.label,
+      listed: true,
+      online: v.state === 'loaded' || Boolean(v.downloaded),
+      status: [v.bytes > 0 ? `${(v.bytes / 1e9).toFixed(1)} GB` : '',
+        v.state === 'loaded' ? t('agent.model_loaded', 'loaded') : v.downloaded ? t('agent.model_downloaded', 'downloaded') : '',
+      ].filter(Boolean).join(' · '),
+    })),
     ...(state.local || []).map(l => ({
+      // A saved API provider with this address already stands for the server.
+      id: l.base_url === state.builtin?.base_url || saved.has(l.base_url) ? '' : `local:${l.id}`,
       name: l.name,
       online: Boolean(l.alive),
       status: l.alive ? t('agent.online', 'online') : t('agent.offline', 'offline'),
     })),
     ...(state.cli || []).filter(a => !a.surface || a.surface === 'cli').map(a => ({
+      id: a.supported ? `cli:${a.id}` : '',
       name: a.name,
       online: Boolean(a.detected),
       status: a.detected
@@ -239,19 +253,29 @@ function renderSettings() {
       <div class="agent-settings-heading">${t('agent.env_title', 'Local & CLI providers')}</div>
       <button type="button" class="btn btn--sm agent-env-toggle${envItems.length ? '' : ' hidden'}" id="agentEnvToggle" aria-expanded="${envExpanded}" aria-controls="agentEnvList" aria-label="${esc(toggleLabel)}" title="${esc(toggleLabel)}"><svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2.5 4.5L6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     </div>
+    <div class="settings-desc">${t('agent.env_list_hint', 'Checked providers are offered in the list above the chat.')}</div>
     <div id="agentEnvList"></div>
     <button class="btn btn--sm mt-4" id="agentEnvRefresh">${t('modal.refresh', 'Refresh')}</button>`;
   const envList = envPanel.querySelector('#agentEnvList');
   const envToggle = envPanel.querySelector('#agentEnvToggle');
   const paintEnvList = () => {
-    const visible = envExpanded ? envItems : envItems.filter(item => item.online);
+    const visible = envExpanded ? envItems : envItems.filter(item => item.online || item.listed);
+    const hidden = new Set(state.hidden_providers || []), show = t('agent.show_in_list', 'Show in the provider list');
     if (!visible.length && envItems.length && !envExpanded) {
       envList.innerHTML = `<div class="settings-desc">${esc(t('agent.no_online_local_providers', 'No local or CLI providers online'))}</div>`;
     } else {
-      envList.innerHTML = visible.map(item =>
-        `<div class="info-row"><span class="info-label">${esc(item.name)}</span>
-         <span class="info-value env-value" style="color:${item.online ? 'var(--success)' : 'var(--muted)'}">${esc(item.status)}</span></div>`
-      ).join('');
+      envList.innerHTML = visible.map(item => {
+        const text = `<span class="info-label">${esc(item.name)}</span>
+         <span class="info-value env-value" style="color:${item.online ? 'var(--success)' : 'var(--muted)'}">${esc(item.status)}</span>`;
+        return item.id
+          ? `<label class="info-row agent-env-row" title="${esc(show)}">${text}<input type="checkbox" class="agent-env-listed" data-provider-id="${esc(item.id)}" aria-label="${esc(`${item.name}: ${show}`)}"></label>`
+          : `<div class="info-row agent-env-row">${text}<span class="agent-env-unlisted"></span></div>`;
+      }).join('');
+      envList.querySelectorAll('.agent-env-listed').forEach(box => {
+        // Set, not written into the markup: WebKit may give equal markup the state of the boxes it replaces.
+        box.checked = !hidden.has(box.dataset.providerId);
+        box.addEventListener('change', () => setProviderShown(box.dataset.providerId, box.checked));
+      });
     }
     if (envToggle) envToggle.setAttribute('aria-expanded', String(envExpanded));
   };
@@ -270,6 +294,25 @@ function renderSettings() {
     <button class="btn btn--sm" id="agentCtxLogOpen">${t('settings.context_log_open', 'Open')}</button>`;
   root.appendChild(ctxPanel);
   ctxPanel.querySelector('#agentCtxLogOpen')?.addEventListener('click', openContextLog);
+}
+
+function publishHidden(ids) {
+  state = {...state, hidden_providers: ids};
+  document.getElementById('agentEnvList')?.querySelectorAll('.agent-env-listed').forEach(box => { box.checked = !ids.includes(box.dataset.providerId); });
+  document.dispatchEvent(new CustomEvent('mdx:providers-changed', {detail: {hidden_providers_only: true, hidden_providers: ids}}));
+}
+
+// The list follows the click; the writes go one by one, and the last answer decides.
+function setProviderShown(id, shown) {
+  const rest = (state.hidden_providers || []).filter(item => item !== id), revision = ++hiddenRevision;
+  publishHidden(shown ? rest : [...rest, id]);
+  hiddenWrite = hiddenWrite.then(() => api('PUT', '/api/v1/agent/provider-visibility', {id, shown})).then(saved => {
+    if (revision === hiddenRevision) publishHidden(saved.hidden_providers || []);
+  }).catch(async error => {
+    showToast(formatFriendlyError(error, t), 'error');
+    // The change may have been saved before the answer was lost: read it back.
+    try { await loadState(); renderSettings(); } catch { /* the next opening of the settings reads it */ }
+  });
 }
 
 // A locked provider keeps its place in the file until its key is entered

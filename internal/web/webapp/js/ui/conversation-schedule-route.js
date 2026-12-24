@@ -47,6 +47,7 @@ export function createScheduleRoute({parent, api, t, inherit = () => ({}), idPre
     for (const field of ['provider', 'model']) controls[field].setAttribute('aria-label', labels[field].textContent);
     const groups = conversationProviderGroups(state, t);
     const entries = groups.flatMap(group => group.entries);
+    for (const group of groups) group.entries = group.entries.filter(entry => !entry.hidden || entry.id === route.provider);
     const unavailable = route.provider && !entries.some(entry => entry.id === route.provider) ? route.provider : '';
     const inheritProvider = allowInheritance ? t('agent.schedule_inherit_provider', 'Same as agent') : t('agent.schedule_choose_provider', 'Choose a provider');
     const providerKey = JSON.stringify([inheritProvider, unavailable, groups.map(group => [group.label, group.entries.map(entry => [entry.id, entry.shortLabel || entry.label, entry.unavailable])])]);
