@@ -10,10 +10,8 @@ import (
 	"io"
 )
 
-// CheckZipDirectory bounds what archive/zip will parse of a package. The reader
-// of Go takes the counts of the end record as a hint only: it reads headers from
-// the start of the directory until one is wrong. So the directory must lie
-// exactly where the file says and end where the end records begin.
+// CheckZipDirectory bounds what archive/zip will parse: Go reads headers until
+// one is wrong, whatever count the end record names.
 func CheckZipDirectory(file io.ReaderAt, size int64, maxEntries, maxBytes uint64) error {
 	if size < 22 {
 		return fmt.Errorf("ZIP end-of-directory record is missing")

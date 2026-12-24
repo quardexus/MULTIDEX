@@ -35,9 +35,8 @@ import (
 // was converted; when a rollback to 0.7 later changed one, that kind goes
 // back to its old file until the migration converts it again.
 //
-// The journal has a copy beside it. A journal that cannot be read must never
-// pass for a migration that did not happen: that would write the old files
-// over everything saved since.
+// The journal has a copy beside it: one that cannot be read must never pass for
+// a migration that did not happen.
 
 // MigrationJournalName is the journal in the installation's security
 // directory.
