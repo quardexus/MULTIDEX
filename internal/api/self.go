@@ -180,6 +180,9 @@ func (s *Server) handleSelfActivateVersion(w http.ResponseWriter, r *http.Reques
 	}
 	out, err := s.installDexPackageUnderOperationContext(r.Context(), dexPath, name, moduleInstallExpectation{archivedActivation: true})
 	if err != nil {
+		if writeModuleMutationUnknown(w, err) {
+			return
+		}
 		jsonErr(w, "activate failed: "+err.Error(), http.StatusBadRequest)
 		return
 	}

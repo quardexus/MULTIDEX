@@ -269,6 +269,9 @@ func (s *Server) handleActivateModuleVersion(w http.ResponseWriter, r *http.Requ
 
 	out, err := s.installDexPackageUnderOperationContext(r.Context(), dexPath, name, moduleInstallExpectation{archivedActivation: true})
 	if err != nil {
+		if writeModuleMutationUnknown(w, err) {
+			return
+		}
 		jsonErr(w, "activate failed: "+err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -464,10 +467,11 @@ func (e *authorTrustRequiredError) Error() string {
 // signature_policy values remain loadable for config compatibility, but none
 // of them can relax this admission boundary.
 func (s *Server) enforcePackagePolicy(path string) (installer.SigResult, error) {
-	return s.enforcePackagePolicyFor(path, false)
+	return s.enforcePackagePolicyFor(path, "")
 }
 
-func (s *Server) enforcePackagePolicyFor(path string, archivedActivation bool) (installer.SigResult, error) {
+// enforcePackagePolicyFor also knows the app whose archived version is activated.
+func (s *Server) enforcePackagePolicyFor(path, archivedApp string) (installer.SigResult, error) {
 	res, err := verifyRequiredPackageSignature(path)
 	if err != nil {
 		return res, err
@@ -477,7 +481,7 @@ func (s *Server) enforcePackagePolicyFor(path string, archivedActivation bool) (
 	// signature was built here (agent panel or local QBOX packager) and
 	// enforcement must not lock a user out of their own work. After a
 	// revocation only the versions archived here keep that privilege.
-	if s.isInstanceAuthor(res) && (archivedActivation || !s.ownKeyRevoked(res.AuthorKey)) {
+	if s.isInstanceAuthor(res) && (archivedApp != "" || !s.ownKeyRevoked(res.AuthorKey)) {
 		return res, nil
 	}
 	account, token, revErr := s.checkPublisherKeyNotRevokedWithToken(path, res)
@@ -496,7 +500,20 @@ func (s *Server) enforcePackagePolicyFor(path string, archivedActivation bool) (
 	if s.accountUpdateAdmitted(path, res, account) {
 		return res, nil
 	}
+	if s.installedPublisher(archivedApp, res) {
+		return res, nil
+	}
 	return res, &authorTrustRequiredError{Signature: res, Account: account, Attestation: token}
+}
+
+// installedPublisher: the active version of the app came from the key that
+// signed this package, so the user has already admitted this publisher for it.
+func (s *Server) installedPublisher(app string, sig installer.SigResult) bool {
+	if app == "" || s.moduleLineages == nil {
+		return false
+	}
+	receipt, ok := s.moduleLineages.entry(app)
+	return ok && !receipt.Tombstoned && receipt.AuthorKey == sig.AuthorKey && receipt.Publisher == sig.Fingerprint
 }
 
 func verifyRequiredPackageSignature(path string) (installer.SigResult, error) {
@@ -622,11 +639,15 @@ func (s *Server) installDexPackageUnderOperationContext(ctx context.Context, pat
 		return installOutcome{}, err
 	}
 	defer snapshot.Close()
-	sigResult, err := s.enforcePackagePolicyFor(snapshot.Path, expectation.archivedActivation)
+	archivedApp := ""
+	if expectation.archivedActivation {
+		archivedApp = expectedName
+	}
+	sigResult, err := s.enforcePackagePolicyFor(snapshot.Path, archivedApp)
 	if err != nil {
 		return installOutcome{}, err
 	}
-	expectation.accountAdmitted = s.admittedByAccountOnly(sigResult)
+	expectation.accountAdmitted = s.admittedByAccountOnly(sigResult) && !s.installedPublisher(archivedApp, sigResult)
 	manifest, err := installer.ReadManifestFromDex(snapshot.Path)
 	if err != nil {
 		return installOutcome{}, err
