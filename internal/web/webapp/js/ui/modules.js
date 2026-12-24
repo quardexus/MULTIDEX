@@ -2,6 +2,7 @@ import { api, listen } from '../api.js';
 import { showToast } from '../components/toast.js';
 import { reportDependencyError } from '../components/package-dependencies.js';
 import { bindText, t } from '../i18n.js';
+import { currentSection } from '../router.js';
 import { esc, setEl } from '../util.js';
 import { waitForModuleStatus, waitForModuleStopped, MODULE_READY_TIMEOUT_MS, requestModuleStart, requestModuleStop, stopModuleAfterFailedStart } from './module-wait.js';
 import { clearPending, effectiveState, hasPending, reconcilePending, setPending, setVerifyRunning } from './module-state.js';
@@ -14,6 +15,8 @@ import { formatFriendlyError } from './friendly-errors.js';
 
 let currentLogsModule = null;
 let moduleLoadGeneration = 0;
+let sectionOpen = false;
+let rowPlaces = null;
 
 export function initModulesSection() {
   // ONE render path: any lifecycle event refreshes the whole table from
@@ -39,7 +42,29 @@ export function initModulesSection() {
   });
   document.addEventListener('mdx:module-metadata-changed', refreshModuleLabels);
   document.addEventListener('mdx:lang-changed', refreshModuleLabels);
+  document.addEventListener('mdx:section-changed', () => {
+    const open = currentSection() === 'modules';
+    if (open && !sectionOpen) {
+      rowPlaces = null;
+      const known = currentModuleStatus();
+      if (known) renderModules(modulesOf(known));
+    }
+    sectionOpen = open;
+  });
+}
 
+// Running modules come first, each part by name. While the section is open every row keeps its place.
+function inTableOrder(modules) {
+  const on = module => ['running', 'starting'].includes(effectiveState(module));
+  const byName = (a, b) => moduleDisplayName(a).localeCompare(moduleDisplayName(b), undefined, {sensitivity: 'base', numeric: true});
+  rowPlaces ??= new Map([...modules].sort((a, b) => on(b) - on(a) || byName(a, b)).map((module, place) => [module.name, place]));
+  const place = module => rowPlaces.get(module.name) ?? rowPlaces.size;
+  return [...modules].sort((a, b) => place(a) - place(b) || byName(a, b));
+}
+
+function modulesOf(status) {
+  const modules = status.modules || [];
+  return Array.isArray(modules) ? modules : Object.values(modules);
 }
 
 export async function loadModules(snapshot = null) {
@@ -50,8 +75,7 @@ export async function loadModules(snapshot = null) {
     // A window opened mid-verification learns the state from this snapshot;
     // later loads heal any startup_verify event missed during reconnect.
     applyVerifyState(!!(data.verify && data.verify.running), data.verify?.autostart);
-    const mods = data.modules || [];
-    const list = Array.isArray(mods) ? mods : Object.values(mods);
+    const list = modulesOf(data);
     reconcilePending(list);
     renderModules(list);
   } catch (e) {
@@ -95,6 +119,7 @@ function renderModules(modules) {
   const empty = document.getElementById('modules-empty');
   if (!list) return;
 
+  modules = inTableOrder(modules);
   if (!modules.length) {
     list.innerHTML = '';
     empty?.classList.remove('hidden');
