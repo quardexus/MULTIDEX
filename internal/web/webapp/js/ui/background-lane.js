@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026 Quardexus
 
-// Requests that nobody waits for go a few at a time. A browser keeps six
+// Requests that nobody waits for go one after another. A browser keeps six
 // connections to the host, and the checks of all running modules at the start
 // held up everything the window itself asked for.
-export function createBackgroundLane(places = 2) {
+export function createBackgroundLane(places = 1) {
   const waiting = [];
   let taken = 0;
   const next = () => {

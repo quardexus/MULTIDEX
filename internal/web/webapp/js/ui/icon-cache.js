@@ -17,7 +17,7 @@ const PERSIST_DELAY_MS = 75;
 const READ_TIMEOUT_MS = 20_000;
 // A browser keeps six connections to the host. The icons of forty modules asked
 // for at once held up everything else the window needed.
-const MAX_READS = 2;
+const MAX_READS = 1;
 let reads = 0;
 const waitingReads = [];
 // "version:digest" names the exact package; a bare version may be rebuilt.
