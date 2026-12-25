@@ -82,6 +82,8 @@ const SSE_EVENTS = [
   // IAM user profile session and OAuth handoff updates.
   'profile_changed',
   'profile_oauth_update',
+  // A longer look at the protected files found something.
+  'secret_status_changed',
   // This installation's publisher key as the account sees it (attested or why not).
   'publisher_attestation',
 ];

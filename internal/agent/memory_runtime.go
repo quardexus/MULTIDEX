@@ -29,6 +29,8 @@ type memoryRuntime struct {
 	done                  map[string]chan struct{}
 	closed                bool
 	operationsRetainedAt  time.Time
+	startError            error // of the last start, which is not repeated before startAgainAt
+	startAgainAt          time.Time
 	// Background regrouping of crowded folders (memory_regroup.go).
 	regroup memoryRegroupRuntime
 }
@@ -119,10 +121,25 @@ func memoryOperationTerminal(state string) bool {
 	}
 }
 
+// initializeLocked reads every saved operation. The page asks for the memory
+// of each opened conversation, so a start that fails after a long read is not
+// repeated for every question.
 func (r *memoryRuntime) initializeLocked() error {
 	if r.initialized {
 		return nil
 	}
+	begun := time.Now()
+	if begun.Before(r.startAgainAt) {
+		return r.startError
+	}
+	r.startError = r.startLocked()
+	if r.startError != nil {
+		r.startAgainAt = time.Now().Add(10 * time.Since(begun))
+	}
+	return r.startError
+}
+
+func (r *memoryRuntime) startLocked() error {
 	store, err := r.newOwnerStore(MainAgentOwner())
 	if err != nil {
 		return err

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 const (
 	memoryControlSchema   = "mdx-agent-memory-control/1"
 	memoryOperationSchema = "mdx-agent-memory-operation/2"
+	memoryScanReaders     = 8
 )
 
 var memoryOperationName = regexp.MustCompile(`^memory-[a-f0-9]{32}$`)
@@ -231,6 +233,26 @@ func (s *memoryRuntimeStore) deleteOperation(id string) error {
 	return remove(filename)
 }
 
+// scanOperation returns nil for a record that is being removed.
+func (s *memoryRuntimeStore) scanOperation(directory, id string) (*memoryOperationRecord, error) {
+	if s.scanStep != nil {
+		s.scanStep(id)
+	}
+	var record memoryOperationRecord
+	if err := s.readJSON(filepath.Join(directory, id+".json"), &record); err != nil {
+		// Only an already committed purge may remove a listed operation.
+		// Unrelated missing/corrupt records remain errors, never guessed away.
+		if _, removing := s.purging.Load(id); removing && os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	// Kind and Trigger are deliberately absent from the public request JSON;
+	// the durable view owns those host-only values.
+	record.Request.Kind, record.Request.Trigger = record.View.Kind, record.View.Trigger
+	return &record, validateMemoryOperation(record, id)
+}
+
 func (s *memoryRuntimeStore) scanOperations() ([]memoryOperationRecord, error) {
 	directory := filepath.Join(s.root, "operations")
 	if err := ensureMemoryDirectory(s.root, false); err != nil {
@@ -249,34 +271,33 @@ func (s *memoryRuntimeStore) scanOperations() ([]memoryOperationRecord, error) {
 	if err != nil {
 		return nil, err
 	}
-	var records []memoryOperationRecord
+	var ids []string
 	for _, entry := range entries {
-		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
-			continue
+		id, isRecord := strings.CutSuffix(entry.Name(), ".json")
+		if isRecord && !entry.IsDir() && memoryOperationName.MatchString(id) {
+			ids = append(ids, id)
 		}
-		id := entry.Name()[:len(entry.Name())-len(".json")]
-		if !memoryOperationName.MatchString(id) {
-			continue
+	}
+	// Opening a sealed record costs a millisecond or two, and there are thousands.
+	read, failed := make([]*memoryOperationRecord, len(ids)), make([]error, len(ids))
+	var readers sync.WaitGroup
+	free := make(chan struct{}, memoryScanReaders)
+	for i, id := range ids {
+		free <- struct{}{}
+		readers.Go(func() {
+			defer func() { <-free }()
+			read[i], failed[i] = s.scanOperation(directory, id)
+		})
+	}
+	readers.Wait()
+	var records []memoryOperationRecord
+	for i, record := range read {
+		if failed[i] != nil {
+			return nil, failed[i]
 		}
-		if s.scanStep != nil {
-			s.scanStep(id)
+		if record != nil {
+			records = append(records, *record)
 		}
-		var record memoryOperationRecord
-		if err := s.readJSON(filepath.Join(directory, entry.Name()), &record); err != nil {
-			// Only an already committed purge may remove a listed operation.
-			// Unrelated missing/corrupt records remain errors, never guessed away.
-			if _, removing := s.purging.Load(id); removing && os.IsNotExist(err) {
-				continue
-			}
-			return nil, err
-		}
-		// Kind and Trigger are deliberately absent from the public request JSON;
-		// the durable view owns those host-only values.
-		record.Request.Kind, record.Request.Trigger = record.View.Kind, record.View.Trigger
-		if err := validateMemoryOperation(record, id); err != nil {
-			return nil, err
-		}
-		records = append(records, record)
 	}
 	sort.Slice(records, func(i, j int) bool {
 		if records[i].View.CreatedAt.Equal(records[j].View.CreatedAt) {

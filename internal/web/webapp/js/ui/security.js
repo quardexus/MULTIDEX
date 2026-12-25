@@ -65,7 +65,7 @@ function schedulePin() { requestAnimationFrame(pinSection); }
 export function initSecurity() {
   if (initialized) return;
   initialized = true;
-  listen('profile_changed', () => { if (status) void refreshSecurityStatus(); });
+  for (const event of ['profile_changed', 'secret_status_changed']) listen(event, () => { if (status) void refreshSecurityStatus(); });
   document.addEventListener('mdx:section-changed', () => { if (currentSection() === 'settings') { void refreshSecurityStatus(); schedulePin(); } });
   document.addEventListener('mdx:lang-changed', schedulePin);
   window.addEventListener('resize', schedulePin);

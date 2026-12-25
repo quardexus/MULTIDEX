@@ -481,28 +481,3 @@ func (s *Server) hasTransferablePublisherKey() bool {
 	key := s.transferablePublisherKey()
 	return key != nil
 }
-
-// lockedDevelopmentRecords counts the saved MCP development operations whose
-// continuation tokens cannot be opened here (bounded).
-func (s *Server) lockedDevelopmentRecords() securematerial.LockedSecrets {
-	report := securematerial.LockedSecrets{Kind: "mcp-development", File: "mcp-development"}
-	if s.securityDir == "" {
-		return report
-	}
-	root := filepath.Join(s.securityDir, "mcp-development")
-	checked := 0
-	_ = filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
-		if err != nil || checked >= 2000 {
-			return filepath.SkipDir
-		}
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
-			return nil
-		}
-		checked++
-		if _, err := securematerial.Read(path, mcpDevelopmentRecordLimit); err != nil && !securematerial.IsMissing(err) {
-			report.Count(err)
-		}
-		return nil
-	})
-	return report
-}

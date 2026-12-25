@@ -51,6 +51,7 @@ const maxHTTPResponseBytes = 100 << 20
 // Server is the Multidex application server.
 type Server struct {
 	cfg                        *config.Config
+	developmentCheck           developmentCheck
 	dexus                      *dexussrv.Server
 	store                      *qboxstore.Store
 	identity                   *qsign.Identity
