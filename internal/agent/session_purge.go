@@ -3,6 +3,7 @@
 package agent
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -362,6 +363,8 @@ func (s *Service) purgeSessionRecord(record sessionDeletionRecord) error {
 	return s.store.saveSessionDeletion(record)
 }
 
+var errTurnUnsettled = errors.New("has an unfinished or unknown turn")
+
 // A pre-intent tombstone is upgraded only after its remaining records prove
 // settled work. Unlike ordinary recovery this does not rewrite an uncertain
 // turn or dispatch anything. Missing already-removed directories are harmless.
@@ -445,7 +448,7 @@ func (s *Service) validateLegacySessionPurge(record sessionDeletionRecord) error
 				}
 				for _, turn := range turns {
 					if deletionTurnUncertain(turn) {
-						return fmt.Errorf("session %s has an unfinished or unknown turn", id)
+						return fmt.Errorf("session %s %w", id, errTurnUnsettled)
 					}
 				}
 				var queue messageQueue
@@ -499,6 +502,10 @@ func (s *Service) prepareResumedSessionPurge(id string) error {
 	if record.Purge == nil || record.Purge.MemoryDialogs == nil {
 		if record.Purge == nil {
 			if err := s.validateLegacySessionPurge(record); err != nil {
+				if errors.Is(err, errTurnUnsettled) {
+					record.Unsettled = true
+					return errors.Join(err, s.store.saveSessionDeletion(record))
+				}
 				return err
 			}
 			if err := s.prepareSessionPurge(&record); err != nil {
@@ -558,6 +565,9 @@ func (s *Service) startSessionDeletionMaintenance(ready <-chan struct{}) {
 						return nil
 					}
 					return err
+				}
+				if record, err := s.store.readSessionDeletion(id); err == nil && record.Unsettled {
+					return nil
 				}
 				if err := s.prepareResumedSessionPurge(id); err != nil {
 					return err

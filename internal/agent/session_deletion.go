@@ -31,6 +31,9 @@ type sessionDeletionRecord struct {
 	DeletedAt    time.Time           `json:"deleted_at"`
 	Purge        *sessionPurgeRecord `json:"purge,omitempty"`
 	NativeClaims []nativeSourceClaim `json:"native_claims,omitempty"`
+	// Unsettled: a turn of unknown outcome keeps the data. Nothing can settle it
+	// in a deleted chat, so its history is not read again at every start.
+	Unsettled bool `json:"unsettled,omitempty"`
 }
 
 func validDeletedSessionID(id string) bool {
