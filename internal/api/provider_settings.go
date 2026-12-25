@@ -176,18 +176,18 @@ func (s *Server) handleAgentState(w http.ResponseWriter, r *http.Request) {
 
 	// The saved providers must not wait for the local servers and agents:
 	// "scanning" says that those are still being looked for, "checking" that
-	// the known state of the local servers is being renewed. Opening the
-	// provider settings asks for the agents absent so far (?rescan=1), and the
-	// explicit environment refresh forces a full re-probe with versions
-	// (?refresh=1), which also settles the versions managed turns are judged by.
-	cliAgents, agentsKnown := inference.CLIAgentsFound()
+	// what is known about them is being renewed. Opening the provider settings
+	// looks again for the agents absent so far (?rescan=1). Only the explicit
+	// environment refresh waits for a full re-probe with versions (?refresh=1),
+	// which also settles the versions managed turns are judged by.
+	if r.URL.Query().Get("rescan") == "1" {
+		inference.LookAgainForCLIAgents()
+	}
+	cliAgents, agentsKnown, looking := inference.CLIAgentsFound()
 	local, localFresh := inference.LocalServersFound()
-	switch {
-	case r.URL.Query().Get("refresh") == "1":
-		cliAgents, agentsKnown = s.providers.RefreshCLIAgents(r.Context()), true
+	if r.URL.Query().Get("refresh") == "1" {
+		cliAgents, agentsKnown, looking = s.providers.RefreshCLIAgents(r.Context()), true, false
 		local, localFresh = inference.ProbeLocalServers(r.Context()), true
-	case r.URL.Query().Get("rescan") == "1" && agentsKnown:
-		cliAgents = inference.DetectCLIAgentsCached(r.Context())
 	}
 	jsonOK(w, map[string]interface{}{
 		"providers": providers,
@@ -195,7 +195,7 @@ func (s *Server) handleAgentState(w http.ResponseWriter, r *http.Request) {
 		"builtin":   inference.BuiltinCombinedStatus(r.Context()),
 		"cli":       append([]inference.CLIAgent{}, cliAgents...),
 		"scanning":  !agentsKnown || local == nil,
-		"checking":  !localFresh,
+		"checking":  !localFresh || looking,
 		"devices":   s.plexus.offers.list(),
 		"identity":  identity,
 		// Providers kept with a key that cannot be opened on this computer:

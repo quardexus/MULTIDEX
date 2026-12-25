@@ -117,11 +117,9 @@ func (workspace *consoleWorkspace) Snapshot(ctx context.Context) (consoleui.Work
 			Model: builtin.Model, Available: builtin.State == "loaded", Note: builtin.State,
 		})
 	}
-	agents, agentsKnown := inference.CLIAgentsFound()
-	if agentsKnown {
-		agents = inference.DetectCLIAgentsCached(ctx)
-	}
-	out.Scanning = !localsKnown || !agentsKnown
+	inference.LookAgainForCLIAgents()
+	agents, agentsKnown, looking := inference.CLIAgentsFound()
+	out.Scanning = !localsKnown || !agentsKnown || looking
 	for _, cli := range agents {
 		if cli.ID == "gemini" {
 			continue

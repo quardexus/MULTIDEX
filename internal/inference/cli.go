@@ -83,7 +83,10 @@ func underEnv(env string, parts ...string) []string {
 var (
 	cliDetectMu    sync.Mutex
 	cliDetectKnown map[string]CLIAgent
+	cliDetections  int              // how often cliDetectKnown was replaced
 	cliFirstSearch *cliSearch       // until its result is in cliDetectKnown
+	cliLooking     bool             // for the agents absent last time
+	cliLookedAt    time.Time        // when that ended
 	probeCLIAgent  = detectCLIAgent // replaced only by tests
 )
 
@@ -129,13 +132,14 @@ func (search *cliSearch) run() {
 
 // CLIAgentsFound returns at once what is known about the agents. Until the
 // first detection ends, complete is false and entries or versions are missing.
-func CLIAgentsFound() (agents []CLIAgent, complete bool) {
+// While looking is true, one that was absent may still be added.
+func CLIAgentsFound() (agents []CLIAgent, complete, looking bool) {
 	cliDetectMu.Lock()
 	defer cliDetectMu.Unlock()
 	if cliDetectKnown == nil {
-		return firstSearch().found, false
+		return firstSearch().found, false, false
 	}
-	return orderedCLIAgents(cliDetectKnown), true
+	return orderedCLIAgents(cliDetectKnown), true, cliLooking
 }
 
 // awaitFirstSearch returns what is known when it ends, or when ctx does.
@@ -152,14 +156,13 @@ func awaitFirstSearch(ctx context.Context) []CLIAgent {
 		case <-ctx.Done():
 		}
 	}
-	agents, _ := CLIAgentsFound()
+	agents, _, _ := CLIAgentsFound()
 	return agents
 }
 
 // DetectCLIAgents fully re-probes every known agent — version subprocesses
-// included — and refreshes the cache behind DetectCLIAgentsCached. The explicit
-// environment refresh goes through Registry.RefreshCLIAgents, which also
-// settles what its probes covered. Routine callers use the cached variant.
+// included — and replaces what is known. The explicit environment refresh goes
+// through Registry.RefreshCLIAgents, which also settles what its probes covered.
 func DetectCLIAgents(ctx context.Context) []CLIAgent {
 	return storeCLIDetection(detectCLIAgents(ctx, nil))
 }
@@ -168,6 +171,7 @@ func DetectCLIAgents(ctx context.Context) []CLIAgent {
 func storeCLIDetection(agents []CLIAgent) []CLIAgent {
 	cliDetectMu.Lock()
 	cliDetectKnown = indexCLIAgents(agents)
+	cliDetections++
 	cliDetectMu.Unlock()
 	return agents
 }
@@ -180,16 +184,28 @@ func cliDetection() map[string]CLIAgent {
 	return cliDetectKnown
 }
 
-// DetectCLIAgentsCached reuses agents already found in this process — no
-// version subprocess is ever spawned for them again — and looks only for the
-// agents that were absent last time, which costs one listing of the PATH
-// folders. A CLI installed mid-run appears the moment the list is rebuilt.
-func DetectCLIAgentsCached(ctx context.Context) []CLIAgent {
-	known := cliDetection()
-	if known == nil {
-		return awaitFirstSearch(ctx)
+const cliLookFresh = 3 * time.Second
+
+// LookAgainForCLIAgents searches for the agents that were absent last time, so
+// that a CLI installed mid-run appears. Nobody waits for it: listing the
+// folders of PATH takes seconds while the disk is busy.
+func LookAgainForCLIAgents() {
+	cliDetectMu.Lock()
+	defer cliDetectMu.Unlock()
+	if cliDetectKnown == nil || cliLooking || time.Since(cliLookedAt) < cliLookFresh {
+		return
 	}
-	return storeCLIDetection(detectCLIAgents(ctx, known))
+	cliLooking = true
+	known, detections := cliDetectKnown, cliDetections
+	go func() {
+		agents := detectCLIAgents(context.Background(), known)
+		cliDetectMu.Lock()
+		defer cliDetectMu.Unlock()
+		cliLooking, cliLookedAt = false, time.Now()
+		if cliDetections == detections { // a refresh knows more
+			cliDetectKnown = indexCLIAgents(agents)
+		}
+	}()
 }
 
 func indexCLIAgents(agents []CLIAgent) map[string]CLIAgent {
