@@ -375,6 +375,8 @@ func verifyInstalledIdentityRoot(root *os.Root, expectedAlias string) (SigResult
 		err    error
 	}
 	outcomes := make([]fileVerifyOutcome, len(names))
+	folders := &signedFolders{opened: map[string]*os.Root{".": root}}
+	defer folders.close()
 	var totalVerified, totalOrdinary atomic.Uint64
 	var stop atomic.Bool
 
@@ -384,7 +386,7 @@ func verifyInstalledIdentityRoot(root *os.Root, expectedAlias string) (SigResult
 		}
 		name := names[idx]
 		want := sig.Files[name]
-		got, size, err := hashRootRegularFileBounded(root, filepath.FromSlash(name), int64(payloadFileLimit(images, name)))
+		got, size, err := folders.hash(filepath.FromSlash(name), int64(payloadFileLimit(images, name)))
 		if err != nil {
 			if os.IsNotExist(err) {
 				outcomes[idx].reason = "signed installed file is missing: " + name
@@ -499,6 +501,51 @@ func verifyInstalledIdentityRoot(root *os.Root, expectedAlias string) (SigResult
 	}
 	res.Valid = true
 	return res, nil
+}
+
+// signedFolders opens each folder of a package once for a whole check. Through
+// the root every file would open all folders of its path again and again.
+type signedFolders struct {
+	mu     sync.Mutex
+	opened map[string]*os.Root
+}
+
+func (f *signedFolders) hash(name string, maxBytes int64) (string, int64, error) {
+	if !filepath.IsLocal(name) {
+		return "", 0, fmt.Errorf("signed name leaves the package: %s", name)
+	}
+	f.mu.Lock()
+	folder, err := f.openLocked(filepath.Dir(name))
+	f.mu.Unlock()
+	if err != nil {
+		return "", 0, err
+	}
+	return hashRootRegularFileBounded(folder, filepath.Base(name), maxBytes)
+}
+
+func (f *signedFolders) openLocked(name string) (*os.Root, error) {
+	if folder := f.opened[name]; folder != nil {
+		return folder, nil
+	}
+	parent, err := f.openLocked(filepath.Dir(name))
+	if err != nil {
+		return nil, err
+	}
+	folder, err := openPinnedChildRoot(parent, filepath.Base(name)) // refuses a link
+	if err != nil {
+		return nil, err
+	}
+	f.opened[name] = folder
+	return folder, nil
+}
+
+// close leaves the package root to its owner.
+func (f *signedFolders) close() {
+	for name, folder := range f.opened {
+		if name != "." {
+			_ = folder.Close()
+		}
+	}
 }
 
 func hashRootRegularFileBounded(root *os.Root, name string, maxBytes int64) (string, int64, error) {
