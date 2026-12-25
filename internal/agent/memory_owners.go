@@ -2,7 +2,10 @@
 // Copyright (c) 2026 Quardexus
 package agent
 
-import "path/filepath"
+import (
+	"os"
+	"path/filepath"
+)
 
 // storeForSessionLocked resolves the host-owned immutable conversation owner,
 // never an owner supplied by a model or a note reference. Call under r.mu.
@@ -63,4 +66,19 @@ func newScopedMemoryStore(directory, conversationDirectory string, owner AgentOw
 }
 func (r *memoryRuntime) newOwnerStore(owner AgentOwner) (*MemoryStore, error) {
 	return newScopedMemoryStore(r.directory, r.conversationDirectory, owner)
+}
+
+// ForgetOwnerMemory deletes the notes of an application's agents, after its
+// conversations are gone.
+func (s *Service) ForgetOwnerMemory(owner AgentOwner) error {
+	if !validAgentOwner(owner) || owner == MainAgentOwner() {
+		return &Error{Code: "invalid", Detail: "invalid application owner"}
+	}
+	if s.memory == nil {
+		return nil
+	}
+	s.memory.mu.Lock()
+	defer s.memory.mu.Unlock()
+	delete(s.memory.ownerStores, owner)
+	return os.RemoveAll(memoryOwnerStoreRoot(s.memory.directory, owner))
 }

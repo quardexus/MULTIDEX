@@ -84,10 +84,6 @@ func (s *Server) FrameToken(name string) string {
 	return s.frameTokenUntilBinding(name, "", time.Now().Add(frameTokenTTL))
 }
 
-func (s *Server) frameTokenUntil(name string, expires time.Time) string {
-	return s.frameTokenUntilBinding(name, "", expires)
-}
-
 func (s *Server) frameTokenUntilBinding(name, binding string, expires time.Time) string {
 	return s.frameTokenUntilBindingOrigin(name, binding, "", expires)
 }
@@ -580,7 +576,7 @@ func isAppCapabilityRoute(method, path string) bool {
 // isReservedPlatformModuleName lists platform & embedded-Dexus control-plane
 // route aliases that no installable module may ever claim.
 func isReservedPlatformModuleName(name string) bool {
-	return appcontract.IsReservedAppName(name)
+	return appcontract.IsReservedAppName(name) || foreignNamespaceRe.MatchString(name)
 }
 
 func sameFrameShellOrigin(a, b string) bool {

@@ -25,12 +25,6 @@ type conversationPresentation struct {
 	TurnID    string `json:"turn_id,omitempty"`
 }
 
-// WithConversationDirectory gives embedders an explicit durable conversation root.
-// An empty path retains the installation's regular multistor location.
-func WithConversationDirectory(directory string) ServerOption {
-	return func(s *Server) { s.conversationDirectory = directory }
-}
-
 func (s *Server) initConversations() {
 	if s.agentSchedules != nil {
 		s.agentSchedules.Close()
@@ -79,7 +73,7 @@ func (s *Server) initConversations() {
 	if err != nil {
 		log.Printf("Conversation storage unavailable: %v", err)
 	} else {
-		s.agentSchedules, err = openAgentSchedules(filepath.Join(directory, "schedules.json"), service, s.applicationInstalled)
+		s.agentSchedules, err = openAgentSchedules(filepath.Join(directory, "schedules.json"), service, s.agentOwnerInstalled)
 		if err != nil {
 			log.Printf("Agent scheduler unavailable: %v", err)
 		}

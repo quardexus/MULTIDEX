@@ -106,7 +106,7 @@ func (s *Server) handleNativeSourceAssignment(w http.ResponseWriter, r *http.Req
 		jsonErr(w, "installed application not found", http.StatusNotFound)
 		return
 	}
-	view, err := s.conversations.AssignNativeSourceWorkspace(r.Context(), input.SourceRef, agent.AgentOwner{Kind: "app", ID: input.App}, input.Cwd)
+	view, err := s.conversations.AssignNativeSourceWorkspace(r.Context(), input.SourceRef, s.appAgentOwner(input.App), input.Cwd)
 	if err != nil {
 		nativeImportError(w, err)
 		return
@@ -155,7 +155,7 @@ func (s *Server) handleNativeSessionImport(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	view, err := s.conversations.ImportNativeSessionAuthorized(r.Context(), owner, input, func() bool {
-		return owner.Kind != "app" || s.revalidateAppCredential(r, token, owner.ID)
+		return owner.Kind != "app" || s.revalidateAppCredential(r, token, namespaceApp(owner.ID))
 	})
 	if !s.instanceCredentialCurrent(w, r, owner, token) {
 		return

@@ -957,7 +957,7 @@ func (s *Server) handlePullRemoteSource(w http.ResponseWriter, r *http.Request) 
 
 	// The configuration mirrors the store's sharing flags (the share switch and
 	// startup keep them equal, as installs rely on), so reading it keeps the
-	// full store scan off this request path (store_scan_guard_test.go).
+	// full store scan off this request path.
 	s.cfgMu.Lock()
 	wasShared := s.cfg.SharedApps[manifest.Name]
 	s.cfgMu.Unlock()

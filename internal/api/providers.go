@@ -1179,17 +1179,8 @@ func (s *Server) handleProviderProxy(w http.ResponseWriter, r *http.Request) {
 		// let an upstream API mutate persistent state or transport policy for
 		// that origin; none of these headers are part of model API payloads.
 		ModifyResponse: func(response *http.Response) error {
-			for _, name := range []string{
-				"Alt-Svc",
-				"Clear-Site-Data",
-				"NEL",
-				"Report-To",
-				"Reporting-Endpoints",
-				"Set-Cookie",
-				"Strict-Transport-Security",
-			} {
-				response.Header.Del(name)
-			}
+			dropOriginWideHeaders(response.Header)
+			response.Header.Del("Set-Cookie")
 			if callerApp != "" {
 				if response.ContentLength > providerAppMaxResponseBytes {
 					return errProviderResponseTooLarge

@@ -10,20 +10,29 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"path/filepath"
 
 	"github.com/quardexus/multidex/internal/installer"
 )
 
+// restoreInterruptedInstalls repairs what the last run was cut off from.
+func (s *Server) restoreInterruptedInstalls() {
+	names, err := installer.InterruptedInstalls(s.installedAppsDir())
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		log.Printf("Warning: could not look for interrupted installs: %v", err)
+	}
+	for _, name := range names {
+		if err := s.restoreInterruptedInstall(name); err != nil {
+			log.Printf("Warning: could not %v", err)
+		}
+	}
+}
+
 // restoreInterruptedInstall brings back an app whose install stopped between
-// moving the previous version aside and activating the new one. Only the exact
+// moving the previous version aside and recording the new one. Only the exact
 // package of the protected activation receipt returns.
 func (s *Server) restoreInterruptedInstall(alias string) error {
 	if s.moduleLineages == nil || !validModuleAlias(alias) {
 		return nil
-	}
-	if _, err := os.Lstat(filepath.Join(s.installedAppsDir(), alias)); !errors.Is(err, os.ErrNotExist) {
-		return err
 	}
 	receipt, ok := s.moduleLineages.entry(alias)
 	revision, err := base64.RawURLEncoding.DecodeString(receipt.Revision)

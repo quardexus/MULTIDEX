@@ -121,12 +121,6 @@ type mcpRPCError struct {
 	Data    interface{} `json:"data,omitempty"`
 }
 
-func (s *Server) setupMCPRoutes() {
-	s.mux.HandleFunc("POST /api/v1/mcp", s.handleMCPPost)
-	s.mux.HandleFunc("GET /api/v1/mcp", s.handleMCPGet)
-	s.mux.HandleFunc("DELETE /api/v1/mcp", s.handleMCPDelete)
-}
-
 func (s *Server) handleMCPPost(w http.ResponseWriter, r *http.Request) {
 	if !validMCPOrigin(r) {
 		http.Error(w, "invalid Origin", http.StatusForbidden)

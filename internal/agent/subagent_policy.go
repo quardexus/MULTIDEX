@@ -26,7 +26,7 @@ func validWorkerPolicy(record workerRecord) bool {
 		return false
 	}
 	// A pinned child is validated by its pin, like every pinned conversation;
-	// the system text saved with the job is history (FLW-05).
+	// the system text saved with the job is history.
 	return record.ChildFlow == nil || validateFlowPin(*record.ChildFlow) == nil && record.ChildFlow.Profile.Mode == record.ChildMode
 }
 

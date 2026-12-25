@@ -460,10 +460,6 @@ func debugUIActionTerminal(status string) bool {
 	}
 }
 
-func (b *debugUIBroker) enqueue(windowID, requestedID, module, actionName, tool string, args map[string]interface{}, mutating bool, timeout time.Duration) (debugUIActionView, error) {
-	return b.enqueueScoped(windowID, requestedID, "", module, actionName, tool, args, mutating, timeout)
-}
-
 // debugUIWindowExpectation pins a new action to the shell observed by its caller.
 // Nil keeps the established unpinned debug API behavior.
 type debugUIWindowExpectation struct {
@@ -473,10 +469,6 @@ type debugUIWindowExpectation struct {
 
 func (expected *debugUIWindowExpectation) matches(epoch string, generation uint64) bool {
 	return expected == nil || (expected.Epoch == epoch && expected.Generation == generation)
-}
-
-func (b *debugUIBroker) enqueueScoped(windowID, requestedID, scope, module, actionName, tool string, args map[string]interface{}, mutating bool, timeout time.Duration) (debugUIActionView, error) {
-	return b.enqueueScopedExpected(windowID, requestedID, scope, module, actionName, tool, args, mutating, timeout, nil)
 }
 
 func (b *debugUIBroker) enqueueScopedExpected(windowID, requestedID, scope, module, actionName, tool string, args map[string]interface{}, mutating bool, timeout time.Duration, expected *debugUIWindowExpectation) (debugUIActionView, error) {

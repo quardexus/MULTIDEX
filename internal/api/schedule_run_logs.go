@@ -339,7 +339,7 @@ func (s *Server) selectSchedule(r *http.Request) (scheduleSelection, int, string
 				return selection, 503, "agent service is unavailable"
 			}
 			owner, err := c.service.SessionOwner(selection.session)
-			if err != nil || owner.ID != selection.owner {
+			if err != nil || namespaceApp(owner.ID) != selection.owner {
 				return selection, 404, "schedule owner does not match"
 			}
 		}

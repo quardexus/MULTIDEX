@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"strings"
 	"sync"
@@ -149,6 +150,7 @@ func (s *Server) moduleConsoleCapability(ctx context.Context, name string, allow
 			out.Supported = out.Supported && probed.Supported
 		}
 		consoleProbeMu.Lock()
+		maps.DeleteFunc(consoleProbeCache, func(_ consoleProbeCacheKey, old consoleProbeCacheEntry) bool { return time.Now().After(old.expires) })
 		consoleProbeCache[key] = consoleProbeCacheEntry{cap: out, expires: time.Now().Add(consoleProbeCacheSuccess)}
 		consoleProbeMu.Unlock()
 	}

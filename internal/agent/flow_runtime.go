@@ -53,7 +53,7 @@ func flowProfileSystem(profile FlowProfile) string {
 }
 
 // withCurrentRoot replaces the system text saved with a flow-pinned
-// conversation by its current rendering (FLW-05). The pin keeps the user's
+// conversation by its current rendering. The pin keeps the user's
 // profile, its base text and mode, as they are; only Multidex's root comes
 // from this build. The saved text is history: it is neither validated nor
 // sent to a model. A conversation without a pin has nothing to render from

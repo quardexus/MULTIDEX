@@ -32,6 +32,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/net/html"
+
 	"github.com/quardexus/dexus/consolekit"
 	dexussrv "github.com/quardexus/dexus/server"
 	"github.com/quardexus/multidex/internal/appcontract"
@@ -554,10 +556,6 @@ func (s *Server) enforcePackageFromApprovedSource(path, expectedSHA256 string, e
 	return actual, nil
 }
 
-func (s *Server) installDexPackage(path string) (installOutcome, error) {
-	return s.installDexPackageExpected(context.Background(), path, moduleInstallExpectation{})
-}
-
 func (s *Server) installDexPackageContext(ctx context.Context, path string) (installOutcome, error) {
 	return s.installDexPackageExpected(ctx, path, moduleInstallExpectation{})
 }
@@ -578,10 +576,6 @@ func (s *Server) installDexPackageExpected(ctx context.Context, path string, exp
 	}
 	expectation.accountAdmitted = s.admittedByAccountOnly(sigResult)
 	return s.installVerifiedDexPackage(ctx, snapshot.Path, hex.EncodeToString(snapshot.SHA256[:]), sigResult, expectation)
-}
-
-func (s *Server) installDexPackageFromApprovedSourceContext(ctx context.Context, path, expectedSHA256 string, expected installer.SigResult) (installOutcome, error) {
-	return s.installDexPackageFromApprovedSourceWithExpectationContext(ctx, path, expectedSHA256, expected, moduleInstallExpectation{})
 }
 
 func (s *Server) installDexPackageFromApprovedSourceWithExpectationContext(ctx context.Context, path, expectedSHA256 string, expected installer.SigResult, expectation moduleInstallExpectation) (installOutcome, error) {
@@ -626,13 +620,6 @@ func (s *Server) installVerifiedDexPackage(ctx context.Context, path, expectedSH
 	return s.installVerifiedDexPackageLockedContext(ctx, path, expectedSHA256, sigResult, manifest, expectation)
 }
 
-// installDexPackageUnderOperation admits a package while the caller already
-// owns moduleOps for expectedName. Version activation uses it so its config
-// snapshot, file replacement, and config restoration are one alias operation.
-func (s *Server) installDexPackageUnderOperation(path, expectedName string, expectation moduleInstallExpectation) (installOutcome, error) {
-	return s.installDexPackageUnderOperationContext(context.Background(), path, expectedName, expectation)
-}
-
 func (s *Server) installDexPackageUnderOperationContext(ctx context.Context, path, expectedName string, expectation moduleInstallExpectation) (installOutcome, error) {
 	snapshot, err := s.snapshotDexPackage(path)
 	if err != nil {
@@ -662,10 +649,6 @@ func (s *Server) installDexPackageUnderOperationContext(ctx context.Context, pat
 		return installOutcome{}, err
 	}
 	return s.installVerifiedDexPackageLockedContext(ctx, snapshot.Path, hex.EncodeToString(snapshot.SHA256[:]), sigResult, manifest, expectation)
-}
-
-func (s *Server) installVerifiedDexPackageLocked(path, expectedSHA256 string, sigResult installer.SigResult, manifest *installer.Manifest, expectation moduleInstallExpectation) (out installOutcome, err error) {
-	return s.installVerifiedDexPackageLockedContext(context.Background(), path, expectedSHA256, sigResult, manifest, expectation)
 }
 
 func (s *Server) installVerifiedDexPackageLockedContext(ctx context.Context, path, expectedSHA256 string, sigResult installer.SigResult, manifest *installer.Manifest, expectation moduleInstallExpectation) (out installOutcome, err error) {
@@ -964,6 +947,14 @@ func (s *Server) installVerifiedDexPackageLockedContext(ctx context.Context, pat
 	if err := s.enforceAliasOwnership(manifest.Name, sigResult, evidence, true, expectation.archivedActivation); err != nil {
 		return installOutcome{}, err
 	}
+	if err := s.moduleNamespaces.claim(manifest.Name, sigResult.AuthorKey, s.livePublisherKey(manifest.Name)); err != nil {
+		return installOutcome{}, err
+	}
+	space := s.moduleNamespaces.of(manifest.Name, sigResult.AuthorKey)
+	stateReturned, stateErr := tx.RestoreRuntimeState(s.moduleKeptStateDir(space))
+	if stateErr != nil {
+		log.Printf("Warning: the files %q kept when it was removed stay in %s: %v", manifest.Name, s.moduleKeptStateDir(space), stateErr)
+	}
 	if accountContinuity && !publisherTakeover {
 		// Runtime state crosses between exactly these two keys.
 		if err := tx.AllowPublisherContinuity(evidence.installedKey, sigResult.AuthorKey); err != nil {
@@ -1032,6 +1023,11 @@ func (s *Server) installVerifiedDexPackageLockedContext(ctx context.Context, pat
 	}
 	tx.Commit()
 	lineageCommitted = true
+	if stateReturned {
+		if err := s.forgetKeptState(space); err != nil {
+			log.Printf("Warning: the returned files of %q could not be cleared: %v", manifest.Name, err)
+		}
+	}
 	if busIdentityRotation != nil {
 		busIdentityRotation.Commit()
 		busIdentityCommitted = true
@@ -1327,14 +1323,10 @@ func (s *Server) multistorAppsDir() string {
 }
 
 func (s *Server) installedAppsDir() string {
-	// Installed package payloads deliberately stay in the portable multistor
-	// beside the executable. Existing Multidex installations have always kept
-	// their Library here, and moving only the runtime tree into the per-install
-	// security namespace made an upgrade look like a clean installation. The
-	// executable boundary is still fail-closed: every managed tree is verified
-	// against its package signature and protected activation receipt before it
-	// can run or serve an active document. Secrets, grants, identities and those
-	// receipts remain in the protected per-user namespace.
+	// Installed packages stay in the portable multistor beside the executable.
+	// Every managed tree is verified against its package signature and protected
+	// activation receipt before it can run or serve an active document. Secrets,
+	// grants, identities and those receipts are in the protected namespace.
 	return filepath.Join(s.multistorAppsDir(), "installed")
 }
 
@@ -1342,26 +1334,23 @@ func (s *Server) installedAppsDir() string {
 // installed packages and version archives, but outside the signed installed
 // payload, so module upgrades preserve databases and user configuration.
 func (s *Server) moduleDataDir(name string) string {
+	return filepath.Join(s.moduleDataRoot(), s.moduleNamespace(name))
+}
+
+func (s *Server) moduleDataRoot() string {
 	if s.portableAppsRoot != "" {
-		return filepath.Join(s.portableAppsRoot, "data", name)
+		return filepath.Join(s.portableAppsRoot, "data")
 	}
-	return filepath.Join(s.securityDir, "app-data", name)
+	return filepath.Join(s.securityDir, "app-data")
 }
 
 // moduleRuntimeDir is disposable process state: caches, temporary files and
 // other data that a cleanup may remove without losing user-owned information.
 func (s *Server) moduleRuntimeDir(name string) string {
 	if s.portableAppsRoot != "" {
-		return filepath.Join(filepath.Dir(s.portableAppsRoot), "runtime", "apps", name)
+		return filepath.Join(filepath.Dir(s.portableAppsRoot), "runtime", "apps", s.moduleNamespace(name))
 	}
-	return filepath.Join(s.securityDir, "app-runtime", name)
-}
-
-// moduleStateDir is the compatibility spelling first consumed by native
-// modules. State was never released by the host before the data/runtime split,
-// so it aliases durable data rather than the disposable runtime namespace.
-func (s *Server) moduleStateDir(name string) string {
-	return s.moduleDataDir(name)
+	return filepath.Join(s.securityDir, "app-runtime", s.moduleNamespace(name))
 }
 
 func (s *Server) moduleStorageEnvironment(name string) map[string]string {
@@ -1765,7 +1754,16 @@ func (s *Server) sanitizeDexusProxyRequest(r *http.Request) *http.Request {
 	return req
 }
 
-func stripDexusResponseSetCookies(headers http.Header, allowModuleCookies bool) {
+// dropOriginWideHeaders removes what would change the whole origin the answer
+// is served from: its storage, its transport and its error reports.
+func dropOriginWideHeaders(headers http.Header) {
+	for _, name := range []string{"Alt-Svc", "Clear-Site-Data", "NEL", "Report-To", "Reporting-Endpoints", "Strict-Transport-Security"} {
+		headers.Del(name)
+	}
+}
+
+func stripModuleResponseHeaders(headers http.Header, allowModuleCookies bool) {
+	dropOriginWideHeaders(headers)
 	if !allowModuleCookies {
 		headers.Del("Set-Cookie")
 		headers.Del("Set-Cookie2")
@@ -1801,7 +1799,7 @@ type dexusCookieFilterWriter struct {
 
 func (w *dexusCookieFilterWriter) WriteHeader(code int) {
 	if !w.wroteHeader {
-		stripDexusResponseSetCookies(w.Header(), w.allowModuleCookies)
+		stripModuleResponseHeaders(w.Header(), w.allowModuleCookies)
 		w.wroteHeader = true
 	}
 	w.ResponseWriter.WriteHeader(code)
@@ -1902,7 +1900,7 @@ func (s *Server) handleDexusRoute(w http.ResponseWriter, r *http.Request) {
 	for header, values := range capture.Header() {
 		w.Header()[header] = append([]string(nil), values...)
 	}
-	stripDexusResponseSetCookies(w.Header(), s.directAppModuleHost(r, name))
+	stripModuleResponseHeaders(w.Header(), s.directAppModuleHost(r, name))
 	// Upstream native modules cannot weaken the frame boundary or trigger an
 	// out-of-band HTTP Refresh navigation after the redirect check above.
 	w.Header().Del("Refresh")
@@ -1938,12 +1936,6 @@ func (s *Server) moduleDocumentRequest(r *http.Request) bool {
 func requestIsModuleServiceWorker(r *http.Request) bool {
 	return strings.EqualFold(strings.TrimSpace(r.Header.Get("Service-Worker")), "script") ||
 		strings.EqualFold(strings.TrimSpace(r.Header.Get("Sec-Fetch-Dest")), "serviceworker")
-}
-
-func (s *Server) acquireStaticServe(name string) (func(), bool) {
-	s.staticServeMu.Lock()
-	defer s.staticServeMu.Unlock()
-	return s.acquireStaticServeLocked(name)
 }
 
 func (s *Server) acquireStaticServeLocked(name string) (func(), bool) {
@@ -2339,16 +2331,28 @@ func (s *Server) appDocumentPrelude(name, token string, debug bool) string {
 }
 
 // injectAfterHead places a prelude immediately inside <head> so it runs before
-// the app's own scripts; documents without a head get it up front.
-func injectAfterHead(html, prelude string) string {
-	lower := strings.ToLower(html)
-	if head := strings.Index(lower, "<head"); head >= 0 {
-		if end := strings.Index(lower[head:], ">"); end >= 0 {
-			at := head + end + 1
-			return html[:at] + prelude + html[at:]
+// the app's own scripts. A document without a head gets it before its content,
+// but after the doctype, which must come first.
+func injectAfterHead(document, prelude string) string {
+	tokens, read, at := html.NewTokenizer(strings.NewReader(document)), 0, 0
+	for inHead := false; !inHead; {
+		kind := tokens.Next()
+		raw := string(tokens.Raw())
+		read += len(raw)
+		if kind == html.CommentToken || kind == html.TextToken && strings.Trim(raw, "\ufeff \t\r\n\f") == "" {
+			continue
 		}
+		name := ""
+		if kind == html.StartTagToken {
+			tag, _ := tokens.TagName()
+			name = string(tag)
+		}
+		if inHead = name == "head"; !inHead && name != "html" && kind != html.DoctypeToken {
+			break
+		}
+		at = read
 	}
-	return prelude + html
+	return document[:at] + prelude + document[at:]
 }
 
 func (s *Server) registerOrUpdateModule(result *installer.Result) error {
@@ -2370,13 +2374,10 @@ func (s *Server) registerOrUpdateModule(result *installer.Result) error {
 	if !strings.Contains(err.Error(), "already registered") {
 		return fmt.Errorf("register module: %w", err)
 	}
-	// An upgrade replaces the package, not the installation's own settings.
-	// Autostart and parameters are the user's choice — the manifest only seeds
-	// them at first registration (RegisterModule above). Rebuilding the config
-	// from the manifest reset the autostart checkbox and erased parameters on
-	// every reinstall, so the flag looked like it never stuck: agent edits and
-	// store updates reinstall constantly. Args, env and secrets survive as nil
-	// (dexus keeps the stored launch profile when an update omits them).
+	// An upgrade replaces the package, not the installation's own settings:
+	// autostart and parameters are the user's choice, and the manifest only seeds
+	// them at first registration (RegisterModule above). Args, env and secrets
+	// are nil here, so dexus keeps the stored launch profile.
 	cfg := dexussrv.ModuleConfig{
 		Command:       result.Command,
 		CommandArgs:   commandArgs,
@@ -2744,7 +2745,7 @@ func (s *Server) handleUninstallModule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := r.PathValue("name")
-	if !validModuleAlias(name) {
+	if !validModuleAlias(name) || isReservedPlatformModuleName(name) {
 		jsonErr(w, "invalid module name", http.StatusBadRequest)
 		return
 	}
@@ -2784,7 +2785,8 @@ func (s *Server) handleUninstallModule(w http.ResponseWriter, r *http.Request) {
 			jsonOK(w, map[string]string{"message": "uninstalled"})
 			return
 		}
-		if deleteData {
+		_, err = os.Lstat(filepath.Join(s.installedAppsDir(), name))
+		if deleteData || errors.Is(err, os.ErrNotExist) {
 			// A stale registry is not authority to erase retained data. Only a
 			// live registration (with its lifecycle lease) or an existing durable
 			// uninstall intent can authorize the destructive choice.
@@ -3057,6 +3059,11 @@ func (s *Server) finalizeModuleUninstallState(name string) error {
 		}
 		rotation.Commit()
 	}
+	if key := s.livePublisherKey(name); key != "" {
+		if err := s.moduleNamespaces.retire(name, key); err != nil {
+			return err
+		}
+	}
 	if s.moduleLineages != nil {
 		if _, err := s.moduleLineages.rotateForUninstall(name); err != nil {
 			return fmt.Errorf("persist isolated origin rotation: %w", err)
@@ -3100,7 +3107,7 @@ func (s *Server) finalizeModuleUninstallState(name string) error {
 	s.moduleDates.forget(name)
 	s.invalidateProductsCache()
 	s.notifyMCPListChanged()
-	return s.finalizeModuleDataDeletion(name)
+	return s.finalizeModuleData(name)
 }
 
 func (s *Server) publishModuleUninstalled(name string) {

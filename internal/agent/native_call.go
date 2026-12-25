@@ -388,7 +388,7 @@ func (c *nativeCall) addHostUpdates() error {
 	// A session that started under an earlier Multidex root keeps its own
 	// system text and continues. The complete current system reaches it once
 	// as an update, and again whenever a compaction may have dropped that
-	// update; a quota retry stays an immutable packet (FLW-05).
+	// update; a quota retry stays an immutable packet.
 	c.rootUpdate = c.stableHostRoot && c.quotaPlan == nil && c.blocker == "" && staleNativeRoot(c.binding.HostRoot) &&
 		(c.binding.HostRoot.DeliveredRootVersion != rootVersion || c.binding.HostRoot.Refresh || c.reanchor || compacted)
 	if c.reanchor && c.origin == nil && !c.rootUpdate {

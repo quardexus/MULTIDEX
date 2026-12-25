@@ -760,7 +760,7 @@ func (s *Service) workerChildView(record workerRecord) (WorkerView, bool, error)
 	if record.Request.ToolScope == workerToolScopeAgent {
 		expectedKind, expectedMode, expectedSystem = "subagent", record.ChildMode, record.ChildSystem
 		// A pinned child runs under the current root of its pinned flow, as
-		// every pinned conversation does (FLW-05): its flow binds it, not the
+		// every pinned conversation does: its flow binds it, not the
 		// system text saved with the job or the child.
 		systemBound = record.ChildFlow == nil
 	}

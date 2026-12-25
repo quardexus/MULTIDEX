@@ -1320,7 +1320,7 @@ func (s *Service) restoreContextCheckpoint(parent *conversation) error {
 		return fmt.Errorf("context checkpoint %q parent step differs", record.View.ID)
 	}
 	// The job record carries the worker's result; its child session may never
-	// have been written (CTX-05). A record retired since activation leaves the
+	// have been written. A record retired since activation leaves the
 	// sealed checkpoint as its own evidence; a damaged record or child disables
 	// the checkpoint and keeps the full history.
 	job, err := s.GetJob(id, record.View.WorkerJobID)

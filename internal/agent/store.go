@@ -400,7 +400,7 @@ func validSessionMeta(meta sessionMeta) bool {
 		return false
 	}
 	// A pinned conversation is validated by its pin. Its saved system text is
-	// not: it runs under the current root rendered from the pin (FLW-05).
+	// not: it runs under the current root rendered from the pin.
 	if meta.Flow != nil && (systemWorker(meta) || validateFlowPin(*meta.Flow) != nil || meta.Mode != meta.Flow.Profile.Mode) {
 		return false
 	}

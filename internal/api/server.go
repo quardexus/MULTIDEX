@@ -57,6 +57,7 @@ type Server struct {
 	store                      *qboxstore.Store
 	identity                   *qsign.Identity
 	peers                      *peerRegistry
+	peerRequests               peerRequests
 	authors                    *authorRegistry
 	sources                    *sourceRegistry
 	conversations              *agent.Service
@@ -155,6 +156,7 @@ type Server struct {
 	// handler admission and the transport-bound final identity/grant verdict.
 	providerBeforeTransport func()
 	moduleLineages          *moduleLineageStore
+	moduleNamespaces        *moduleNamespaces
 	moduleDates             *moduleDateStore
 	standaloneApprovals     *standaloneApprovalStore
 	staticServeMu           sync.Mutex
@@ -168,9 +170,9 @@ type Server struct {
 
 	// cfgMu guards every runtime access to s.cfg that has a writer — the
 	// SharedApps map, the mutable scalar settings, and every cfg.Save()
-	// (Save marshals all fields and rewrites multidex.json). It is a leaf
-	// lock: taking it while holding s.mu is fine, taking any other lock
-	// while holding it is not.
+	// (Save marshals all fields and rewrites multidex.json). It may be taken
+	// while holding s.mu. Under it only the frame locks (frameMu and
+	// nativeWindowMu) are taken, which never wait for it.
 	cfgMu sync.RWMutex
 
 	// adminSessions maps issued browser session ids to their creation time.
@@ -327,9 +329,7 @@ const productsFirstScanGrace = 400 * time.Millisecond
 // Only a *missing* list is waited for, and only for productsFirstScanGrace: a
 // local store answers well inside it, so a caller that just installed or
 // archived something reads its own write, while a slow share falls through to an
-// undecorated answer and decorates on a later poll. Waiting without that bound
-// is what used to cost the whole startup spinner; not waiting at all cost
-// read-after-write on install.
+// undecorated answer and decorates on a later poll.
 func (s *Server) cachedProducts() ([]qboxstore.Product, error) {
 	s.productsMu.Lock()
 	missing := s.productsCache == nil
@@ -698,6 +698,10 @@ func NewServer(cfg *config.Config, webFS fs.FS, options ...ServerOption) (*Serve
 	if err != nil {
 		return nil, fmt.Errorf("load module origin lineages: %w", err)
 	}
+	namespaces, err := openStateFile(filepath.Join(securityDir, "module-namespaces.json"), openModuleNamespaces)
+	if err != nil {
+		log.Printf("Warning: apps cannot be installed until the next start: %v", err)
+	}
 	standaloneApprovals, err := openStandaloneApprovalStore(filepath.Join(securityDir, "standalone-module-approvals.json"))
 	if err != nil {
 		return nil, fmt.Errorf("load standalone module approvals: %w", err)
@@ -735,6 +739,7 @@ func NewServer(cfg *config.Config, webFS fs.FS, options ...ServerOption) (*Serve
 		providerQuotas:             providerQuotas,
 		providerQuotaPath:          providerQuotaPath,
 		moduleLineages:             moduleLineages,
+		moduleNamespaces:           namespaces,
 		moduleDates:                openModuleDateStore(filepath.Join(securityDir, "module-install-dates.json")),
 		standaloneApprovals:        standaloneApprovals,
 		mcpSessions:                make(map[string]*mcpSession),
@@ -766,11 +771,7 @@ func NewServer(cfg *config.Config, webFS fs.FS, options ...ServerOption) (*Serve
 		// directory name prevent the whole service from starting.
 		log.Printf("Warning: could not fully restore interrupted module removals: %v", err)
 	}
-	for _, module := range s.dexus.ListModules() {
-		if err := s.restoreInterruptedInstall(module.Name); err != nil {
-			log.Printf("Warning: could not %v", err)
-		}
-	}
+	s.restoreInterruptedInstalls()
 	s.appRegistry = appbus.NewRegistry(func(app, transport string) (bool, string) {
 		if app == "providers" || app == "cron" || app == "mdx" || app == "plexus" {
 			return true, ""
@@ -856,19 +857,10 @@ func NewServer(cfg *config.Config, webFS fs.FS, options ...ServerOption) (*Serve
 			return nil, fmt.Errorf("initialize app bus: %w", err)
 		}
 	}
-	if err := finalizeStagedModuleRemovals(s.installedAppsDir(), s.securityDir, s.dexus.ListModules(), s.finalizeModuleUninstallState); err != nil {
-		// The marker stays and keeps its module closed; a reinstall or the next
-		// start tries again.
-		log.Printf("Warning: an interrupted uninstall is not finished: %v", err)
-	}
 	legacyBootstrapAliases, err = s.extendPortableRuntimeCompatibilitySet(legacyBootstrapAliases)
 	if err != nil {
 		return nil, fmt.Errorf("extend protected-runtime compatibility set: %w", err)
 	}
-	// Warm the archived-products cache only after interrupted uninstalls have
-	// removed stale sharing state; no deleted archive can enter the first cache.
-	s.warmProductsCache()
-
 	if err := s.initProviders(); err != nil {
 		return nil, err
 	}
@@ -881,6 +873,15 @@ func NewServer(cfg *config.Config, webFS fs.FS, options ...ServerOption) (*Serve
 	}
 
 	s.initConversations()
+	// Schedules and conversations are part of what an uninstall removes.
+	if err := finalizeStagedModuleRemovals(s.installedAppsDir(), s.securityDir, s.dexus.ListModules(), s.finalizeModuleUninstallState); err != nil {
+		// The marker stays and keeps its module closed; a reinstall or the next
+		// start tries again.
+		log.Printf("Warning: an interrupted uninstall is not finished: %v", err)
+	}
+	// Warm the archived-products cache only after interrupted uninstalls have
+	// removed stale sharing state; no deleted archive can enter the first cache.
+	s.warmProductsCache()
 	s.plexus = newPlexusLayer(s)
 	s.profileAuth.onTitles = s.plexus.review
 	s.mux = http.NewServeMux()
@@ -1044,12 +1045,6 @@ func (s *Server) startupVerificationState() startupVerificationState {
 	s.verifyMu.Lock()
 	defer s.verifyMu.Unlock()
 	return startupVerificationState{Running: s.verifyRunning, Autostart: s.verifyAutostart}
-}
-
-func (s *Server) startupVerifyRunning() bool {
-	s.verifyMu.Lock()
-	defer s.verifyMu.Unlock()
-	return s.verifyRunning
 }
 
 // validateManagedModulePayload refreshes signed-package identity at every

@@ -13,13 +13,14 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
-	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/big"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -138,27 +139,28 @@ func Verify(pubB64 string, msg []byte, sigB64 string) bool {
 	return ed25519.Verify(pub, msg, sig)
 }
 
-// SAS derives a Short Authentication String from two public keys. It is
-// symmetric (the inputs are sorted) so both peers compute the same code and can
-// read it to each other to detect a man-in-the-middle during pairing.
+// SAS derives the pairing code of two public keys. It is symmetric (the inputs
+// are sorted) so both peers compute the same code and can read it to each other
+// to detect a man-in-the-middle during pairing.
 //
-// The code carries ~40 bits (12 digits, grouped) so a MITM cannot grind a key
-// pair to a matching code cheaply. For the strongest assurance, peers can also
-// compare full fingerprints — a second-preimage on a fingerprint is infeasible,
-// whereas the pairwise SAS only resists collision.
+// Its 30 digits carry almost 100 bits: whoever sits in the middle can try own
+// keys against both sides, so a short code could be matched by search.
 func SAS(a, b ed25519.PublicKey) string {
 	first, second := a, b
 	if subtle.ConstantTimeCompare(a, b) != 1 && lexLess(b, a) {
 		first, second = b, a
 	}
 	h := sha256.New()
-	h.Write([]byte("qsign.sas.v1"))
+	h.Write([]byte("qsign.sas.v2"))
 	h.Write(first)
 	h.Write(second)
-	sum := h.Sum(nil)
-	n := binary.BigEndian.Uint64(sum[:8]) % 1_000_000_000_000 // 12 decimal digits
-	s := fmt.Sprintf("%012d", n)
-	return s[0:4] + "-" + s[4:8] + "-" + s[8:12]
+	limit := new(big.Int).Exp(big.NewInt(10), big.NewInt(30), nil)
+	digits := fmt.Sprintf("%030d", new(big.Int).Mod(new(big.Int).SetBytes(h.Sum(nil)), limit))
+	groups := make([]string, 0, 6)
+	for group := range slices.Chunk([]byte(digits), 5) {
+		groups = append(groups, string(group))
+	}
+	return strings.Join(groups, "-")
 }
 
 func lexLess(a, b []byte) bool {
@@ -219,6 +221,7 @@ const (
 	HeaderPubkey    = "X-Qdex-Pubkey"
 	HeaderTimestamp = "X-Qdex-Timestamp"
 	HeaderSignature = "X-Qdex-Signature"
+	HeaderRequest   = "X-Qdex-Request"
 
 	// MaxClockSkew bounds how stale a signed response may be, blocking replay.
 	MaxClockSkew = 5 * time.Minute
@@ -231,6 +234,16 @@ func bodyDigestInput(path, timestamp string, body []byte) []byte {
 	sum := sha256.Sum256(body)
 	return []byte(hex.EncodeToString(sum[:]) + "\n" + timestamp + "\n" + path)
 }
+
+// CallPath is what a request to one device is signed over instead of the bare
+// path: with the receiver and an id in it nobody can pass the request on to
+// another device or send it twice.
+func CallPath(path, receiver, request string) string {
+	return path + "\nto=" + receiver + "\nrequest=" + request
+}
+
+// AnswerPath is what the answer to that very request is signed over.
+func AnswerPath(path, request string) string { return path + "\nanswer=" + request }
 
 // SignBody signs an HTTP response body and returns the header values to attach.
 func (id *Identity) SignBody(path string, body []byte, now time.Time) (pub, timestamp, sig string) {

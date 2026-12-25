@@ -26,6 +26,8 @@ provider `proxy_base` as `/v1/providers/<id>`. Both `/api/v1/` and `/api/v1.0/`
 return the current list of contracts and `/api/v1/providers/<id>`. Internal
 validation always uses the current representation. Signature verification and
 signed responses bind the path the peer actually sent, before alias dispatch.
+A signed request also names its receiver and an id of its own, and the answer
+names that request: neither can be passed on to another device or used twice.
 Outgoing peer actions choose a compatible address using read-only discovery;
 an error, timeout or redirect never causes that action to be sent to a second
 address.
@@ -225,10 +227,9 @@ For app-to-app calls, add the exact dependency to the caller's declaration:
 
 Platform AI providers and module-owned AI instructions use the reserved
 `providers` target.
-Remote applications use `peer:<alias>/app:<name>` in the SDK and
-`<alias>:<name>.<tool>` in the panel agent. A module reaches a paired device
-only after the user allowed that device, application and tool; the first call
-answers `not_granted` and opens the request.
+Remote applications use `peer:<alias>/app:<name>` in the SDK. A module reaches
+a paired device only after the user allowed that device, application and tool;
+the first call answers `not_granted` and opens the request.
 
 `meta.dedup_key` names one operation for five minutes: a repeat with the same
 arguments returns the saved answer, a repeat with other arguments is refused

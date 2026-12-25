@@ -52,18 +52,25 @@ func (x *plexusExports) clear() {
 	}
 }
 
+func (x *plexusExports) expire() {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	for old, e := range x.list {
+		if !time.Now().Before(e.Until) {
+			_ = e.close()
+			delete(x.list, old)
+		}
+	}
+}
+
 func (x *plexusExports) add(sum, path string, closer func() error) {
+	x.expire()
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	if x.list == nil {
 		x.list = map[string]*plexusExport{}
 	}
-	for old, e := range x.list {
-		if time.Now().After(e.Until) {
-			_ = e.close()
-			delete(x.list, old)
-		}
-	}
+	time.AfterFunc(plexusExportTTL, x.expire)
 	if old := x.list[sum]; old != nil {
 		_ = closer()
 		old.Until = time.Now().Add(plexusExportTTL)

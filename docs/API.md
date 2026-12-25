@@ -87,6 +87,7 @@ This document catalogs the HTTP endpoints, Server-Sent Events (SSE) streams, MCP
 | `POST` | `/api/v1/modules/{name}/stop` | Stop a running module (process tree or container) |
 | `PUT` | `/api/v1/modules/{name}/autostart` | Toggle module autostart on engine startup |
 | `GET` | `/api/v1/modules/{name}/logs` | Fetch captured stdout/stderr logs for a module |
+| `GET` | `/api/v1/modules/{name}/console` | Tell whether the module has a console interface of its own and how to open it |
 | `GET` | `/api/v1/modules/{name}/config` | Read module launch config (command, args, working dir, env, secret-env key names only) |
 | `PUT` | `/api/v1/modules/{name}/config` | Update module launch config and write-only secret environment variables |
 | `GET` | `/api/v1/modules/{name}/execution` | Inspect available packaged execution targets (native/Docker) and active target |

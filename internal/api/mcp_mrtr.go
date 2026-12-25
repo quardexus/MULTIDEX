@@ -790,10 +790,6 @@ func mcpPlanChoiceMessageForProvider(plan mcpPlanInput, variantProviderID string
 	return "Choose the build environment and target settings for this project. " + safetyNotice
 }
 
-func mcpPlanChoiceSchema(plan mcpPlanInput) (map[string]interface{}, error) {
-	return mcpPlanChoiceSchemaForProvider(plan, "")
-}
-
 // mcpInterfacesProperty stands beside the stack: only a backend stack can have a
 // console client. One plain choice, so that every client can draw it.
 func mcpInterfacesProperty(plan mcpPlanInput) map[string]interface{} {

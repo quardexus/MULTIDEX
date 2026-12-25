@@ -481,9 +481,8 @@ func (s *Server) refreshScheduledFrame(app string) {
 // waitTargetReady blocks until this tick's target can actually take the call.
 // Native registry availability can flip to "running" as soon as the module
 // process is spawned, before it binds its port; dispatching at that moment
-// dials an unbound loopback port and fails as transport_error in 0 ms (P07
-// cold start). The wait therefore also requires one successful connection to
-// the native port. Nothing is dispatched here, so waiting longer never repeats
+// dials an unbound loopback port and fails as transport_error in 0 ms. The
+// wait therefore also requires one successful connection to the native port. Nothing is dispatched here, so waiting longer never repeats
 // a write; the caller's deadline turns a port that never opens into the
 // distinguishable start_not_ready outcome.
 func (c *moduleCron) waitTargetReady(ctx context.Context, app, tool string) error {

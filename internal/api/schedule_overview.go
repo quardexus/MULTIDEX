@@ -100,6 +100,7 @@ func (s *Server) handleScheduleOverview(w http.ResponseWriter, r *http.Request) 
 				SessionID: job.SessionID, SessionTitle: view.Title, Title: job.Title,
 				Schedule: job.Schedule, Timezone: "UTC", Enabled: job.Enabled, NextRun: overviewTime(job.NextRun),
 				LastRun: job.LastRun, LastState: job.LastState, Exhausted: job.Exhausted}
+			item.Owner.ID = namespaceApp(item.Owner.ID)
 			if c.service != nil && job.LastRequestID != "" {
 				if receipt, err := c.service.FindRequest(job.SessionID, job.LastRequestID); err == nil {
 					item.LastState = receipt.State

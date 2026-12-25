@@ -8,9 +8,9 @@
 package api
 
 import (
-	"crypto/ed25519"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"sync"
@@ -168,11 +168,6 @@ func (r *peerRegistry) withPaired(fingerprint string, action func() error) (bool
 	return true, nil
 }
 
-func (r *peerRegistry) remove(fingerprint string) error {
-	_, err := r.removeWith(fingerprint, nil)
-	return err
-}
-
 // removeWith holds the peer registry lock while beforeRemove durably revokes
 // the peer's grants, so a concurrent peer export PUT cannot recreate an orphan
 // grant between revocation and removal.
@@ -259,15 +254,6 @@ func (s *Server) verifyPeerSignature(base, subPath string, body []byte, hdr http
 
 // ── Pairing handlers ─────────────────────────────────────────────────────────
 
-// pairingCode is the short authentication string of this node and a peer,
-// empty while the node key cannot be opened here.
-func (s *Server) pairingCode(peer ed25519.PublicKey) string {
-	if s.identity == nil {
-		return ""
-	}
-	return qsign.SAS(s.identity.Public(), peer)
-}
-
 func (s *Server) handleListPeers(w http.ResponseWriter, r *http.Request) {
 	self := map[string]string{"name": s.peerName()}
 	if s.identity != nil {
@@ -284,6 +270,9 @@ func (s *Server) handleListPeers(w http.ResponseWriter, r *http.Request) {
 // handlePairPeer fetches a peer's self-signed identity and returns the SAS both
 // sides can read aloud. It does not persist anything — the human confirms first.
 func (s *Server) handlePairPeer(w http.ResponseWriter, r *http.Request) {
+	if s.nodeKeyUnavailable(w) {
+		return
+	}
 	var body struct {
 		URL string `json:"url"`
 	}
@@ -334,12 +323,15 @@ func (s *Server) handlePairPeer(w http.ResponseWriter, r *http.Request) {
 		"name":        ident.Name,
 		"pubkey":      ident.Pubkey,
 		"fingerprint": qsign.Fingerprint(peerPub),
-		"sas":         s.pairingCode(peerPub),
+		"sas":         qsign.SAS(s.identity.Public(), peerPub),
 	})
 }
 
 // handleConfirmPeer persists a peer after the human has compared the SAS.
 func (s *Server) handleConfirmPeer(w http.ResponseWriter, r *http.Request) {
+	if s.nodeKeyUnavailable(w) {
+		return
+	}
 	var body struct {
 		URL    string `json:"url"`
 		Name   string `json:"name"`
@@ -387,6 +379,11 @@ func (s *Server) handleConfirmPeer(w http.ResponseWriter, r *http.Request) {
 	}
 	if base != "" {
 		peer.URLs = []string{base}
+	}
+	// Calls find a device by its name, so two devices cannot share one.
+	if other, taken := s.resolveTrustedPeer(peer.Name); taken && other.Fingerprint != peer.Fingerprint {
+		jsonErr(w, fmt.Sprintf("another paired device is already called %q; remove it or choose another name", peer.Name), http.StatusConflict)
+		return
 	}
 	if known, paired := s.resolveTrustedPeer(peer.Fingerprint); s.appBus != nil && (!paired || known.Name != peer.Name) {
 		// Another device may have had this name: its permissions are not inherited.

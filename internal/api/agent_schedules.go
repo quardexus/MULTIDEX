@@ -173,7 +173,7 @@ func loadAgentSchedules(path string, service *agent.Service) (*agentSchedules, e
 	return c, nil
 }
 
-func openAgentSchedules(path string, service *agent.Service, installed ...func(app string) bool) (*agentSchedules, error) {
+func openAgentSchedules(path string, service *agent.Service, installed ...func(owner string) bool) (*agentSchedules, error) {
 	c, err := loadAgentSchedules(path, service)
 	if err != nil {
 		return nil, err
@@ -186,7 +186,7 @@ func openAgentSchedules(path string, service *agent.Service, installed ...func(a
 }
 
 // disableOrphans switches off the schedules a removed module left behind.
-func (c *agentSchedules) disableOrphans(installed func(app string) bool) {
+func (c *agentSchedules) disableOrphans(installed func(owner string) bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	changed := false
@@ -196,7 +196,7 @@ func (c *agentSchedules) disableOrphans(installed func(app string) bool) {
 			continue
 		}
 		job.Enabled, job.Pending, job.LastState = false, nil, "error"
-		job.LastError = fmt.Sprintf("the application %q is not installed", owner.ID)
+		job.LastError = fmt.Sprintf("the application %q is not installed", namespaceApp(owner.ID))
 		c.jobs[key], changed = job, true
 	}
 	if changed {
@@ -752,7 +752,7 @@ func (s *Server) retireApplicationAgents(name string) error {
 	if s.conversations == nil {
 		return nil
 	}
-	owner := agent.AgentOwner{Kind: "app", ID: name}
+	owner := s.appAgentOwner(name)
 	if s.agentSchedules != nil {
 		if err := s.agentSchedules.removeOwner(owner); err != nil {
 			return err

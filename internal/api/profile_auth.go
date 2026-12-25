@@ -1542,11 +1542,6 @@ func (m *profileAuthManager) invitePolicy() (enabled bool, required bool) {
 	return m.invitesEnabled, m.inviteRequired
 }
 
-// ensureFreshSession refreshes the access token when it is missing or about to expire, or always when forced.
-func (m *profileAuthManager) ensureFreshSession(ctx context.Context, force bool) {
-	m.refreshSession(ctx, refreshOptions{force: force})
-}
-
 func (m *profileAuthManager) ensureFreshSessionForLifecycle(ctx context.Context, origin accountLifecycle, force bool) {
 	o := origin
 	m.refreshSession(ctx, refreshOptions{force: force, onlyAccount: &o})

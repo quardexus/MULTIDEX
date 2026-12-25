@@ -101,6 +101,8 @@ func (s *Server) handleDeleteModuleVersion(w http.ResponseWriter, r *http.Reques
 	jsonOK(w, response)
 }
 
+const deletedVersionPrefix = ".deleted-version-"
+
 type archivedVersionPath struct {
 	parent *os.Root
 	name   string
@@ -176,7 +178,7 @@ func stageArchivedModuleVersion(archive, name, version string, selectedChannels 
 	}
 	for index := range removal.paths {
 		path := &removal.paths[index]
-		staged := ".deleted-version-" + rand.Text()
+		staged := deletedVersionPrefix + rand.Text()
 		if err := path.parent.Rename(path.name, staged); err != nil {
 			return nil, err
 		}

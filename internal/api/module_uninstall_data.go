@@ -7,11 +7,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 
+	"github.com/quardexus/multidex/internal/installer"
 	"github.com/quardexus/multidex/internal/securematerial"
 )
 
@@ -53,10 +56,11 @@ func (r *moduleRemoval) authorizeDataDeletion() error {
 	return securematerial.WriteRecord(r.markerPath, raw, maxModuleRemovalMarkerBytes)
 }
 
-// The marker survives a partial deletion and blocks reinstall until recovery
-// finishes. Data is touched only after durable unregister; rollback never
-// deletes it. No caller-supplied path is accepted.
-func (s *Server) finalizeModuleDataDeletion(name string) error {
+// finalizeModuleData deletes what the app stored, or keeps the state files it
+// had in its own folder. The marker survives a partial deletion and blocks
+// reinstall until recovery finishes. Data is touched only after durable
+// unregister; rollback never deletes it. No caller-supplied path is accepted.
+func (s *Server) finalizeModuleData(name string) error {
 	entry, err := readStagedModuleRemoval(s.installedAppsDir(), s.securityDir, name)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -64,15 +68,28 @@ func (s *Server) finalizeModuleDataDeletion(name string) error {
 	if err != nil {
 		return err
 	}
+	space := s.moduleNamespace(name)
 	if !entry.deleteData {
-		return nil
+		if entry.payloadPath == "" {
+			return nil
+		}
+		err := installer.KeepRuntimeState(entry.payloadPath, name, s.moduleKeptStateDir(space))
+		var busy *fs.PathError
+		if err != nil && !errors.As(err, &busy) { // a damaged package tells nothing about its files
+			log.Printf("Warning: files inside the folder of %q are removed with it: %v", name, err)
+			return nil
+		}
+		return err
 	}
 	for _, dir := range []string{s.moduleDataDir(name), s.moduleRuntimeDir(name)} {
-		if err := removeOwnedModuleData(dir, name); err != nil {
+		if err := removeOwnedModuleData(dir, filepath.Base(dir)); err != nil {
 			return fmt.Errorf("remove module data: %w", err)
 		}
 	}
-	return nil
+	if err := errors.Join(s.forgetKeptState(space), s.deleteApplicationAgents(name)); err != nil {
+		return fmt.Errorf("remove module data: %w", err)
+	}
+	return s.moduleNamespaces.forget(name, space)
 }
 
 func removeOwnedModuleData(dir, name string) error {

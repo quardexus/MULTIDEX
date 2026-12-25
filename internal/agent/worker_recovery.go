@@ -664,8 +664,8 @@ func (s *Service) proveWorkerChild(record workerRecord, owner AgentOwner) error 
 
 // checkpointWorkerEvidence reads the child of a checkpoint's worker when one
 // was written and requires it to agree with the job record, so a damaged
-// child disables the checkpoint (CTX-05 @child-garbage). Without a child the
-// record alone is the evidence (CTX-05 @no-child).
+// child disables the checkpoint. Without a child the
+// record alone is the evidence.
 func (s *Service) checkpointWorkerEvidence(parentID, jobID string) error {
 	s.workers.mu.Lock()
 	entry := s.workers.jobs[jobID]
@@ -696,7 +696,7 @@ func (s *Service) checkpointWorkerEvidence(parentID, jobID string) error {
 
 // workerJobRemoved reports a job of which no record exists in a readable
 // journal, as after its record was retired. A checkpoint built on it then
-// stands on its own sealed evidence (CTX-05 @no-job).
+// stands on its own sealed evidence.
 func (s *Service) workerJobRemoved(parentID, jobID string) bool {
 	s.workers.mu.Lock()
 	defer s.workers.mu.Unlock()

@@ -184,4 +184,6 @@ lists their exact relative paths in `runtime.state_files`. This contract accepts
 regular data files only: no directories, globs, symlinks, scripts, executables,
 or DLLs. Multidex copies the declared files only from a valid package signed by
 the same author, rejects collisions with the new payload, and leaves the old
-installation untouched if a bounded, stable snapshot cannot be made.
+installation untouched if a bounded, stable snapshot cannot be made. An uninstall
+that keeps the data keeps these files too and returns them when a package of the
+same publisher is installed again.

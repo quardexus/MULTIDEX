@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -647,35 +648,78 @@ func installWorkingDirs(root *os.Root, limit int, prefixes ...string) ([]os.File
 	return found, nil
 }
 
+// InterruptedInstalls names the apps whose previous version an install left aside.
+func InterruptedInstalls(modulesDir string) ([]string, error) {
+	entries, err := os.ReadDir(modulesDir)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, entry := range entries {
+		if name, _, ok := strings.Cut(strings.TrimPrefix(entry.Name(), "."), backupDirInfix); ok && entry.IsDir() && !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	return names, nil
+}
+
 // RestoreInterruptedInstall puts back the app that an interrupted install moved
-// aside, when its signature is the one the host has on record. It reports
-// whether it did.
+// aside, when its signature is the one the host has on record. New files that
+// were already in place, but never got onto that record, give way to it. It
+// reports whether it did.
 func RestoreInterruptedInstall(modulesDir, name, authorKey string, revision [sha256.Size]byte) (bool, error) {
 	root, err := openExistingRootNoFollow(modulesDir)
 	if err != nil {
 		return false, err
 	}
 	defer root.Close()
-	if _, err := root.Lstat(name); !errors.Is(err, os.ErrNotExist) {
-		return false, err
-	}
 	backups, err := installWorkingDirs(root, 0, "."+name+backupDirInfix)
-	if err != nil {
+	if err != nil || len(backups) == 0 {
 		return false, err
 	}
-	expected := &installedFileExpectation{authorKey: authorKey, signatureDigest: revision}
-	for _, backup := range backups {
-		source, err := openPinnedChildRoot(root, backup.Name())
+	recorded := func(folder string) error {
+		source, err := openPinnedChildRoot(root, folder)
 		if err != nil {
-			continue
+			return err
 		}
-		_, err = readVerifiedInstalledFileRoot(source, "manifest.json", MaxManifestBytes, expected)
-		_ = source.Close()
-		if err != nil {
-			continue
-		}
-		if err := renameInstallPath(filepath.Join(modulesDir, backup.Name()), filepath.Join(modulesDir, name)); err != nil {
+		defer source.Close()
+		_, err = readVerifiedInstalledFileRoot(source, "manifest.json", MaxManifestBytes, &installedFileExpectation{authorKey: authorKey, signatureDigest: revision})
+		return err
+	}
+	unrecorded := ""
+	if _, err := root.Lstat(name); err == nil {
+		var unread *fs.PathError
+		if err := recorded(name); err == nil || errors.As(err, &unread) && !errors.Is(err, os.ErrNotExist) {
 			return false, err
+		}
+		unrecorded = name
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return false, err
+	}
+	live := filepath.Join(modulesDir, name)
+	for _, backup := range backups {
+		if recorded(backup.Name()) != nil {
+			continue
+		}
+		if unrecorded != "" {
+			aside, reserved, err := mkdirTempRoot(root, "."+name+stageDirInfix)
+			if err != nil {
+				return false, err
+			}
+			_ = reserved.Close()
+			if err := errors.Join(root.Remove(aside), renameInstallPath(live, filepath.Join(modulesDir, aside))); err != nil {
+				return false, err
+			}
+			unrecorded = aside
+		}
+		if err := renameInstallPath(filepath.Join(modulesDir, backup.Name()), live); err != nil {
+			if unrecorded != "" {
+				err = errors.Join(err, renameInstallPath(filepath.Join(modulesDir, unrecorded), live))
+			}
+			return false, err
+		}
+		if unrecorded != "" {
+			_ = removeTree(root, unrecorded) // what stays is swept with other old leftovers
 		}
 		return true, nil
 	}

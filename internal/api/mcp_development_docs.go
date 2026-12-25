@@ -65,12 +65,8 @@ func mcpDevelopmentResources() []map[string]interface{} {
 	return resources
 }
 
-// handled is false only outside this namespace. Unknown authoring URIs are
-// errors, never paths to files or implicit fallbacks to module capabilities.
-func mcpReadDevelopmentResource(uri string) (result interface{}, rpcErr *mcpRPCError, handled bool) {
-	return (*Server)(nil).mcpReadDevelopmentResource(uri)
-}
-
+// mcpReadDevelopmentResource answers for its own namespace: handled is false
+// only outside it. Unknown authoring URIs are errors, never paths to files.
 func (s *Server) mcpReadDevelopmentResource(uri string) (result interface{}, rpcErr *mcpRPCError, handled bool) {
 	if !strings.HasPrefix(uri, "mdx://development/") {
 		return nil, nil, false

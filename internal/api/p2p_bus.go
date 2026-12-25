@@ -6,12 +6,13 @@ package api
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
-	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/quardexus/multidex/internal/appbus"
@@ -30,11 +31,6 @@ type peerBusRequest struct {
 
 type peerBusRegistryRequest struct {
 	FromApp string `json:"from_app"`
-}
-
-type remoteApp struct {
-	Peer string     `json:"peer"`
-	App  appbus.App `json:"app"`
 }
 
 type peerExportTool struct {
@@ -189,11 +185,7 @@ func (s *Server) callRemoteApp(ctx context.Context, principal, peerAlias, app, t
 	if err != nil {
 		return peerFailure("internal", err.Error(), true)
 	}
-	req.Header.Set("Content-Type", "application/json")
-	pub, timestamp, signature := s.identity.SignBody(path, body, time.Now())
-	req.Header.Set(qsign.HeaderPubkey, pub)
-	req.Header.Set(qsign.HeaderTimestamp, timestamp)
-	req.Header.Set(qsign.HeaderSignature, signature)
+	answerPath := s.signPeerRequest(req, peer, path, body)
 	response, err := client.Do(req)
 	if err != nil {
 		return peerFailure("peer_unreachable", "peer request failed: "+err.Error(), false)
@@ -203,6 +195,10 @@ func (s *Server) callRemoteApp(ctx context.Context, principal, peerAlias, app, t
 	if err != nil || len(raw) > appbus.MaxResultBytes {
 		return peerFailure("transport_error", "peer response could not be read within limits", true)
 	}
+	if response.StatusCode == http.StatusUnauthorized {
+		return peerFailure("denied", "the paired device refused the signature of this request (signed path "+path+
+			"); both devices need the same version of Multidex", false)
+	}
 	if response.Header.Get(qsign.HeaderPubkey) != peer.Pubkey {
 		// A rejected or proxy-rewritten request answers unsigned, so name the
 		// status and the signed path: they are what tells an operator that the
@@ -210,7 +206,7 @@ func (s *Server) callRemoteApp(ctx context.Context, principal, peerAlias, app, t
 		return peerFailure("denied", "peer response signer differs from the paired key (HTTP "+
 			response.Status+", signed path "+path+")", false)
 	}
-	if _, err := qsign.VerifyBody(peer.Pubkey, path,
+	if _, err := qsign.VerifyBody(peer.Pubkey, answerPath,
 		response.Header.Get(qsign.HeaderTimestamp), response.Header.Get(qsign.HeaderSignature), raw, time.Now()); err != nil {
 		return peerFailure("denied", "peer response signature is invalid: "+err.Error(), false)
 	}
@@ -221,16 +217,51 @@ func (s *Server) callRemoteApp(ctx context.Context, principal, peerAlias, app, t
 	return result
 }
 
-func (s *Server) handlePeerBusCall(w http.ResponseWriter, r *http.Request) {
-	if s.nodeKeyUnavailable(w) {
-		return
+// signPeerRequest signs a request for one device and returns what its answer
+// must be signed over.
+func (s *Server) signPeerRequest(req *http.Request, peer trustedPeer, path string, body []byte) string {
+	request := rand.Text()
+	pub, timestamp, signature := s.identity.SignBody(qsign.CallPath(path, peer.Pubkey, request), body, time.Now())
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(qsign.HeaderPubkey, pub)
+	req.Header.Set(qsign.HeaderTimestamp, timestamp)
+	req.Header.Set(qsign.HeaderSignature, signature)
+	req.Header.Set(qsign.HeaderRequest, request)
+	return qsign.AnswerPath(path, request)
+}
+
+// peerRequests remembers the signed requests of the last minutes, so that one
+// of them is not carried out twice.
+type peerRequests struct {
+	mu   sync.Mutex
+	seen map[string]time.Time
+}
+
+func (p *peerRequests) first(request string, now time.Time) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for old, at := range p.seen {
+		if now.Sub(at) > 2*qsign.MaxClockSkew {
+			delete(p.seen, old)
+		}
 	}
+	if _, again := p.seen[request]; again {
+		return false
+	}
+	if p.seen == nil {
+		p.seen = map[string]time.Time{}
+	}
+	p.seen[request] = now
+	return true
+}
+
+func (s *Server) handlePeerBusCall(w http.ResponseWriter, r *http.Request) {
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, appbus.MaxArgsBytes+(32<<10)))
 	if err != nil {
 		jsonErr(w, "request too large", http.StatusRequestEntityTooLarge)
 		return
 	}
-	fingerprint, ok := s.verifyPairedPeerRequest(w, r, raw)
+	fingerprint, answerPath, ok := s.verifyPairedPeerRequest(w, r, raw)
 	if !ok {
 		return
 	}
@@ -245,14 +276,7 @@ func (s *Server) handlePeerBusCall(w http.ResponseWriter, r *http.Request) {
 	}
 	incoming.Call.To = strings.TrimPrefix(incoming.Call.To, "app:")
 	principal := "peer:" + fingerprint + "/app:" + incoming.FromApp
-	result := s.appBus.Call(r.Context(), principal, incoming.Call)
-	responseBody, _ := json.Marshal(result)
-	responsePub, responseTime, responseSignature := s.identity.SignBody(signedAPIPath(r), responseBody, time.Now())
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set(qsign.HeaderPubkey, responsePub)
-	w.Header().Set(qsign.HeaderTimestamp, responseTime)
-	w.Header().Set(qsign.HeaderSignature, responseSignature)
-	_, _ = w.Write(responseBody)
+	s.writeSignedPeerResponse(w, answerPath, s.appBus.Call(r.Context(), principal, incoming.Call))
 }
 
 func (s *Server) handlePeerBusRegistry(w http.ResponseWriter, r *http.Request) {
@@ -265,7 +289,7 @@ func (s *Server) handlePeerBusRegistry(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, "request too large", http.StatusRequestEntityTooLarge)
 		return
 	}
-	fingerprint, ok := s.verifyPairedPeerRequest(w, r, raw)
+	fingerprint, answerPath, ok := s.verifyPairedPeerRequest(w, r, raw)
 	if !ok {
 		return
 	}
@@ -300,25 +324,38 @@ func (s *Server) handlePeerBusRegistry(w http.ResponseWriter, r *http.Request) {
 		app.SkillCard = ""
 		apps = append(apps, app)
 	}
-	s.writeSignedPeerResponse(w, signedAPIPath(r), map[string]interface{}{
+	s.writeSignedPeerResponse(w, answerPath, map[string]interface{}{
 		"revision": s.appRegistry.Revision(), "apps": registryApps(r, apps),
 	})
 }
 
-func (s *Server) verifyPairedPeerRequest(w http.ResponseWriter, r *http.Request, raw []byte) (string, bool) {
-	pub := r.Header.Get(qsign.HeaderPubkey)
-	verified, err := qsign.VerifyBody(pub, signedAPIPath(r),
+// verifyPairedPeerRequest returns the paired sender and what the answer to this
+// request is signed over.
+func (s *Server) verifyPairedPeerRequest(w http.ResponseWriter, r *http.Request, raw []byte) (fingerprint, answerPath string, ok bool) {
+	if s.nodeKeyUnavailable(w) {
+		return "", "", false
+	}
+	pub, request, path := r.Header.Get(qsign.HeaderPubkey), r.Header.Get(qsign.HeaderRequest), signedAPIPath(r)
+	if request == "" || len(request) > 64 {
+		jsonErr(w, "invalid peer signature: the request has no id; both devices need the same version of Multidex", http.StatusUnauthorized)
+		return "", "", false
+	}
+	verified, err := qsign.VerifyBody(pub, qsign.CallPath(path, s.identity.PublicString(), request),
 		r.Header.Get(qsign.HeaderTimestamp), r.Header.Get(qsign.HeaderSignature), raw, time.Now())
 	if err != nil {
 		jsonErr(w, "invalid peer signature: "+err.Error(), http.StatusUnauthorized)
-		return "", false
+		return "", "", false
 	}
-	fingerprint := qsign.Fingerprint(verified)
+	fingerprint = qsign.Fingerprint(verified)
 	if !s.peers.trusted(fingerprint, pub) {
 		jsonErr(w, "peer is not paired", http.StatusForbidden)
-		return "", false
+		return "", "", false
 	}
-	return fingerprint, true
+	if !s.peerRequests.first(fingerprint+" "+request, time.Now()) {
+		jsonErr(w, "this request was already received", http.StatusConflict)
+		return "", "", false
+	}
+	return fingerprint, qsign.AnswerPath(path, request), true
 }
 
 func (s *Server) writeSignedPeerResponse(w http.ResponseWriter, path string, value interface{}) {
@@ -332,84 +369,6 @@ func (s *Server) writeSignedPeerResponse(w http.ResponseWriter, path string, val
 	w.Header().Set(qsign.HeaderTimestamp, timestamp)
 	w.Header().Set(qsign.HeaderSignature, signature)
 	_, _ = w.Write(body)
-}
-
-func (s *Server) listRemoteApps(ctx context.Context) []remoteApp {
-	out := []remoteApp{}
-	for _, peer := range s.peers.list() {
-		if len(peer.URLs) == 0 {
-			continue
-		}
-		body, _ := json.Marshal(peerBusRegistryRequest{FromApp: "agent"})
-		raw, ok := s.callSignedPeerEndpoint(ctx, peer, peerBusRegistryPath, body, 1<<20)
-		if !ok {
-			continue
-		}
-		var response struct {
-			Apps []appbus.App `json:"apps"`
-		}
-		if json.Unmarshal(raw, &response) != nil {
-			continue
-		}
-		alias := peer.Name
-		if alias == "" {
-			alias = peer.Fingerprint
-		}
-		for _, app := range response.Apps {
-			if app.API != nil {
-				out = append(out, remoteApp{Peer: alias, App: app})
-			}
-		}
-	}
-	sort.Slice(out, func(i, j int) bool {
-		return out[i].Peer+":"+out[i].App.Name < out[j].Peer+":"+out[j].App.Name
-	})
-	return out
-}
-
-func (s *Server) callSignedPeerEndpoint(ctx context.Context, peer trustedPeer, path string, body []byte, limit int64) ([]byte, bool) {
-	if s.identity == nil {
-		return nil, false
-	}
-	endpoint, endpointErr := resolvePeerAPIEndpoint(ctx, peer.URLs[0], path)
-	if endpointErr != nil {
-		return nil, false
-	}
-	// The receiver verifies r.URL.Path, so a peer published behind a path prefix
-	// is signed over the prefixed path, not the bare route.
-	signedPath, err := urlPath(endpoint)
-	if err != nil {
-		return nil, false
-	}
-	reqCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, endpoint, bytes.NewReader(body))
-	if err != nil {
-		return nil, false
-	}
-	req.Header.Set("Content-Type", "application/json")
-	pub, timestamp, signature := s.identity.SignBody(signedPath, body, time.Now())
-	req.Header.Set(qsign.HeaderPubkey, pub)
-	req.Header.Set(qsign.HeaderTimestamp, timestamp)
-	req.Header.Set(qsign.HeaderSignature, signature)
-	response, err := (&http.Client{Timeout: 6 * time.Second, CheckRedirect: rejectPeerRedirect}).Do(req)
-	if err != nil {
-		return nil, false
-	}
-	defer response.Body.Close()
-	if response.StatusCode < 200 || response.StatusCode >= 300 ||
-		response.Header.Get(qsign.HeaderPubkey) != peer.Pubkey {
-		return nil, false
-	}
-	raw, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
-	if err != nil || int64(len(raw)) > limit {
-		return nil, false
-	}
-	if _, err := qsign.VerifyBody(peer.Pubkey, signedPath,
-		response.Header.Get(qsign.HeaderTimestamp), response.Header.Get(qsign.HeaderSignature), raw, time.Now()); err != nil {
-		return nil, false
-	}
-	return raw, true
 }
 
 func (s *Server) resolveTrustedPeer(alias string) (trustedPeer, bool) {

@@ -38,6 +38,7 @@ On desktop viewports, open application tabs can be tiled side-by-side or stacked
 - **Drag docking**: drag any app tab over the workspace area and drop onto the **Left**, **Top**, **Right**, or **Bottom** zone of a visible pane (`Esc` cancels). A split direction is disabled if the resulting pane would be smaller than `320 × 240 px`.
 - **Keyboard docking**: with a tab focused, press `Alt+Shift+Arrow` to dock to that side of the focused pane, and `Alt+Shift+Enter` to undock.
 - **Split groups**: dropping a tab onto the tab bar opens it full-screen while keeping the remaining split intact and set aside; clicking any tab in a set-aside split restores the entire layout. Clicking an unsplit tab loads it into the currently focused pane.
+- **Own window** (Windows desktop): dragging a tab out of the main window gives the application a window of its own.
 - **Cross-app drag-and-drop**: applications using the `mdx.dragDrop` SDK can drag typed JSON payloads (up to 64 KiB) directly between visible split panes.
 
 ### Themes, Localization, System Tray & Responsive Phone Layout
@@ -65,7 +66,7 @@ On desktop viewports, open application tabs can be tiled side-by-side or stacked
   - **Secret environment**: write-only secret variables stored outside `dexus.yml` and sealed with the machine data key.
   - **Autostart**, **Frontend** toggle, **Group**, **Allow multiple windows**, and **Application execution** target switching (reinstalls the selected target from the same signed package).
   - Launch configuration changes take effect on the next module restart.
-- **Uninstalling**: stops the module and removes installed program files. Persistent application data lives outside the install directory and is kept by default unless *"Also delete this module's data"* is checked (archived `.qbox` versions and Docker named volumes are never deleted by uninstall).
+- **Uninstalling**: stops the module and removes installed program files. Persistent application data lives outside the install directory and is kept by default unless *"Also delete this module's data"* is checked, which also deletes the conversations and the memory of the module's own agents. Kept data waits for the same publisher: a module of another publisher with the same name starts empty (archived `.qbox` versions and Docker named volumes are never deleted by uninstall).
 
 ---
 
@@ -226,6 +227,5 @@ Port selection is configured in `multidex.json` (default `8000`; automatically a
 The following capabilities are intentionally not part of the current release:
 
 - Manual "Check for updates" button, automatic app updates, or beta/nightly update channel switcher.
-- Separate native OS windows per application (Multidex runs one native desktop window; browser tabs can open apps separately).
 - Dedicated UI screens for P2P peer pairing / trusted source management (managed via HTTP API) or deleting individual Smart Memory notes.
 - CLI `--port` launch flag (configured via `multidex.json`).

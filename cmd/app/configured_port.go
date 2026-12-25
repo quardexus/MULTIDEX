@@ -27,11 +27,10 @@ func configuredPortRebindWait() time.Duration {
 
 // reserveConfiguredHTTPListener reserves the configured app port for a normal
 // start. A port held by a live listener falls back at once to the next ten
-// ports; a port that only lingers after the previous instance is waited for
-// (SRV-03): moving to another port also moves every module origin, whose
-// browser storage is keyed by host and port. The configured diagnostic port is
-// never taken as a fallback, or the debug listener could not open (seen on the
-// 0.7.158 macOS lifecycle run, where the next port was the debug port).
+// ports; a port that only lingers after the previous instance is waited for:
+// moving to another port also moves every module origin, whose browser storage
+// is keyed by host and port. The configured diagnostic port is never taken as
+// a fallback, or the debug listener could not open.
 func reserveConfiguredHTTPListener(ctx context.Context, host string, port, debugPort int) (net.Listener, int, error) {
 	return reserveConfiguredHTTPListenerWith(ctx, host, port, debugPort, configuredPortRebindWait(),
 		reserveHTTPListenerContext, loopbackPortAccepts)
