@@ -133,8 +133,8 @@ func (r *memoryRuntime) initializeLocked() error {
 		return r.startError
 	}
 	r.startError = r.startLocked()
-	if r.startError != nil {
-		r.startAgainAt = time.Now().Add(10 * time.Since(begun))
+	if took := time.Since(begun); r.startError != nil && took > time.Second {
+		r.startAgainAt = time.Now().Add(10 * took)
 	}
 	return r.startError
 }
