@@ -9,9 +9,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
-	"time"
 )
 
 // CallThinking is what the heading over the thinking of a finished call shows.
@@ -23,34 +23,153 @@ type CallThinking struct {
 const (
 	thinkingCacheSize = 8192
 	thinkingReaders   = 8
+	thinkingFileBytes = 1 << 20
+	thinkingFileName  = "thinking.json"
+	thinkingSchema    = "mdx-agent-thinking/1"
 )
 
-// An opened conversation waits no longer than this for the headings.
-var thinkingPatience = 400 * time.Millisecond
-
-// callThinking keeps what was read: a finished call never changes.
+// callThinking keeps what is known: a finished call never changes. A small file
+// beside the calls holds it, so that opening a conversation reads no archive.
 type callThinking struct {
 	mu       sync.Mutex
-	known    map[string]*CallThinking // nil: the archive does not tell
+	known    map[string]*sessionThinking
+	size     int                      // calls of all sessions
 	learning map[string]chan struct{} // session, closed when its calls are read
 	closed   bool
 	running  sync.WaitGroup
 }
 
+type sessionThinking struct {
+	calls   map[string]*CallThinking // nil: the archive does not tell
+	read    bool                     // its file
+	unsaved bool
+}
+
+type savedThinking struct {
+	Schema    string                  `json:"schema"`
+	SessionID string                  `json:"session_id"`
+	Calls     map[string]CallThinking `json:"calls"`
+}
+
+func (c *callThinking) session(id string) *sessionThinking {
+	if c.known == nil || c.known[id] == nil && c.size >= thinkingCacheSize {
+		c.known, c.size = map[string]*sessionThinking{}, 0
+	}
+	if c.known[id] == nil {
+		c.known[id] = &sessionThinking{calls: map[string]*CallThinking{}}
+	}
+	return c.known[id]
+}
+
 func (c *callThinking) get(session, call string) (*CallThinking, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	thinking, known := c.known[session+"/"+call]
+	if c.known[session] == nil {
+		return nil, false
+	}
+	thinking, known := c.known[session].calls[call]
 	return thinking, known
 }
 
 func (c *callThinking) put(session, call string, thinking *CallThinking) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.known == nil || len(c.known) >= thinkingCacheSize {
-		c.known = map[string]*CallThinking{}
+	known := c.session(session)
+	if _, again := known.calls[call]; !again {
+		c.size++
 	}
-	c.known[session+"/"+call] = thinking
+	known.calls[call], known.unsaved = thinking, known.unsaved || thinking != nil
+}
+
+func (a *callArchive) thinkingFile(session string) string {
+	return filepath.Join(a.root, session, "calls", thinkingFileName)
+}
+
+// openThinking reads the file of a session once. Without it the archives tell.
+func (a *callArchive) openThinking(session string) {
+	c := &a.thinking
+	c.mu.Lock()
+	read := c.session(session).read
+	c.mu.Unlock()
+	if read {
+		return
+	}
+	saved := a.readThinkingFile(session)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	known := c.session(session)
+	known.read = true
+	for call, thinking := range saved {
+		if _, newer := known.calls[call]; !newer {
+			known.calls[call] = &thinking
+			c.size++
+		}
+	}
+}
+
+func (a *callArchive) readThinkingFile(session string) map[string]CallThinking {
+	root, err := a.openDirectory(session)
+	if err != nil {
+		return nil
+	}
+	defer root.Close()
+	file, err := openArchiveRegular(root, thinkingFileName)
+	if err != nil {
+		return nil
+	}
+	defer file.Close()
+	var saved savedThinking
+	raw, err := io.ReadAll(io.LimitReader(file, thinkingFileBytes+1))
+	if err != nil || len(raw) > thinkingFileBytes || json.Unmarshal(raw, &saved) != nil || saved.Schema != thinkingSchema || saved.SessionID != session {
+		return nil
+	}
+	return saved.Calls
+}
+
+// saveThinking is called with the maintenance lock of the session.
+func (a *callArchive) saveThinking(root *os.Root, session string) {
+	a.openThinking(session) // what another run knew stays
+	c := &a.thinking
+	c.mu.Lock()
+	known := c.session(session)
+	if !known.unsaved {
+		c.mu.Unlock()
+		return
+	}
+	saved := savedThinking{Schema: thinkingSchema, SessionID: session, Calls: make(map[string]CallThinking, len(known.calls))}
+	for call, thinking := range known.calls {
+		if thinking != nil {
+			saved.Calls[call] = *thinking
+		}
+	}
+	known.unsaved = false
+	c.mu.Unlock()
+	if raw, err := json.Marshal(saved); err == nil && len(raw) <= thinkingFileBytes {
+		_ = replaceArchiveState(root, thinkingFileName, raw)
+	}
+}
+
+// keepThinking saves behind the caller what a finished turn has told. A file
+// without a call also tells: there is nothing more to learn.
+func (a *callArchive) keepThinking(session string, always bool) {
+	c := &a.thinking
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if always {
+		c.session(session).unsaved = true
+	}
+	if c.closed || c.known[session] == nil || !c.known[session].unsaved {
+		return
+	}
+	c.running.Go(func() {
+		fence := a.sessionMaintenanceLock(session)
+		fence.Lock()
+		defer fence.Unlock()
+		if root, err := a.openDirectory(session); err == nil {
+			defer root.Close()
+			a.saveThinking(root, session)
+		}
+	})
 }
 
 // learn reads these calls once, however many windows show the conversation.
@@ -125,8 +244,12 @@ func (a *callArchive) readThinking(session string, calls []string) {
 	for range min(thinkingReaders, len(calls)) {
 		readers.Go(func() {
 			for call := range next {
-				if form := forms[call]; form != "" && !a.thinking.stopping() {
-					a.thinking.put(session, call, folder.read(call+form))
+				if !a.thinking.stopping() {
+					var thinking *CallThinking
+					if form := forms[call]; form != "" {
+						thinking = folder.read(call + form)
+					}
+					a.thinking.put(session, call, thinking)
 				}
 			}
 		})
@@ -136,6 +259,7 @@ func (a *callArchive) readThinking(session string, calls []string) {
 	}
 	close(next)
 	readers.Wait()
+	a.saveThinking(root, session)
 }
 
 // thinkingFolder opens the packs that the calls share only once.
@@ -259,10 +383,10 @@ func parseThinkingEnd(end []byte) (thinking *CallThinking, whole bool) {
 	return nil, false
 }
 
-// Thinking tells which finished calls of a snapshot have a thinking part, so
-// that the page can draw it together with the conversation. A call missing in
-// the answer has to be asked for itself.
-func (s *Service) Thinking(snapshot Snapshot) map[string]CallThinking {
+// OpenedTurns is how many turns the page asks for when it opens a conversation.
+const OpenedTurns = 40
+
+func finishedCalls(snapshot Snapshot) map[string]bool {
 	calls := map[string]bool{}
 	for _, turn := range snapshot.Turns {
 		for _, step := range turn.Steps {
@@ -283,19 +407,34 @@ func (s *Service) Thinking(snapshot Snapshot) map[string]CallThinking {
 		delete(calls, snapshot.Active.CompletionID) // still written
 	}
 	delete(calls, "")
+	return calls
+}
 
+// learnThinking is closed when what the archive tells about these calls is known.
+func (s *Service) learnThinking(session string, calls map[string]bool) <-chan struct{} {
+	if len(calls) > 0 {
+		s.archive.openThinking(session)
+	}
 	var unread []string
 	for call := range calls {
-		if _, known := s.archive.thinking.get(snapshot.ID, call); !known {
+		if _, known := s.archive.thinking.get(session, call); !known {
 			unread = append(unread, call)
 		}
 	}
-	if len(unread) > 0 {
-		select {
-		case <-s.archive.thinking.learn(s.archive, snapshot.ID, unread):
-		case <-time.After(thinkingPatience):
-		}
+	if len(unread) == 0 {
+		known := make(chan struct{})
+		close(known)
+		return known
 	}
+	return s.archive.thinking.learn(s.archive, session, unread)
+}
+
+// Thinking tells which finished calls of a snapshot have a thinking part, so
+// that the page can draw it together with the conversation. It waits for no
+// archive: a call missing in the answer has to be asked for itself.
+func (s *Service) Thinking(snapshot Snapshot) map[string]CallThinking {
+	calls := finishedCalls(snapshot)
+	s.learnThinking(snapshot.ID, calls)
 	found := make(map[string]CallThinking, len(calls))
 	for call := range calls {
 		if thinking, _ := s.archive.thinking.get(snapshot.ID, call); thinking != nil {

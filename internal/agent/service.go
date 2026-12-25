@@ -126,7 +126,9 @@ type Service struct {
 	// purges their owned files after readiness.
 	deletedAtStartup        map[string]bool
 	deletionMaintenanceDone chan struct{}
-	purgeLocks              sync.Map // root ID -> *sync.Mutex, independent from admission
+	earlier                 earlierThinking
+	behind                  sync.WaitGroup // files that only speed up the next start
+	purgeLocks              sync.Map       // root ID -> *sync.Mutex, independent from admission
 	purgeRunning            sync.WaitGroup
 }
 
@@ -491,7 +493,7 @@ func (s *Service) loadPrepared(conv *conversation) {
 		conv.storageError = err.Error()
 	}
 	if err == nil {
-		s.persistHistoryLocked(conv)
+		s.persistHistoryBehind(conv)
 	}
 }
 
@@ -1457,6 +1459,12 @@ func (s *Service) run(ctx context.Context, conv *conversation, run *activeTurn, 
 			s.closeNativeRuntime(conv.meta.ID, final.ID)
 		}
 	}
+	if !closed && saveErr == nil && !preserveQuotaWait {
+		s.persistHistoryBehind(conv)
+	}
+	if !closed && conv.meta.Internal == nil {
+		s.archive.keepThinking(conv.meta.ID, false)
+	}
 	// A completed turn starts no memory work: records and lessons are saved
 	// only by an explicit memory operation.
 	conv.mu.Lock()
@@ -1473,9 +1481,6 @@ func (s *Service) run(ctx context.Context, conv *conversation, run *activeTurn, 
 		conv.durable = final.Revision
 		conv.storageError = ""
 		conv.pendingWrite = nil
-	}
-	if !closed && saveErr == nil && !preserveQuotaWait {
-		s.persistHistoryLocked(conv)
 	}
 	event := Event{SessionID: conv.meta.ID, TurnID: final.ID, Revision: conv.revision}
 	conv.mu.Unlock()
@@ -1645,6 +1650,8 @@ func (s *Service) Close() {
 		_ = s.archive.Close()
 	}
 	s.admissions.Unlock()
+	s.earlier.close()
+	s.behind.Wait()
 	s.purgeRunning.Wait()
 	if s.deletionMaintenanceDone != nil {
 		<-s.deletionMaintenanceDone

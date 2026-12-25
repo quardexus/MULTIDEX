@@ -175,13 +175,32 @@ func (s *diskStore) historyEndpoint(meta sessionMeta, name string) (Turn, error)
 	return turn, nil
 }
 
-// persistHistoryLocked runs only after a full load or durable terminal result,
-// with conversation.mu and its write gate held. Streaming never rewrites it.
-func (s *Service) persistHistoryLocked(conv *conversation) {
+// persistHistory runs only after a full load or durable terminal result, with
+// the write gate held and without conversation.mu: the list of all conversations
+// and whoever opens this one need that lock. Streaming never rewrites it.
+func (s *Service) persistHistory(conv *conversation) {
+	conv.mu.Lock()
 	if conv.legacy != nil || conv.meta.Internal != nil || !conv.loaded || conv.storageError != "" || len(conv.turns) == 0 || conv.revision != conv.durable {
+		conv.mu.Unlock()
 		return
 	}
-	s.store.persistHistorySummary(conv.meta, summaryLocked(conv), fmt.Sprintf("%012d.json", conv.turns[0].Number), fmt.Sprintf("%012d.json", conv.turns[len(conv.turns)-1].Number))
+	meta, summary, first, last := conv.meta, summaryLocked(conv), conv.turns[0].Number, conv.turns[len(conv.turns)-1].Number
+	conv.mu.Unlock()
+	s.store.persistHistorySummary(meta, summary, fmt.Sprintf("%012d.json", first), fmt.Sprintf("%012d.json", last))
+}
+
+// persistHistoryBehind does it once the caller has given the write gate back.
+func (s *Service) persistHistoryBehind(conv *conversation) {
+	s.behind.Go(func() {
+		s.admissions.RLock()
+		defer s.admissions.RUnlock()
+		if s.isClosed() || s.sessionDeleted(conv.meta.ID) {
+			return
+		}
+		conv.writes.Lock()
+		defer conv.writes.Unlock()
+		s.persistHistory(conv)
+	})
 }
 
 func (s *diskStore) persistHistorySummary(meta sessionMeta, summary SessionSummary, firstName, lastName string) {

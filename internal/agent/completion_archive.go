@@ -257,6 +257,19 @@ func (j *completionJournal) finish(result inference.Result, completionErr error)
 	return j.err
 }
 
+// thinking is nil when the thinking had no text yet: then only the page can tell.
+func (j *completionJournal) thinking() *CallThinking {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	switch duration := j.reasoningTime.finish(time.Now()); {
+	case duration != nil:
+		return &CallThinking{Observed: true, DurationMS: duration}
+	case !j.reasoning:
+		return &CallThinking{}
+	}
+	return nil
+}
+
 var errArchiveOwnerClosed = errors.New("completion archive owner is closed")
 
 // Close waits only for current filesystem operations. It never waits for an
@@ -376,5 +389,6 @@ func (s *Service) completeArchivedValidated(ctx context.Context, conv *conversat
 	if err := journal.finish(result, completionErr); err != nil {
 		return result, s.archiveFailure(conv, run, err)
 	}
+	s.archive.thinking.put(conv.meta.ID, callID, journal.thinking())
 	return result, completionErr
 }

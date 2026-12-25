@@ -214,6 +214,11 @@ func (s *Server) handleConversationList(w http.ResponseWriter, r *http.Request) 
 			presentation = nil
 		}
 	}
+	shown := make([]string, 0, len(page.Sessions))
+	for _, session := range page.Sessions {
+		shown = append(shown, session.ID)
+	}
+	s.conversations.LearnThinking(shown)
 	jsonOK(w, map[string]interface{}{"sessions": page.Sessions, "total": page.Total, "next_cursor": page.NextCursor, "presentation": presentation, "default_instance_id": defaultInstance})
 }
 
@@ -265,7 +270,7 @@ func (s *Server) handleConversationCreate(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) handleConversationGet(w http.ResponseWriter, r *http.Request) {
-	limit, err := conversationLimit(r, "limit", 40, 200)
+	limit, err := conversationLimit(r, "limit", agent.OpenedTurns, 200)
 	if err != nil {
 		conversationError(w, err)
 		return

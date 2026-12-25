@@ -302,15 +302,22 @@ func (s *diskStore) load(id string) ([]Turn, error) {
 	if err != nil {
 		return nil, err
 	}
+	var names []string
+	for _, entry := range entries {
+		if turnName.MatchString(entry.Name()) {
+			names = append(names, entry.Name())
+		}
+	}
+	records, failed := make([]savedTurn, len(names)), make([]error, len(names))
+	forEachIndex(len(names), func(index int) {
+		failed[index] = readJSON(filepath.Join(s.root, id, names[index]), &records[index])
+	})
 	var out []Turn
 	seenIDs, seenRequests := map[string]bool{}, map[string]bool{}
 	seenQuestions, seenAnswers := map[string]bool{}, map[string]bool{}
-	for _, entry := range entries {
-		if !turnName.MatchString(entry.Name()) {
-			continue
-		}
-		var saved savedTurn
-		if err := readJSON(filepath.Join(s.root, id, entry.Name()), &saved); err != nil {
+	for index, name := range names {
+		saved := &records[index]
+		if err := failed[index]; err != nil {
 			return nil, err
 		}
 		turn := saved.Turn
@@ -344,9 +351,9 @@ func (s *diskStore) load(id string) ([]Turn, error) {
 			validVersion = saved.Schema == toolsTurnSchema && saved.PromptVersion == turn.Mode
 		}
 		if !validVersion || turn.Mode != meta.Mode || !equalFlowPins(turn.Flow, meta.Flow) || turn.Number == 0 ||
-			fmt.Sprintf("%012d.json", turn.Number) != entry.Name() || turn.ID == "" || turn.RequestID == "" ||
+			fmt.Sprintf("%012d.json", turn.Number) != name || turn.ID == "" || turn.RequestID == "" ||
 			seenIDs[turn.ID] || seenRequests[turn.RequestID] || turn.Revision == 0 {
-			return nil, fmt.Errorf("invalid or duplicated turn record %s", entry.Name())
+			return nil, fmt.Errorf("invalid or duplicated turn record %s", name)
 		}
 		switch turn.State {
 		case "running", "completed", "incomplete", "failed", "interrupted":

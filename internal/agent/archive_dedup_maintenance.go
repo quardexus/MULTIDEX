@@ -164,19 +164,27 @@ func (p *archiveSessionPass) saveSkip() error {
 	if err != nil {
 		return err
 	}
+	if err := replaceArchiveState(p.root, archiveMaintenanceStateName, raw); err != nil {
+		return err
+	}
+	p.dirty = false
+	return nil
+}
+
+// replaceArchiveState writes one of the small derived files beside the calls.
+func replaceArchiveState(root *os.Root, name string, raw []byte) error {
 	var nonce [12]byte
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return err
 	}
 	temporary := fmt.Sprintf(".archive-maintenance-%x.tmp", nonce)
-	if err := writeArchiveExclusive(p.root, temporary, raw); err != nil {
+	if err := writeArchiveExclusive(root, temporary, raw); err != nil {
 		return err
 	}
-	if err := p.root.Rename(temporary, archiveMaintenanceStateName); err != nil {
-		return errors.Join(err, p.root.Remove(temporary))
+	if err := root.Rename(temporary, name); err != nil {
+		return errors.Join(err, root.Remove(temporary))
 	}
-	p.dirty = false
-	return syncArchiveDirectory(p.root)
+	return syncArchiveDirectory(root)
 }
 
 // writeArchiveExclusive creates name and never overwrites an existing file.
