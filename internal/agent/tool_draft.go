@@ -104,7 +104,7 @@ func possibleKnownToolValue(dec *json.Decoder, text string, allowToolCall bool) 
 	if !ok {
 		return false
 	}
-	if allowToolCall && s == "tool_call" {
+	if allowToolCall && (s == "tool_call" || s == "function") {
 		return true
 	}
 	_, known := ToolContractForMode(s, memoryAutoToolsMode)
@@ -115,7 +115,7 @@ func inlineToolJSONPrefix(text string) bool {
 	rest := strings.TrimLeftFunc(text[1:], unicode.IsSpace)
 	// Hold partial first keys too: a brace/key must not flash before the next
 	// chunk identifies the control envelope. Unrelated JSON becomes visible.
-	for _, key := range []string{`"type"`, `"tool"`, `"name"`, `"args"`, `"parameters"`, `"arguments"`} {
+	for _, key := range []string{`"type"`, `"tool"`, `"name"`, `"args"`, `"parameters"`, `"arguments"`, `"function"`} {
 		if strings.HasPrefix(key, rest) {
 			return true
 		}
@@ -129,7 +129,7 @@ func inlineToolJSONPrefix(text string) bool {
 		return err == io.EOF || err == io.ErrUnexpectedEOF
 	}
 	switch key {
-	case "args", "parameters", "arguments", "tool":
+	case "args", "parameters", "arguments", "tool", "function":
 		return true
 	case "name":
 		return possibleKnownToolValue(dec, text, false)

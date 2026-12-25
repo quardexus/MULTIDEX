@@ -282,6 +282,11 @@ func archivePace(ctx context.Context, worked time.Duration) {
 // calls that are already deduplicated, below the size floor, newer than this
 // owner or remembered as not convertible.
 func (a *callArchive) maintainSession(ctx context.Context, session string, cutoff time.Time, stats *archiveMaintenanceStats, report func(error)) {
+	ctx, end, allowed := a.beginVisit(ctx, session)
+	if !allowed {
+		return
+	}
+	defer end()
 	lock := a.sessionMaintenanceLock(session)
 	lock.Lock()
 	defer lock.Unlock()

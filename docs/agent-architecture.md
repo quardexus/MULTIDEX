@@ -37,7 +37,8 @@ Desktop conversation UI
    `instructions.read` supplies the selected topic and authoritative schemas
    when needed. Dynamic application contracts come from `apps.describe`.
 4. The [tool loop](../internal/agent/tools.go) interprets either an ordinary
-   answer or one whole-message `tool_call` JSON object. Managed inference must
+   answer or one `tool_call` JSON object that is, or ends, the reply. Managed
+   inference must
    use the Multidex action surface; a CLI runner's filesystem or shell tools
    are not an alternative application builder. The host validates a request,
    saves its intent before dispatch and returns the actual receipt to the model.
@@ -64,13 +65,17 @@ boundary, preserving the source order. Interleaved user input, questions and
 recovery notices remain explicit boundaries. Updates retain existing nodes,
 expanded inspectors and inner scroll positions in both main and child views.
 
-In tools/8, an unfenced standalone JSON control block following ordinary prose
-is a format error rather than a completed answer. The host never extracts and
-executes that embedded request: it records a rejected step without an intent
-and asks the model to send a whole-message call, or fence a quoted example.
-Inline, quoted, indented and fenced examples and nested JSON data remain text.
-This uses the response-format correction guard; after three consecutive
-corrections, the final explanation cannot dispatch another tool. The original
+In tools/8 a reply may explain a call before making it: one complete, unquoted
+JSON call at the very end of the reply runs, and the text before it stays in the
+chat. A reply that is nothing but one call in a code fence runs too. Everything
+else is not executed: a call followed by more text, several calls, a call after
+an "Example:" line, and calls that remove or cancel something when text or a
+fence surrounds them. The host records a rejected step without an intent and
+asks the model to send a whole-message call, or to fence a quoted example.
+Inline, quoted, indented and nested JSON, and a fenced call among other text,
+remain text. This uses the response-format correction guard; after three
+consecutive corrections, the final explanation cannot dispatch another tool. The
+original
 provider answer stays in the archive and native runners resume the same session
 with just the new observation. Older tool modes retain their existing boundary.
 A local Ollama model gets this boundary as a decoding constraint. Its

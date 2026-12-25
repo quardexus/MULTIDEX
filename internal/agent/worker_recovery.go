@@ -49,15 +49,15 @@ func (record workerRecoveryRecord) requestKeys() []string {
 // restoreWorkers lists every owner journal without opening its records and
 // reads only those that may hold unfinished work, those of conversations
 // already loaded and their ancestors. Other journals are read on first use.
-func (s *Service) restoreWorkers() error {
+func (s *Service) restoreWorkers() {
 	journals, stamped, err := s.store.listWorkers()
 	if err != nil {
 		// History and memory observation remain available even if the entire
 		// worker journal is unreadable. No worker can be safely admitted then.
 		s.workers.recoveryUnavailable = true
 		detail, _ := clipUTF8(err.Error(), 1024)
-		log.Printf("Worker recovery: journal is unavailable; all new worker admission is blocked: %s", detail)
-		return nil
+		log.Printf("Worker recovery: journal is unavailable; new jobs of earlier turns are blocked: %s", detail)
+		return
 	}
 	var owners []string
 	listedAll := true
@@ -92,22 +92,20 @@ func (s *Service) restoreWorkers() error {
 		}
 	}
 	s.workers.recoveryMu.Lock()
+	// A job that could not be settled blocks its conversation alone; the loader
+	// has logged it, and the others stay available.
 	readAll, err := s.loadWorkerOwners(owners)
 	s.workers.recoveryMu.Unlock()
-	if err != nil {
-		return err
-	}
 	if !stamped {
 		// The stamp promises that every unfinished record has its marker. A
 		// journal or record that could not be read may hide one without it.
-		if !listedAll || !readAll {
+		if !listedAll || !readAll || err != nil {
 			log.Printf("Worker recovery: journal stamp withheld because a journal or record was unreadable; the next startup reads every record again")
 		} else if err := s.store.stampWorkerLedger(); err != nil {
 			detail, _ := clipUTF8(err.Error(), 1024)
 			log.Printf("Worker recovery: journal stamp was not saved; the next startup reads every record again: %s", detail)
 		}
 	}
-	return nil
 }
 
 // Journals of conversations already loaded are read at startup, and so are
@@ -705,11 +703,12 @@ func (s *Service) workerJobRemoved(parentID, jobID string) bool {
 		s.workers.identities[jobID] == 0 && !s.workers.invalid[jobID]
 }
 
-// Called with workers.mu held. In particular, guard before automatic memory
-// recall: an unreadable original request must not cause new provider effects.
-func (s *Service) workerRecoveryAdmissionErrorLocked(parentID string) error {
-	if s.workers.recoveryUnavailable || s.workers.recoveryBlocked[parentID] {
-		return &Error{Code: "storage", Detail: "worker journal contains unavailable records; new worker requests are blocked to prevent replay"}
+// Called with workers.mu held. An unreadable record may hold a request of its
+// own turn, so that turn starts no more jobs. A turn of this run has no records
+// from before.
+func (s *Service) workerRecoveryAdmissionErrorLocked(parentID string, accepted time.Time) error {
+	if (s.workers.recoveryUnavailable || s.workers.recoveryBlocked[parentID]) && !accepted.After(s.startedAt) {
+		return &Error{Code: "storage", Detail: "the records of this turn's earlier jobs are damaged; it starts no more jobs to avoid repeating one. Send a new message to continue"}
 	}
 	return nil
 }

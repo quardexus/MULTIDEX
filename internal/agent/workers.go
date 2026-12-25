@@ -20,10 +20,35 @@ import (
 	"github.com/quardexus/multidex/internal/inference"
 )
 
+// Both limits belong to one lane.
 const (
 	maxRunningWorkers = 2
 	maxQueuedWorkers  = 8
 )
+
+// workerLane is the group of jobs that wait for each other: the subagents of
+// one level under a conversation, or the jobs of the host for it. A waiting
+// parent keeps its slot, so its children need slots of their own level.
+type workerLane struct {
+	conversation string
+	depth        int // 0 for jobs of the host: they start no others
+}
+
+func (s *Service) workerLane(parentID string, depth int, request WorkerRequest) workerLane {
+	if serviceWorkerRequest(request) {
+		depth = 0
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for range maxSubagentDepth + 1 { // from a subagent up to the conversation of the user
+		conv := s.sessions[parentID]
+		if conv == nil || conv.meta.Internal == nil {
+			break
+		}
+		parentID = conv.meta.Internal.ParentSessionID
+	}
+	return workerLane{parentID, depth}
+}
 
 type workerEntry struct {
 	record        workerRecord
@@ -237,10 +262,6 @@ func (s *Service) StartJob(ctx context.Context, scope CallScope, request WorkerR
 		view.Replayed = true
 		return view, nil
 	}
-	if err := s.workerRecoveryAdmissionErrorLocked(scope.SessionID); err != nil {
-		s.workers.mu.Unlock()
-		return WorkerView{}, err
-	}
 	s.workers.mu.Unlock()
 	// A child gets only the material its caller chose; memory is not added.
 	return s.startJob(ctx, scope, normalized, workerStartOptions{})
@@ -358,7 +379,11 @@ func (s *Service) startJob(ctx context.Context, scope CallScope, request WorkerR
 	} else {
 		validOwner = validOwner && parent.active != nil && parent.active.id == scope.TurnID && !parent.live.Stopping && parent.active.cause == ""
 	}
+	unreadable := owner.ID == "" && parent.storageError != ""
 	parent.mu.Unlock()
+	if unreadable {
+		return WorkerView{}, &Error{Code: "storage", Detail: "the saved history of this conversation cannot be read"}
+	}
 	if !historicalOwner {
 		return WorkerView{}, &Error{Code: "invalid", Detail: "worker owner must be a worker-capable turn"}
 	}
@@ -378,7 +403,7 @@ func (s *Service) startJob(ctx context.Context, scope CallScope, request WorkerR
 		view.Replayed = true
 		return view, nil
 	}
-	if err := s.workerRecoveryAdmissionErrorLocked(scope.SessionID); err != nil {
+	if err := s.workerRecoveryAdmissionErrorLocked(scope.SessionID, owner.AcceptedAt); err != nil {
 		s.workers.mu.Unlock()
 		return WorkerView{}, err
 	}
@@ -445,7 +470,7 @@ func (s *Service) startJob(ctx context.Context, scope CallScope, request WorkerR
 			existing.Replayed = true
 			return existing, false, nil
 		}
-		if err := s.workerRecoveryAdmissionErrorLocked(scope.SessionID); err != nil {
+		if err := s.workerRecoveryAdmissionErrorLocked(scope.SessionID, owner.AcceptedAt); err != nil {
 			return WorkerView{}, false, err
 		}
 		if guardedMemoryWorker(normalized, options) {
@@ -462,7 +487,13 @@ func (s *Service) startJob(ctx context.Context, scope CallScope, request WorkerR
 		} else if !ownAgentTurn(owner) || depth > maxSubagentDepth {
 			return WorkerView{}, false, &Error{Code: "invalid", Detail: "subagent requires an own-agent parent and depth at most four"}
 		}
-		if len(s.workers.queue) >= maxQueuedWorkers {
+		waiting, lane := 0, s.workerLane(scope.SessionID, depth, normalized)
+		for _, id := range s.workers.queue {
+			if other := s.workers.jobs[id]; other != nil && s.workerLane(other.record.View.ParentSessionID, other.record.View.Depth, other.record.Request) == lane {
+				waiting++
+			}
+		}
+		if waiting >= maxQueuedWorkers {
 			return WorkerView{}, false, &Error{Code: "busy", Detail: "worker queue is full"}
 		}
 		jobSuffix, jobErr := newID()
@@ -539,13 +570,10 @@ func (s *Service) startJob(ctx context.Context, scope CallScope, request WorkerR
 func (s *Service) scheduleWorkers() {
 	var start []string
 	s.workers.mu.Lock()
-	// Waiting parents keep their slots at their own depth. Their children use
-	// the next bounded level; a flat two-job limit deadlocks when both parents
-	// wait for queued children. Admission also caps queue size and depth.
-	counts := map[int]int{}
+	counts := map[workerLane]int{}
 	for _, entry := range s.workers.jobs {
 		if entry.running {
-			counts[entry.record.View.Depth]++
+			counts[s.workerLane(entry.record.View.ParentSessionID, entry.record.View.Depth, entry.record.Request)]++
 		}
 	}
 	kept := s.workers.queue[:0]
@@ -554,12 +582,12 @@ func (s *Service) scheduleWorkers() {
 		if entry == nil || entry.record.View.State != "queued" {
 			continue
 		}
-		depth := entry.record.View.Depth
-		if s.workers.closed || counts[depth] >= maxRunningWorkers {
+		lane := s.workerLane(entry.record.View.ParentSessionID, entry.record.View.Depth, entry.record.Request)
+		if s.workers.closed || counts[lane] >= maxRunningWorkers {
 			kept = append(kept, id)
 			continue
 		}
-		counts[depth]++
+		counts[lane]++
 		entry.running = true
 		s.workers.running++
 		start = append(start, id)
@@ -892,7 +920,9 @@ func (s *Service) ListJobs(parentSessionID string, limit int) ([]WorkerView, err
 	for _, record := range records {
 		view, err := s.projectedWorkerView(record)
 		if err != nil {
-			return nil, err
+			// One job without a readable conversation must not hide the others.
+			view = cloneWorkerView(record.View)
+			view.Error, _ = clipUTF8("its conversation is unavailable: "+err.Error(), 1024)
 		}
 		out = append(out, view)
 	}

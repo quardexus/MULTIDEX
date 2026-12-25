@@ -22,9 +22,10 @@ const (
 	subagentSystemVersion   = "agent-task/1"
 	maxSubagentDepth        = 4
 	maxWorkerPacketBytes    = 64 << 10
-	maxWorkerObjectiveBytes = 4 << 10
-	maxWorkerListTextBytes  = 1 << 10
-	maxWorkerMaterialBytes  = 16 << 10
+	maxWorkerObjectiveChars = 4 << 10
+	maxWorkerListTextChars  = 1 << 10
+	maxWorkerMaterialChars  = 16 << 10
+	maxWorkerMaterialBytes  = 16 << 10 // one part made by the host
 )
 
 const workerSystem = subagents.System
@@ -140,8 +141,9 @@ type WorkerView struct {
 	Live             *LiveState                  `json:"live,omitempty"`
 }
 
+// validWorkerText counts characters, as the published contracts do.
 func validWorkerText(value string, limit int, required bool) bool {
-	return utf8.ValidString(value) && len(value) <= limit && (!required || strings.TrimSpace(value) != "")
+	return utf8.ValidString(value) && utf8.RuneCountInString(value) <= limit && (!required || strings.TrimSpace(value) != "")
 }
 
 // validateWorkerRequest is shared with the host dispatcher so invalid scope,
@@ -177,7 +179,10 @@ func validateWorkerRequest(request WorkerRequest) (WorkerRequest, error) {
 		request.OutputSchema == inference.StructuredOutputMemoryFirstNoteHostPath && request.Purpose == memoryRecordPurpose ||
 		request.OutputSchema == inference.StructuredOutputMemoryFirstNoteSelection && request.Purpose == memoryRecordPurpose ||
 		request.OutputSchema == inference.StructuredOutputMemoryRecall && request.Purpose == memoryRecallPurpose
-	if !legacyIDPattern.MatchString(request.RequestID) || !validWorkerText(request.Objective, maxWorkerObjectiveBytes, true) ||
+	if !validWorkerText(request.Objective, maxWorkerObjectiveChars, true) {
+		return WorkerRequest{}, &Error{Code: "invalid", Detail: fmt.Sprintf("objective must have 1 to %d characters", maxWorkerObjectiveChars)}
+	}
+	if !legacyIDPattern.MatchString(request.RequestID) ||
 		!ok || strings.TrimSpace(route) == "" || !providerAllowed ||
 		(request.ToolScope != workerToolScopeNone && !fullAgent) || (request.Purpose != "" && request.Purpose != contextOptimizationPurpose && request.Purpose != memoryRecordPurpose && request.Purpose != memoryRecallPurpose) || !outputSchemaAllowed || len(request.Constraints) > 16 || len(request.SuccessCriteria) == 0 ||
 		len(request.SuccessCriteria) > 16 || len(request.Material) > 8 || !utf8.ValidString(request.Provider) || len(request.Provider) > 256 ||
@@ -191,8 +196,8 @@ func validateWorkerRequest(request WorkerRequest) (WorkerRequest, error) {
 	}
 	for _, values := range [][]string{request.Constraints, request.SuccessCriteria} {
 		for _, value := range values {
-			if !validWorkerText(value, maxWorkerListTextBytes, true) {
-				return WorkerRequest{}, &Error{Code: "invalid", Detail: "worker constraint or success criterion is invalid or too large"}
+			if !validWorkerText(value, maxWorkerListTextChars, true) {
+				return WorkerRequest{}, &Error{Code: "invalid", Detail: fmt.Sprintf("each constraint and success criterion must have 1 to %d characters", maxWorkerListTextChars)}
 			}
 		}
 	}
@@ -202,9 +207,9 @@ func validateWorkerRequest(request WorkerRequest) (WorkerRequest, error) {
 		}
 	}
 	for _, material := range request.Material {
-		if !validWorkerText(material.Text, maxWorkerMaterialBytes, material.Provenance == nil && material.Memory == nil) ||
+		if !validWorkerText(material.Text, maxWorkerMaterialChars, material.Provenance == nil && material.Memory == nil) ||
 			material.Provenance != nil && material.Memory != nil {
-			return WorkerRequest{}, &Error{Code: "invalid", Detail: "worker material is invalid or too large"}
+			return WorkerRequest{}, &Error{Code: "invalid", Detail: fmt.Sprintf("each material needs a text of at most %d characters", maxWorkerMaterialChars)}
 		}
 		if source := material.Provenance; source != nil {
 			if source.Source.Ref == "" || source.Offset < 0 || source.NextOffset < source.Offset || source.Total < source.NextOffset ||

@@ -164,7 +164,7 @@ func (s *Service) quarantineGeneration(conv *conversation, run *activeTurn) {
 
 func (s *Service) completeWithLoopRecovery(ctx context.Context, conv *conversation, run *activeTurn, turn Turn, base inference.Request, internalWorker bool) (result inference.Result, err error) {
 	direct := strings.HasPrefix(base.Provider, "api:") || strings.HasPrefix(base.Provider, "local:") || strings.HasPrefix(base.Provider, "builtin:")
-	if !direct || strings.HasPrefix(string(base.Profile), string(inference.ProfileCompact)) {
+	if !direct {
 		if result, err = s.inspectGeneration(ctx, turn, base, internalWorker); err != nil {
 			return result, err
 		}

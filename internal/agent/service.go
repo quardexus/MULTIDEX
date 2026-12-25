@@ -53,6 +53,7 @@ type activeTurn struct {
 	fallbackDispatched      bool // read/written with conversation.mu
 	fallbackInferenceFailed bool // only the generation owner uses this
 	pause                   buildPause
+	thoughts                string // the end of this answer's reasoning, with conversation.mu
 }
 type conversation struct {
 	mu                        sync.Mutex
@@ -104,6 +105,7 @@ type Service struct {
 	ctx           context.Context
 	cancel        context.CancelFunc
 	closed        bool
+	startedAt     time.Time
 	workers       workerRuntime
 	memory        *memoryRuntime
 	flow          *flowConfigStore
@@ -195,7 +197,7 @@ func New(deps Deps) (*Service, error) {
 		cancel()
 		return nil, err
 	}
-	s := &Service{ahead: conversationQueue{again: readAheadAgain}, sessions: map[string]*conversation{}, deleted: deleted, store: store, archive: archive, deps: deps, ctx: ctx, cancel: cancel, workers: newWorkerRuntime(), memory: memory, approvals: approvals,
+	s := &Service{ahead: conversationQueue{again: readAheadAgain}, startedAt: time.Now().UTC(), sessions: map[string]*conversation{}, deleted: deleted, store: store, archive: archive, deps: deps, ctx: ctx, cancel: cancel, workers: newWorkerRuntime(), memory: memory, approvals: approvals,
 		nativeRoot: filepath.Clean(deps.NativeWorkspaceRoot), nativeImports: newNativeImportRuntime(),
 		internalOpening: map[string]chan struct{}{}, internalOpenErrors: map[string]string{}, openedInternal: map[string]internalIndexEntry{}}
 	if deps.NativeWorkspaceRoot == "" {
@@ -291,10 +293,7 @@ func New(deps Deps) (*Service, error) {
 		}
 		s.sessions[id] = &conversation{meta: sessionMeta{ID: id}, legacy: entry}
 	}
-	if err := s.restoreWorkers(); err != nil {
-		cancel()
-		return nil, err
-	}
+	s.restoreWorkers()
 	s.restoreContextCheckpoints()
 	// Every directory keeps its call archives maintained, unopened ones too.
 	archiveSessions := make([]string, 0, len(names))
@@ -643,6 +642,17 @@ func clipUTF8(text string, limit int) (string, bool) {
 		limit--
 	}
 	return text[:limit], true
+}
+
+// lastUTF8 keeps the end of a text.
+func lastUTF8(text string, limit int) string {
+	if len(text) <= limit {
+		return text
+	}
+	for text = text[len(text)-limit:]; text != "" && !utf8.RuneStart(text[0]); {
+		text = text[1:]
+	}
+	return text
 }
 func viewTurn(turn Turn) Turn {
 	turn.Instructions = cloneTaskInstructionInput(turn.Instructions)
@@ -1297,7 +1307,10 @@ func (s *Service) generateAttempt(ctx context.Context, conv *conversation, run *
 			s.checkpoint(conv, run)
 		},
 		OnReasoning: func(delta string) {
-			s.update(conv, run, func(_ *Turn, live *LiveState) { live.Reasoning, _ = clipUTF8(live.Reasoning+delta, 64<<10) })
+			s.update(conv, run, func(_ *Turn, live *LiveState) {
+				live.Reasoning, _ = clipUTF8(live.Reasoning+delta, 64<<10)
+				run.thoughts = lastUTF8(run.thoughts+delta, 64<<10)
+			})
 		},
 		OnProgress: func(progress inference.GenerationProgress) {
 			s.update(conv, run, func(current *Turn, live *LiveState) {

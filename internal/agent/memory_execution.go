@@ -20,7 +20,7 @@ const memoryOperationPolicy = "memory-operation/1"
 func normalizeMemoryOperationRequest(request MemoryOperationRequest) (MemoryOperationRequest, string, error) {
 	validTrigger := request.Trigger == memoryOperationExplicit || request.Trigger == memoryOperationSubmission || request.Trigger == "completed_turn" || request.Trigger == "after_compaction" || request.Trigger == "before_worker" || request.Trigger == "before_turn"
 	if !legacyIDPattern.MatchString(request.RequestID) || !validTrigger ||
-		(request.Kind != "record" && request.Kind != "recall") || !utf8.ValidString(request.Objective) || len(request.Objective) > 4096 {
+		(request.Kind != "record" && request.Kind != "recall") || !utf8.ValidString(request.Objective) || utf8.RuneCountInString(request.Objective) > 4096 {
 		return MemoryOperationRequest{}, "", &Error{Code: "invalid", Detail: "memory operation request is invalid or too large"}
 	}
 	if request.Kind == "record" && request.Objective != "" || request.Kind == "recall" && strings.TrimSpace(request.Objective) == "" {
@@ -337,13 +337,7 @@ func (s *Service) startMemoryOperation(ctx context.Context, scope CallScope, req
 		}
 	}
 	s.memory.retainOperationsIfDueLocked(time.Now().UTC())
-	activeOperations := 0
-	for _, existing := range s.memory.operations {
-		if !memoryOperationTerminal(existing.View.State) {
-			activeOperations++
-		}
-	}
-	if activeOperations >= maxActiveMemoryOperations {
+	if s.memory.activeForOwnerLocked(scope.SessionID) >= maxActiveMemoryOperations {
 		return MemoryOperationView{}, &Error{Code: "busy", Detail: "memory operation queue is full"}
 	}
 	parent.mu.Lock()

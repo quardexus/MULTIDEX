@@ -4,6 +4,7 @@ package agent
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -281,11 +282,7 @@ func (s *Service) runTools(ctx context.Context, conv *conversation, run *activeT
 	completed := map[string]bool{}
 	if turn.FallbackSwitch != nil {
 		conv.mu.Lock()
-		for _, step := range conv.turns[len(conv.turns)-1].Steps[:turn.FallbackSwitch.AfterStep] {
-			if step.Request != nil && step.Receipt != nil && step.Receipt.OK && toolStepMayMutate(step) {
-				completed[normalizedToolRequest(*step.Request)] = true
-			}
-		}
+		completed = finishedActions(conv.turns[len(conv.turns)-1].Steps, turn.FallbackSwitch.AfterStep)
 		conv.mu.Unlock()
 	}
 	if state := savedLoop; state != nil {
@@ -364,6 +361,7 @@ func (s *Service) runTools(ctx context.Context, conv *conversation, run *activeT
 			s.update(conv, run, func(current *Turn, live *LiveState) {
 				current.Draft = run.pause.said
 				current.PendingReply = ""
+				run.thoughts = ""
 				*live = LiveState{Stopping: live.Stopping}
 			})
 		}
@@ -413,7 +411,11 @@ func (s *Service) runTools(ctx context.Context, conv *conversation, run *activeT
 			continue
 		}
 		automaticAttempted = false
-		request, parseErr := parseToolReplyForTurn(result.Text, turn.Mode, conv, run)
+		spoken, control := "", result.Text
+		if result.NativeCall {
+			spoken, control = splitNativeCall(result.Text)
+		}
+		request, parseErr := parseToolReplyForTurn(control, turn.Mode, conv, run)
 		truncatedCall := recoverTools && err == nil && (result.FinishReason == "length" || result.FinishReason == "max_tokens") && (request != nil || parseErr != nil || possibleToolReply(result.Text))
 		if truncatedCall {
 			request = nil
@@ -456,7 +458,7 @@ func (s *Service) runTools(ctx context.Context, conv *conversation, run *activeT
 			}
 			// One retry when the call was left in the reasoning; that call itself never runs.
 			if recoverTools && !emptyReplyRetried && strings.TrimSpace(reply) == "" && ctx.Err() == nil && subagents.ProviderMode(executionTurn(attempt).Provider) == subagents.Own {
-				if tool := reasoningToolCall(liveReasoning(conv, run), turn.Mode); tool != "" {
+				if tool := reasoningToolCall(lastReasoning(conv, run), turn.Mode); tool != "" {
 					emptyReplyRetried = true
 					messages = append(messages, emptyReplyCallNotice(tool))
 					continue
@@ -504,7 +506,7 @@ func (s *Service) runTools(ctx context.Context, conv *conversation, run *activeT
 				// from Reply without doubling a potentially large journal record.
 				step.Commentary, step.CommentaryTruncated = clipUTF8(mixedToolCommentary(result.Text), viewFieldBytes)
 			} else if request != nil && parseErr == nil {
-				if commentary := trailingCallCommentary(result.Text, turn.Mode); commentary != "" {
+				if commentary := cmp.Or(spoken, trailingCallCommentary(control, turn.Mode)); commentary != "" {
 					step.Commentary, step.CommentaryTruncated = clipUTF8(commentary, viewFieldBytes)
 				}
 			}
@@ -516,7 +518,7 @@ func (s *Service) runTools(ctx context.Context, conv *conversation, run *activeT
 		}
 		result.Text = "" // Control text is diagnostic, never a normal final answer.
 		requestKey := ""
-		completedReplay := request != nil && completed[normalizedToolRequest(*request)] && !(planReview.attempted && request.Name == "plan.update")
+		completedReplay := request != nil && completed[normalizedToolRequest(*request)]
 		reviewReplay := planReview.pending && request != nil && planReview.completed[normalizedToolRequest(*request)]
 		if completedReplay {
 			parseErr = fmt.Errorf("this action already completed before fallback; use its saved receipt and continue with the remaining work")
@@ -636,6 +638,10 @@ func (s *Service) runTools(ctx context.Context, conv *conversation, run *activeT
 		if step.State == "uncertain" && (!recoverTools || !committed) {
 			return result, &Error{Code: "tool_uncertain", Detail: response.Error.Message}
 		}
+		if changedWork(step) {
+			clear(completed)
+			planReview.completed = nil
+		}
 		if err := ctx.Err(); err != nil {
 			return result, err
 		}
@@ -655,11 +661,11 @@ func (s *Service) runTools(ctx context.Context, conv *conversation, run *activeT
 			if repeatedRefusal {
 				corrections++
 			}
-			if step.State == "uncertain" {
-				if toolStepMayMutate(step) {
-					uncertain[requestKey] = true
-				}
+			if outcomeUnknown(step) {
+				uncertain[requestKey] = true
 				progressNotice = "The last action may have executed. Inspect its current state or saved receipt before deciding what remains; do not assume failure or repeat an uncertain mutation."
+			} else if response.TargetFailed && toolStepMayMutate(step) {
+				progressNotice = "The application answered that this action failed. Read its message before trying again: a part of the action may have taken effect."
 			}
 		}
 		if hasAutomaticMemory(turn.Mode) {
@@ -742,7 +748,7 @@ func (s *Service) executeToolStep(ctx context.Context, conv *conversation, run *
 	}
 	if !response.OK {
 		step.State = "failed"
-		if response.MayHaveExecuted {
+		if response.MayHaveExecuted && !response.TargetFailed {
 			step.State = "uncertain"
 		}
 	}

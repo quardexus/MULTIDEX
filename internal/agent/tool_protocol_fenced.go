@@ -9,13 +9,12 @@ import (
 	"strings"
 )
 
-// Quoted examples are not executable controls. While the model has selected
-// actual work, a fenced control reply needs a format correction instead of
-// silently ending that work. Only a subsequent standalone reply can execute.
+// A fenced call among other text is an example. While the model has selected
+// actual work it gets a format correction instead of silently ending that work.
 func parseToolReplyForTurn(reply, mode string, conv *conversation, run *activeTurn) (*ToolRequest, error) {
 	request, err := parseToolReplyForMode(reply, mode)
 	if err != nil && conv != nil && run != nil {
-		if named := settleNamelessCall(err, liveReasoning(conv, run), lastStep(conv, run), mode); named != nil {
+		if named := settleNamelessCall(err, lastReasoning(conv, run), lastStep(conv, run), mode); named != nil {
 			return named, nil
 		}
 	}

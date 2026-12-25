@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -179,7 +180,11 @@ func agentUIReceipt(view debugUIActionView) agent.ToolReceipt {
 		receipt.Error = &agent.ToolError{Code: "ui_" + view.Status, Message: message}
 	}
 	// Even query/snapshot first ensure the app is open in the actual shell.
-	// Only an action proven never dispatched can be called effect-free.
-	receipt.MayHaveExecuted = view.StartedAt != ""
+	// An action has no effect when it never started or found no element for itself.
+	receipt.MayHaveExecuted = view.StartedAt != "" && !missedElement(view.Error)
 	return receipt
+}
+
+func missedElement(message string) bool {
+	return slices.ContainsFunc([]string{"No element matches selector", "Ambiguous selector", "Invalid CSS selector"}, func(start string) bool { return strings.HasPrefix(message, start) })
 }

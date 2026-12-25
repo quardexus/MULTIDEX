@@ -7,6 +7,28 @@ import (
 	"path/filepath"
 )
 
+// activeForOwnerLocked counts the unfinished operations of the agent that owns
+// a conversation: one application must not use up the slots of all others.
+func (r *memoryRuntime) activeForOwnerLocked(sessionID string) int {
+	if r.sessionOwner == nil {
+		return 0
+	}
+	owner, err := r.sessionOwner(sessionID)
+	if err != nil {
+		return 0
+	}
+	active := 0
+	for _, operation := range r.operations {
+		if memoryOperationTerminal(operation.View.State) {
+			continue
+		}
+		if other, err := r.sessionOwner(operation.View.SessionID); err == nil && other == owner {
+			active++
+		}
+	}
+	return active
+}
+
 // storeForSessionLocked resolves the host-owned immutable conversation owner,
 // never an owner supplied by a model or a note reference. Call under r.mu.
 // Main retains the legacy root; every app has its own note tree, revisions and

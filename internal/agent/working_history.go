@@ -199,9 +199,9 @@ func workingStepProtection(step ToolStep) string {
 	switch {
 	case step.Request != nil && step.Request.Name == "user.ask":
 		return "a question step carries the user's answers"
-	case step.Receipt == nil || step.State != "completed" && step.State != "failed" && step.State != "rejected":
+	case step.Receipt == nil || step.State == "dispatch_intent":
 		return "this step's effect is unresolved"
-	case step.Receipt.MayHaveExecuted && !step.Receipt.OK:
+	case outcomeUnknown(step):
 		return "this step may have taken effect"
 	}
 	return ""
@@ -237,8 +237,9 @@ func workingRemovals(turns []Turn, journal *workingHistoryJournal) map[string]bo
 				}
 				if json.Unmarshal(step.Receipt.Result, &read) == nil {
 					if target, err := decodeWorkingRef(read.Ref); err == nil {
-						record, changed := journal.Records[workingHistoryKey(target.TurnID, target.Field)]
-						if changed && (record.Deleted || record.Revision != read.Revision) {
+						source := workingHistoryKey(target.TurnID, target.Field)
+						record, edited := journal.Records[source]
+						if removed[source] || edited && record.Revision != read.Revision {
 							removed[key] = true
 						}
 					}
@@ -749,6 +750,12 @@ func (s *Service) changeWorkingHistory(scope CallScope, kind string, change work
 	encoded, _ := json.Marshal(receipt)
 	journal.Operations = append(journal.Operations, workingHistoryOperation{RequestID: change.RequestID, ArgsSHA256: argsHash, Kind: kind,
 		Key: record.key, Revision: journal.Revision, By: scope.TurnID + "/" + scope.StepID, At: time.Now().UTC(), Receipt: encoded})
+	// Another process may own the journal once this one has been closed.
+	s.admissions.RLock()
+	defer s.admissions.RUnlock()
+	if s.isClosed() {
+		return nil, &Error{Code: "closed", Detail: "conversation service is closed"}
+	}
 	if err := s.saveWorkingHistory(scope.SessionID, journal); err != nil {
 		return nil, err
 	}

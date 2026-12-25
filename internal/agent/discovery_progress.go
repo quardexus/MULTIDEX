@@ -7,8 +7,7 @@ import (
 	"encoding/json"
 )
 
-// discoveryProgress is bounded by the existing per-turn action budget. A
-// repeated read is not new evidence for retrying a known invalid discovery
+// A repeated read is not new evidence for retrying a known invalid discovery
 // request. Receipts and their volatile call IDs are never part of the key.
 type discoveryProgress struct {
 	seen   map[string]bool
@@ -29,6 +28,9 @@ func (p *discoveryProgress) repeated(request ToolRequest) bool {
 }
 
 func (p *discoveryProgress) observe(request ToolRequest, receipt ToolReceipt) {
+	if request.Name == "apps.install" && receipt.OK {
+		p.failed = nil // the application asked for may exist now
+	}
 	if request.Name != "apps.list" && request.Name != "apps.describe" {
 		return
 	}

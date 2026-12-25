@@ -5,9 +5,11 @@ package agent
 import (
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -31,8 +33,6 @@ type sessionDeletionRecord struct {
 	DeletedAt    time.Time           `json:"deleted_at"`
 	Purge        *sessionPurgeRecord `json:"purge,omitempty"`
 	NativeClaims []nativeSourceClaim `json:"native_claims,omitempty"`
-	// Unsettled: a turn of unknown outcome keeps the data, and nothing in a deleted chat can settle it.
-	Unsettled bool `json:"unsettled,omitempty"`
 }
 
 func validDeletedSessionID(id string) bool {
@@ -127,6 +127,7 @@ func (s *Service) DeleteSessionAfterCommit(id string, afterCommit func()) (Sessi
 		return SessionDeletion{}, err
 	}
 	defer s.purgeRunning.Done()
+	defer s.archive.holdMaintenance(slices.Collect(maps.Keys(s.deletionTargetsWithUnopened(id, s.sessionsSnapshot()))))()
 	var result SessionDeletion
 	var err error
 	if s.sessionDeleted(id) {
@@ -157,25 +158,39 @@ func (s *Service) DeleteSessionAfterCommit(id string, afterCommit func()) (Sessi
 	return result, nil
 }
 
+// lockForDeletion waits until no admission is under way instead of queueing
+// for the gate: a queued writer stops every chat, and an admission may be
+// waiting for the answer of its provider.
+func (s *Service) lockForDeletion() (unlock func()) {
+	for wait := time.Millisecond; ; wait = min(2*wait, 50*time.Millisecond) {
+		s.instances.Lock()
+		if s.admissions.TryLock() {
+			return func() {
+				s.admissions.Unlock()
+				s.instances.Unlock()
+			}
+		}
+		s.instances.Unlock()
+		time.Sleep(wait)
+	}
+}
+
 func (s *Service) deleteSessionLogical(id string) (SessionDeletion, error) {
-	// Validating a worker journal may load history through the admission gate
-	// held exclusively below, so the targets' journals are read first. Only
+	// Journals and history are read before the gate that stops every chat. Only
 	// sessions created since can join the targets, and none of them is unread.
 	if root, err := s.lookup(id); err == nil && root.meta.Internal == nil {
 		var owners []string
 		for target := range s.deletionTargetsWithUnopened(id, s.sessionsSnapshot()) {
-			// Descendants not opened since startup are opened before the gate.
 			// One whose metadata is unreadable stays unopened and is hidden
 			// with its parent: nothing of it can run in this process.
-			_, _ = s.lookup(target)
+			if conv, err := s.lookup(target); err == nil {
+				s.load(conv)
+			}
 			owners = append(owners, target)
 		}
 		s.ensureWorkerLedgers(owners...)
 	}
-	s.instances.Lock()
-	defer s.instances.Unlock()
-	s.admissions.Lock()
-	defer s.admissions.Unlock()
+	defer s.lockForDeletion()()
 	result := SessionDeletion{SessionID: id, Deleted: true}
 	if s.isClosed() {
 		return SessionDeletion{}, &Error{Code: "closed", Detail: "conversation service is closed"}
@@ -194,7 +209,7 @@ func (s *Service) deleteSessionLogical(id string) (SessionDeletion, error) {
 		return SessionDeletion{}, &Error{Code: "conflict", Detail: "an internal worker conversation belongs to its parent; delete the parent conversation instead"}
 	}
 
-	all := s.sessionsSnapshot()
+	all, settled := s.sessionsSnapshot(), map[string]bool{}
 	targets := s.deletionTargetsWithUnopened(id, all)
 	for sessionID := range targets {
 		conv := all[sessionID]
@@ -203,11 +218,12 @@ func (s *Service) deleteSessionLogical(id string) (SessionDeletion, error) {
 		}
 		s.loadPrepared(conv)
 		conv.mu.Lock()
+		// An ended turn runs nothing, whatever became of its last action.
 		busy := conv.active != nil
 		for _, turn := range conv.turns {
-			busy = busy || deletionTurnUncertain(turn)
+			busy = busy || turn.State == "running"
 		}
-		unavailable := conv.legacy == nil && (conv.turnsUnavailableLocked() || conv.pendingWrite != nil)
+		unsaved := conv.pendingWrite != nil
 		queued := false
 		for _, item := range conv.queue.Items {
 			queued = queued || !queueTerminal(item.State)
@@ -216,12 +232,13 @@ func (s *Service) deleteSessionLogical(id string) (SessionDeletion, error) {
 		if busy {
 			return SessionDeletion{}, &Error{Code: "busy", Detail: "conversation or one of its workers is still running; stop it and wait for completion before deleting history"}
 		}
-		if unavailable {
-			return SessionDeletion{}, &Error{Code: "storage", Detail: "conversation has unavailable durable state; deletion cannot verify that all work has finished"}
+		if unsaved {
+			return SessionDeletion{}, &Error{Code: "storage", Detail: "the last turn of this conversation could not be saved yet; free some disk space or restart Multidex, then delete it"}
 		}
 		if queued {
 			return SessionDeletion{}, &Error{Code: "busy", Detail: "conversation has pending or failed queued messages; cancel them before deleting history"}
 		}
+		settled[sessionID] = true
 	}
 	s.workers.mu.Lock()
 	defer s.workers.mu.Unlock()
@@ -248,7 +265,7 @@ func (s *Service) deleteSessionLogical(id string) (SessionDeletion, error) {
 	}
 	sort.Strings(ids)
 	record := sessionDeletionRecord{Schema: sessionDeletionSchema, SessionID: id, Sessions: ids, DeletedAt: time.Now().UTC()}
-	if err := s.validateLegacySessionPurge(record); err != nil {
+	if err := s.validateSessionPurge(record, settled); err != nil {
 		return SessionDeletion{}, &Error{Code: "storage", Detail: fmt.Sprintf("verify conversation data for deletion: %v", err)}
 	}
 	if err := s.prepareSessionPurge(&record); err != nil {

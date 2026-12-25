@@ -3,7 +3,6 @@
 package agent
 
 import (
-	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -29,33 +28,6 @@ type sessionPurgeRecord struct {
 type sessionMemoryDialog struct {
 	SessionID string     `json:"session_id"`
 	Owner     AgentOwner `json:"owner"`
-}
-
-func deletionTurnUncertain(turn Turn) bool {
-	if turn.State == "running" {
-		return true
-	}
-	for _, step := range turn.Steps {
-		unknown := step.State == "uncertain" || step.Receipt != nil && step.Receipt.MayHaveExecuted && !step.Receipt.OK
-		if step.State == "dispatch_intent" || unknown && toolStepMayMutate(step) && !answeredCallError(step) {
-			return true
-		}
-	}
-	return false
-}
-
-// answeredCallError: the bus marks every dispatched call, even one its app answered with an error.
-func answeredCallError(step ToolStep) bool {
-	if step.Request == nil || step.Request.Name != "apps.call" || step.Receipt == nil || step.Receipt.Error == nil {
-		return false
-	}
-	switch step.Receipt.Error.Code {
-	case "tool_error", "result_too_large", "denied": // a module
-		return true
-	case "provider_error", "current_unavailable", "unknown_target", "invalid_arguments": // the platform's providers app
-		return true
-	}
-	return false
 }
 
 // nativeCallEnded finds the turn behind a pending or suspect binding; without one it stays unresolved.
@@ -363,18 +335,17 @@ func (s *Service) purgeSessionRecord(record sessionDeletionRecord) error {
 	return s.store.saveSessionDeletion(record)
 }
 
-var errTurnUnsettled = errors.New("has an unfinished or unknown turn")
-
-// A pre-intent tombstone is upgraded only after its remaining records prove
-// settled work. Unlike ordinary recovery this does not rewrite an uncertain
-// turn or dispatch anything. Missing already-removed directories are harmless.
-func (s *Service) validateLegacySessionPurge(record sessionDeletionRecord) error {
+// validateSessionPurge proves that everything named belongs to the conversation
+// and that nothing of it is unfinished. settled lists conversations already
+// checked in memory: their saved turns are not read again, so damaged ones can
+// be deleted. A missing directory was already removed.
+func (s *Service) validateSessionPurge(record sessionDeletionRecord, settled map[string]bool) error {
 	targets := map[string]bool{}
 	for _, id := range record.Sessions {
 		targets[id] = true
 	}
 	parents := map[string]string{}
-	present, stopped := map[string]bool{}, map[string]bool{}
+	present := map[string]bool{}
 	// Ephemeral intermediate controllers have no directory, but their indexed
 	// parent edge is still needed to prove a persisted descendant's ownership.
 	for id, entry := range s.store.readInternalIndex().entries {
@@ -442,13 +413,16 @@ func (s *Service) validateLegacySessionPurge(record sessionDeletionRecord) error
 						return err
 					}
 				}
+				if settled[id] {
+					continue
+				}
 				turns, err := store.load(id)
 				if err != nil {
 					return err
 				}
 				for _, turn := range turns {
-					if deletionTurnUncertain(turn) {
-						return fmt.Errorf("session %s %w", id, errTurnUnsettled)
+					if turn.State == "running" {
+						return fmt.Errorf("session %s has an unfinished turn", id)
 					}
 				}
 				var queue messageQueue
@@ -467,16 +441,10 @@ func (s *Service) validateLegacySessionPurge(record sessionDeletionRecord) error
 					}
 				}
 			}
-			return s.store.validatePurgeWorkerJournal(id, stopped)
+			return s.store.validatePurgeWorkerJournal(id)
 		}()
 		if err != nil {
 			return err
-		}
-	}
-	// Only the turns checked above show what a stopped subagent did.
-	for id := range stopped {
-		if !present[id] {
-			return fmt.Errorf("stopped subagent %s has no session to verify", id)
 		}
 	}
 	for id := range present {
@@ -501,11 +469,7 @@ func (s *Service) prepareResumedSessionPurge(id string) error {
 	}
 	if record.Purge == nil || record.Purge.MemoryDialogs == nil {
 		if record.Purge == nil {
-			if err := s.validateLegacySessionPurge(record); err != nil {
-				if errors.Is(err, errTurnUnsettled) {
-					record.Unsettled = true
-					return errors.Join(err, s.store.saveSessionDeletion(record))
-				}
+			if err := s.validateSessionPurge(record, nil); err != nil {
 				return err
 			}
 			if err := s.prepareSessionPurge(&record); err != nil {
@@ -566,9 +530,6 @@ func (s *Service) startSessionDeletionMaintenance(ready <-chan struct{}) {
 					}
 					return err
 				}
-				if record, err := s.store.readSessionDeletion(id); err == nil && record.Unsettled {
-					return nil
-				}
 				if err := s.prepareResumedSessionPurge(id); err != nil {
 					return err
 				}
@@ -585,7 +546,7 @@ func (s *Service) startSessionDeletionMaintenance(ready <-chan struct{}) {
 	}()
 }
 
-func (s *diskStore) validatePurgeWorkerJournal(id string, stopped map[string]bool) error {
+func (s *diskStore) validatePurgeWorkerJournal(id string) error {
 	dir := filepath.Join(s.workerRoot(), id)
 	for _, path := range []string{s.workerRoot(), dir} {
 		if err := ensureMemoryDirectory(path, false); err != nil {
@@ -621,10 +582,6 @@ func (s *diskStore) validatePurgeWorkerJournal(id string, stopped map[string]boo
 		}
 		if record.View.ID != jobID || validateWorkerRecord(record, id) != nil || !workerTerminal(record.View.State) || !record.View.Durable {
 			return fmt.Errorf("session %s has an unresolved worker journal", id)
-		}
-		// Without tools a stopped job cannot have changed anything.
-		if record.View.Result.Uncertain && record.Request.ToolScope == workerToolScopeAgent {
-			stopped[record.View.Child.SessionID] = true
 		}
 		records[jobID] = true
 	}
