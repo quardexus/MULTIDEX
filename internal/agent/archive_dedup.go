@@ -274,9 +274,9 @@ type dedupArchive struct {
 	closed   bool
 }
 
-// openDedupArchive validates the container read from file (which the caller
-// still owns) and opens every pack it references inside root.
-func openDedupArchive(root *os.Root, file *os.File) (*dedupArchive, error) {
+// parseDedupArchive validates the container read from file (which the caller
+// still owns). Its packs are not open yet.
+func parseDedupArchive(file *os.File) (*dedupArchive, error) {
 	info, err := file.Stat()
 	if err != nil || !info.Mode().IsRegular() || info.Size() < archiveDedupHeaderBytes+archiveDedupFooterBytes {
 		return nil, fmt.Errorf("invalid deduplicated archive file")
@@ -316,8 +316,16 @@ func openDedupArchive(root *os.Root, file *os.File) (*dedupArchive, error) {
 		return nil, err
 	}
 	copy(layout.digest[:], footer[32:64])
-	out := &dedupArchive{info: info, layout: layout, packs: make(map[uint32]*os.File, len(layout.packs))}
-	for number, end := range layout.packs {
+	return &dedupArchive{info: info, layout: layout, packs: make(map[uint32]*os.File, len(layout.packs))}, nil
+}
+
+// openDedupArchive also opens every pack the container references inside root.
+func openDedupArchive(root *os.Root, file *os.File) (*dedupArchive, error) {
+	out, err := parseDedupArchive(file)
+	if err != nil {
+		return nil, err
+	}
+	for number, end := range out.layout.packs {
 		pack, err := openArchiveRegular(root, archivePackName(number))
 		if err != nil {
 			out.closePacks()

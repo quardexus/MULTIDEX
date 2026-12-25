@@ -35,6 +35,7 @@ type callArchive struct {
 	maintenanceCancel  context.CancelFunc
 	maintenanceDone    chan struct{}
 	sessionMaintenance sync.Map // session ID -> *sync.Mutex; deletion fences compaction
+	thinking           callThinking
 	// Tests only; zero values are the production behaviour: observe named
 	// maintenance steps, replace hard links, and bound pack file size.
 	maintenanceStep func(step, call string)
@@ -143,6 +144,7 @@ func (a *callArchive) Close() error {
 	if done != nil {
 		<-done
 	}
+	a.thinking.close()
 	return err
 }
 

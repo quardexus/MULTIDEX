@@ -283,6 +283,7 @@ func (s *Server) handleConversationGet(w http.ResponseWriter, r *http.Request) {
 		conversationError(w, err)
 		return
 	}
+	snapshot.Thinking = s.conversations.Thinking(snapshot)
 	jsonOK(w, snapshot)
 }
 

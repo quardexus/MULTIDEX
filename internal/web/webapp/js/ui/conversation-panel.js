@@ -845,7 +845,7 @@ export function initConversationPanel() {
       if (row.answer.title !== answerTitle) row.answer.title = answerTitle;
       const hasText = !!row.content._sourceText?.trim() || (!!turn[field + '_truncated'] && !complete.has(row.content.dataset.textKey));
       row.hasText = hasText;
-      row.reasoning.update(selected, turn, activeTurn ? state.snapshot.live || {} : null, row.steps, new Map([...row.steering.reasoningTargets(), ...row.loopRecovery.reasoningTargets(), ...row.fallback.reasoningTargets()]));
+      row.reasoning.update(selected, turn, activeTurn ? state.snapshot.live || {} : null, row.steps, new Map([...row.steering.reasoningTargets(), ...row.loopRecovery.reasoningTargets(), ...row.fallback.reasoningTargets()]), state.thinking);
       row.toolLayout.finish(row.answer, toolTail);
       const durableRev = state.snapshot?.durable_revision || 0;
       const lastStep = Array.isArray(turn.steps) && turn.steps.length ? turn.steps[turn.steps.length - 1] : null;

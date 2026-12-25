@@ -199,6 +199,8 @@ type Snapshot struct {
 	Active             *Turn          `json:"active,omitempty"`
 	Live               *LiveState     `json:"live,omitempty"`
 	StorageError       string         `json:"storage_error,omitempty"`
+	// Thinking is filled for the page only (Service.Thinking), by call ID.
+	Thinking map[string]CallThinking `json:"thinking,omitempty"`
 }
 
 type TurnReceipt struct {

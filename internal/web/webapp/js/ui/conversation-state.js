@@ -8,7 +8,7 @@ export function createConversationController({ api, onChange, onPresentation, on
   // or user actions can choose another session. History still loads on opening.
   const restored = loadSelected();
   const selected = typeof restored === 'string' && restored.length <= 256 && restored.trim() === restored ? restored : '';
-  const state = { selected, snapshot: null, turns: [], nextBefore: selected ? null : 0, sessions: [], activeOverflow: [], listTotal: 0, nextCursor: '', loadingMore: false, moreError: '', clearing: false, pending: null, submitting: false, error: '', visible: false, historyVisible: false, listing: false, listLoaded: false, listError: '', creating: false, creatingID: '', createError: '', stopping: false, deleting: [] };
+  const state = { selected, snapshot: null, turns: [], thinking: {}, nextBefore: selected ? null : 0, sessions: [], activeOverflow: [], listTotal: 0, nextCursor: '', loadingMore: false, moreError: '', clearing: false, pending: null, submitting: false, error: '', visible: false, historyVisible: false, listing: false, listLoaded: false, listError: '', creating: false, creatingID: '', createError: '', stopping: false, deleting: [] };
   const pending = loadPending() || {};
   state.pending = pending[selected] || null;
   let selectionEpoch = 0;
@@ -134,6 +134,7 @@ export function createConversationController({ api, onChange, onPresentation, on
       else if (saved.revision === turn.revision) rows.set(turn.id, promoteQuestionDurability(saved, turn, snapshot));
     }
     state.turns = [...rows.values()].sort((a, b) => a.number - b.number);
+    if (snapshot.thinking) state.thinking = {...state.thinking, ...snapshot.thinking};
     if (!state.snapshot || !older) state.snapshot = snapshot;
     if (!older) {
       // An acknowledged Stop stays pending even when observing its result fails.
@@ -197,7 +198,7 @@ export function createConversationController({ api, onChange, onPresentation, on
       state.selected = id; state.createError = '';
       saveSelected(id);
       state.snapshot = null;
-      state.turns = [];
+      state.turns = []; state.thinking = {};
       state.nextBefore = null;
       state.pending = pending[id] || null;
       state.error = '';
@@ -217,7 +218,7 @@ export function createConversationController({ api, onChange, onPresentation, on
     for (const key of pendingStops) if (key.startsWith(id + ':')) pendingStops.delete(key);
     if (state.selected === id) {
       ++selectionEpoch;
-      state.selected = ''; state.snapshot = null; state.turns = [];
+      state.selected = ''; state.snapshot = null; state.turns = []; state.thinking = {};
       saveSelected('');
       state.nextBefore = 0; state.pending = null; state.error = ''; state.createError = '';
       syncSubmitting();

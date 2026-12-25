@@ -132,7 +132,7 @@ export function createConversationReasoning({api, t, visible, preserveLayout}) {
       mount(entry);
     }
     function paint(entry) {
-      if (!entry.text && !(entry.prefix?.fields.reasoning > 0)) return;
+      if (!entry.text && !(entry.prefix?.fields.reasoning > 0) && !entry.told?.observed) return;
       ensure(entry);
       captureBody(entry);
       const body = entry.body, savedTop = body.scrollTop;
@@ -183,6 +183,8 @@ export function createConversationReasoning({api, t, visible, preserveLayout}) {
     }
     async function sync(entry) {
       if (!current(entry) || !visible() || !entry.id || entry.loading || !followingArchive(entry)) return;
+      // The conversation came with this heading: its archive is read when it is opened.
+      if (entry.told && !entry.prefix && !entry.details?.open) return;
       const now = Date.now(), refresh = !entry.checked || !entry.prefix?.sealed;
       const wait = Math.max(entry.retryAt || 0, refresh ? entry.nextProbeAt || 0 : 0) - now;
       if (wait > 0) { later(entry, wait); return; }
@@ -251,7 +253,7 @@ export function createConversationReasoning({api, t, visible, preserveLayout}) {
         }
       }
     }
-    function update(sessionID, turn, live, stepViews, steeringTargets) {
+    function update(sessionID, turn, live, stepViews, steeringTargets, thinking) {
       session = sessionID; targets = new Map(steeringTargets || []);
       for (const step of turn.steps || []) {
         if (step.completion_id && !targets.has(step.completion_id)) targets.set(step.completion_id, stepViews.get(step.id));
@@ -265,6 +267,9 @@ export function createConversationReasoning({api, t, visible, preserveLayout}) {
         const finished = !live ? 'terminal' : !active || targets.has(id) ? 'step' : '';
         if (entry.finished !== finished) { entry.finished = finished; entry.checked = false; entry.nextProbeAt = 0; }
         if (finished && !entry.prefix) restore(sessionID, entry);
+        if (finished && !entry.prefix && !entry.told && thinking?.[id]) {
+          entry.told = thinking[id]; entry.durationMS ??= entry.told.duration_ms;
+        }
         if (active && live.reasoning) {
           const preview = live.reasoning;
           // The native snapshot clips a UTF-8 prefix at 64 KiB. Its last rune
