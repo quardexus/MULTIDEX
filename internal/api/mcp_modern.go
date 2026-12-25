@@ -224,14 +224,15 @@ func (runtime *mcpModernRuntime) syncCatalog(s *Server) {
 		if err != nil {
 			continue
 		}
+		if runtime.tools[name] == string(raw) {
+			tools[name] = string(raw)
+			continue
+		}
 		var tool mcp.Tool
 		if json.Unmarshal(raw, &tool) != nil || !mcpObjectSchema(tool.InputSchema) {
 			continue // AddTool panics on it
 		}
 		tools[name] = string(raw)
-		if runtime.tools[name] == string(raw) {
-			continue
-		}
 		runtime.server.AddTool(&tool, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			result, err := s.mcpModernDispatch(ctx, "tools/call", req)
 			if err != nil {
