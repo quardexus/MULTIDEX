@@ -5012,6 +5012,9 @@ label.agent-env-row { cursor: pointer; }
 .agent-publisher-foot > .btn { flex: 0 0 auto; }
 /* An attested publisher in the trust dialogs. */
 .publisher-name--account { color: var(--neon-1); }
+/* The account's name as in the profile. */
+#agentAuthorAccountValue { font: 600 17px/15px 'Rajdhani', sans-serif; letter-spacing: .01em; }
+[data-mdx-theme="light"] #agentAuthorAccountValue { color: #2466b5; }
 
 .agent-fab {
   position: fixed;
