@@ -3,8 +3,9 @@
 
 // Module icons are small signed SVG assets, but dynamic shell responses use
 // no-store. Keep the last verified bytes in the shell's localStorage so every
-// reload can paint synchronously. Fresh bytes are hashed off the render path
-// and replace the cached data URL only when icon.svg really changed.
+// reload can paint synchronously, and read them again only for another package.
+// Fresh bytes are hashed off the render path and replace the cached data URL
+// only when icon.svg really changed.
 
 const STORAGE_KEY = 'multidex.module-icons.v1';
 const CACHE_SCHEMA = 1;
@@ -13,6 +14,14 @@ const MAX_CACHE_ENTRIES = 96;
 const MAX_CACHE_CHARS = 1_500_000;
 const RETRY_DELAY_MS = 1500;
 const PERSIST_DELAY_MS = 75;
+const READ_TIMEOUT_MS = 20_000;
+// A browser keeps six connections to the host. The icons of forty modules asked
+// for at once held up everything else the window needed.
+const MAX_READS = 2;
+let reads = 0;
+const waitingReads = [];
+// "version:digest" names the exact package; a bare version may be rebuilt.
+const exactStamp = /:[a-f0-9]{32,}$/i;
 const iconNamePattern = /^[a-z0-9-]+$/;
 const iconDataPrefix = 'data:image/svg+xml;base64,';
 
@@ -25,6 +34,9 @@ const refreshGenerations = new Map();
 const refreshes = new Map();
 const retryAfter = new Map();
 let persistenceQueued = false;
+for (const [name, entry] of iconCache) {
+  if (exactStamp.test(entry.version || '')) validatedVersions.set(name, entry.version);
+}
 
 function storage() {
   try {
@@ -216,6 +228,16 @@ function trimMemoryCache(cache = iconCache) {
   }
 }
 
+function takeRead(urgent) {
+  if (urgent || reads < MAX_READS) { reads++; return null; }
+  return new Promise(resolve => waitingReads.push(resolve));
+}
+
+function endRead() {
+  const next = waitingReads.shift();
+  if (next) next(); else reads--;
+}
+
 async function sha256Hex(bytes) {
   const subtle = globalThis.crypto?.subtle;
   if (!subtle) throw new Error('Web Crypto is unavailable');
@@ -265,17 +287,25 @@ export function revalidateModuleIcon(name, version, options = {}) {
   const generation = (refreshGenerations.get(safeName) || 0) + (force || pending ? 1 : 0);
   refreshGenerations.set(safeName, generation);
   const request = (async () => {
-    const response = await globalThis.fetch(iconResourceURL(safeName, version), {
-      cache: 'no-store',
-      credentials: 'same-origin',
-      headers: { Accept: 'image/svg+xml' },
-    });
-    if (!response.ok) throw new Error(`icon request failed (${response.status})`);
-    const type = String(response.headers?.get?.('Content-Type') || '').toLowerCase();
-    if (!type.includes('image/svg+xml')) throw new Error('module icon is not SVG');
-    const declared = Number(response.headers?.get?.('Content-Length') || 0);
-    if (declared > MAX_ICON_BYTES) throw new Error('module icon exceeds cache limit');
-    const bytes = new Uint8Array(await response.arrayBuffer());
+    const turn = takeRead(force || !!pending);
+    if (turn) await turn;
+    let bytes;
+    try {
+      if (refreshGenerations.get(safeName) !== generation) return false;
+      const response = await globalThis.fetch(iconResourceURL(safeName, version), {
+        cache: 'no-store',
+        credentials: 'same-origin',
+        headers: { Accept: 'image/svg+xml' },
+        priority: 'low',
+        signal: globalThis.AbortSignal?.timeout?.(READ_TIMEOUT_MS),
+      });
+      if (!response.ok) throw new Error(`icon request failed (${response.status})`);
+      const type = String(response.headers?.get?.('Content-Type') || '').toLowerCase();
+      if (!type.includes('image/svg+xml')) throw new Error('module icon is not SVG');
+      const declared = Number(response.headers?.get?.('Content-Length') || 0);
+      if (declared > MAX_ICON_BYTES) throw new Error('module icon exceeds cache limit');
+      bytes = new Uint8Array(await response.arrayBuffer());
+    } finally { endRead(); }
     if (!bytes.length || bytes.length > MAX_ICON_BYTES) throw new Error('module icon exceeds cache limit');
     if (!bytesLookLikeSVG(bytes)) throw new Error('module icon payload is not SVG');
     if (refreshGenerations.get(safeName) !== generation) return false;
@@ -295,7 +325,7 @@ export function revalidateModuleIcon(name, version, options = {}) {
     const current = iconCache.get(safeName);
     volatileIcons.delete(safeName);
     if (!current || current.digest !== digest || current.data !== data) {
-      iconCache.set(safeName, { digest, data, mode, updated: Date.now() });
+      iconCache.set(safeName, { digest, data, mode, version: versionKey, updated: Date.now() });
       trimMemoryCache();
       paintCachedIcon(safeName, data, mode);
       scheduleIconCachePersistence();
@@ -304,6 +334,7 @@ export function revalidateModuleIcon(name, version, options = {}) {
       return true;
     }
     current.mode = mode;
+    if (current.version !== versionKey) { current.version = versionKey; scheduleIconCachePersistence(); }
     paintCachedIcon(safeName, current.data, mode);
     validatedVersions.set(safeName, versionKey);
     retryAfter.delete(safeName);

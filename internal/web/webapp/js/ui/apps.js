@@ -17,6 +17,7 @@ import { setAppNavTarget, clearAppNav } from './app-nav.js';
 import { executeAppDebugTool, getAppDebugBridgeRevision, installAppDebugProbe, prepareAppDebugProbe, readSameOriginDocument, rejectAppDebugPending, releaseAppDebugProbe, waitForAppDebugBridge } from './app-debug.js';
 import { clearPending, effectiveState, getPending, hasPending, reconcilePending, setPending, setVerifyRunning } from './module-state.js';
 import { forgetModuleIcon, moduleIconMarkup, retainModuleIcons, revalidateModuleIcon } from './icon-cache.js';
+import { createBackgroundLane } from './background-lane.js';
 import { staleOpenAppNames } from './app-tab-state.js';
 import { createAppDocking } from './app-docking.js';
 import { createModuleWindowHandoff } from './module-window-handoff.js';
@@ -89,6 +90,7 @@ export function initAppsSection() {
       // An admitted frame-tool call explicitly requests readiness now. Ordinary
       // status events remain observations and never mount a missing document.
       if (event.payload?.frame_requested === true && typeof name === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name) && !appFramesDisposed) {
+        openApps.get(name)?.lane?.skip();
         if (!openApps.has(name) && !missingFrameRequests.has(name)) void recoverMissingAppFrame(name);
       }
     }
@@ -127,6 +129,7 @@ export function initAppsSection() {
     const entry = openApps.get(name);
     if (!entry) { void recoverMissingAppFrame(name); return; }
     if (entry.replaceLoad) return;   // its new page is still loading
+    entry.lane?.skip();
     if (entry.background || appFrameSessionRetired(payload.name)) reloadAppView(payload.name);
     else wakeAppFrame(payload.name);
   });
@@ -1643,6 +1646,8 @@ function createFrozenAppCover(entry) {
 // handlers register and signed-payload verification runs right after start —
 // just without a tab: the tab appears only when the app is deliberately
 // opened (a user click, or the agent starting a real "app").
+const frameLane = createBackgroundLane();
+
 function createAppEntry(name, port, background = false, waitForStart = false, launchOptions = {}) {
   const frames = document.getElementById('app-frames');
   if (!frames) return null;
@@ -1659,6 +1664,8 @@ function createAppEntry(name, port, background = false, waitForStart = false, la
     loaded: false, sourceAssigned: false, closed: false, background, startupWaiting: waitForStart,
     lastURL: baseURL, frameSession: '', frameMinted: 0, documentRevision: 0, startTime: '', waitCancels: new Set(),
     frozenCover: null, frozenSession: '', recoveryTimer: 0,
+    // A call waits for a recovered frame: only the ordinary ones queue up.
+    lane: background && !launchOptions.ifUnowned ? frameLane.enter() : null,
     launchGuard: launchOptions.assertCurrent,
     displayName: moduleDisplayName(name),
     returnSection: section === 'home' || section === 'apps' ? section : 'apps',
@@ -1683,6 +1690,7 @@ function createAppEntry(name, port, background = false, waitForStart = false, la
   // it has a real source, so an about:blank load cannot hide the loader.
   entry.ready = queueAppLaunch(name, async () => {
     try {
+      await entry.lane?.ready;
       if (entry.startupWaiting) {
         await waitForStartingApp(entry);
         entry.startupWaiting = false;
@@ -1708,7 +1716,7 @@ function createAppEntry(name, port, background = false, waitForStart = false, la
         iframe.remove();
       }
       throw error;
-    }
+    } finally { entry.lane?.leave(); }
   });
   return entry;
 }
@@ -1868,6 +1876,7 @@ function restoreVersionActivationTab(module) {
   const tab = activation.tab;
   if (tab) {
     entry.background = false;
+    entry.lane?.skip();
     entry.returnSection = tab.returnSection;
     // A restart can retire the old document. Put the replacement tab back in
     // its original slot, without changing any other tab's relative order.
@@ -1903,6 +1912,7 @@ async function openAppView(name, port, metadata = getModuleMetadata(name), optio
   if (metadata) syncOpenAppFrameMetadata({...metadata, name});
   // A deliberate open promotes a background frame: the tab appears now.
   entry.background = false;
+  entry.lane?.skip();
 
   // Both Dashboard and Library get their visual response synchronously. Only
   // the protected document navigation remains behind the asynchronous gate.
@@ -2226,6 +2236,7 @@ function closeAppTab(name, { fallbackSection = 'apps', userInitiated = false } =
   for (const cancel of [...entry.waitCancels]) {
     cancel();
   }
+  entry.lane?.leave();
   const frameSession = entry.frameSession;
   entry.frameSession = '';
   if (frameSession) {

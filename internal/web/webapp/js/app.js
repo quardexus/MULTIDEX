@@ -310,6 +310,8 @@ async function bootstrap() {
   initUpdates();
   initAppNav();
   initContextLog();
+  // Without it the page only searches for its fonts itself.
+  try { new Worker(new URL('./font-lookup.js', import.meta.url)).onerror = event => event.preventDefault(); } catch (_) { /* no workers here */ }
   handoffConversationPresentation(initConversationPanel());
   wireNav();
   initSidebarToggle();
