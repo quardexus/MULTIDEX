@@ -64,6 +64,7 @@ type quotaToolLoop struct {
 	ReadRetries           int                    `json:"read_retries"`
 	PreviousSchemaInvalid string                 `json:"previous_schema_invalid,omitempty"`
 	Uncertain             map[string]bool        `json:"uncertain,omitempty"`
+	Refused               map[string]bool        `json:"refused,omitempty"`
 	DiscoverySeen         map[string]bool        `json:"discovery_seen,omitempty"`
 	DiscoveryFailed       map[string]ToolRequest `json:"discovery_failed,omitempty"`
 	ReadKey               string                 `json:"read_key,omitempty"`

@@ -207,7 +207,7 @@ func (h *agentToolHost) callApp(ctx context.Context, scope agent.CallScope, args
 	planID, _ := args["plan_id"].(string)
 	var barrierError *agent.ToolError
 	response := h.bus.Call(ctx, "agent:"+scope.SessionID, appbus.CallRequest{
-		To: app, Tool: tool, Args: handlerArgs,
+		To: app, Tool: tool, Args: handlerArgs, OwnerApproved: scope.OwnerApproved,
 		Meta: appbus.CallMeta{TraceID: scope.TurnID, DedupKey: scope.TurnID + ":" + scope.StepID, PlanID: planID},
 		BeforeDispatch: func(intent appbus.DispatchIntent) error {
 			if reason := h.capabilityReason(intent.Capability, scope.Mode); scope.Mode != "tools/8" && reason != "" {
@@ -223,7 +223,7 @@ func (h *agentToolHost) callApp(ctx context.Context, scope agent.CallScope, args
 			if err != nil {
 				return err
 			}
-			if err = commit(agent.ToolIntent{CallID: intent.CallID, App: intent.Target, Capability: intent.Capability.Tool.Name, Args: normalized, Contract: contract}); err != nil {
+			if err = commit(agent.ToolIntent{CallID: intent.CallID, App: intent.Target, Capability: intent.Capability.Tool.Name, Args: normalized, Contract: contract, Identity: intent.TargetIdentity}); err != nil {
 				barrierError = &agent.ToolError{Code: "journal_failed", Message: err.Error()}
 				return err
 			}

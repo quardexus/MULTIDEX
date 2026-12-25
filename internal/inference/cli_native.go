@@ -88,6 +88,8 @@ type NativeSessionRequest struct {
 	// Its context ends when the native request resolves or the call stops.
 	// Tool permission requests are never forwarded through this callback.
 	OnQuestion func(context.Context, NativeQuestionRequest) (NativeQuestionResponse, error)
+
+	lockTools bool // Request.LockNativeTools
 }
 
 // NativeSessionResult reports the native session a call ran in.
@@ -323,7 +325,11 @@ type nativeAttempt struct {
 }
 
 func (p *cliProvider) runNativeAttempt(ctx context.Context, system string, msgs []Message, onDelta func(string), native NativeSessionRequest, managed bool, action, id string) (attempt nativeAttempt, resultErr error) {
-	if p.kind == "codex" && (native.OnSteer != nil || native.OnQuestion != nil) {
+	if p.kind == "codex" && native.lockTools {
+		if err := p.settleCodexRuntime(ctx, id); err != nil {
+			return nativeAttempt{id: id, inputNotSent: true}, fmt.Errorf("%s: launch: end the previous session process: %w", p.name, err)
+		}
+	} else if p.kind == "codex" && (native.OnSteer != nil || native.OnQuestion != nil) {
 		return p.runCodexAppAttempt(ctx, system, msgs, onDelta, native, managed, action, id)
 	}
 	removeArtifact := removeCLIIsolationArtifact
@@ -414,6 +420,9 @@ func (p *cliProvider) planNativeInvocation(ctx context.Context, system string, m
 				return cliInvocation{}, nil, errors.Join(&dispatchRecordError{err}, cleanup())
 			}
 			flags = append(flags, overrides...)
+		}
+		if native.lockTools {
+			flags = append(append(flags, codexUserConfigOff...), codexLockOverrides()...)
 		}
 	case "agy":
 		var content string

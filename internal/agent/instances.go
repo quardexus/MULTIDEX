@@ -15,7 +15,7 @@ import (
 
 // AgentOwner is assigned by the trusted host, never decoded from a model's
 // tool arguments. App ID is its installed alias. Ownership scopes conversation
-// and memory access; all instances use the same agent tool authority.
+// and memory access; a ToolPolicy can narrow which tools an app's instance uses.
 type AgentOwner struct {
 	Kind string `json:"kind"`
 	ID   string `json:"id"`

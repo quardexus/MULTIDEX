@@ -35,7 +35,9 @@ func normalizedToolRequest(request ToolRequest) string {
 	return request.Name + "\n" + string(raw)
 }
 
-func (s *Service) callTool(ctx context.Context, conv *conversation, scope CallScope, request ToolRequest, commit func(ToolIntent) error) (receipt ToolReceipt) {
+// callTool is the single entry of every tool call of a conversation, subagents
+// included, so the tool policy of the agent is checked here.
+func (s *Service) callTool(ctx context.Context, conv *conversation, scope CallScope, request ToolRequest, commit func(ToolIntent) error) ToolReceipt {
 	// A remembered memory name or topic gets no data once the user turned it off.
 	if (isMemoryTool(request.Name) || request.Name == "instructions.read" && memoryTopicRequested(request.Args)) && !s.memoryEnabledWithoutInitialization() {
 		return toolFailure("disabled", memoryDisabledError())
@@ -48,18 +50,34 @@ func (s *Service) callTool(ctx context.Context, conv *conversation, scope CallSc
 			return toolFailure("external_agent", fmt.Errorf("external agents manage their own context and delegation; this operation belongs to the Multidex LLM agent"))
 		}
 	}
-	defer func() {
-		if recovered := recover(); recovered != nil {
-			receipt = toolFailure("tool_panic", fmt.Errorf("tool adapter panic: %v", recovered))
-			receipt.MayHaveExecuted = true
-		}
-	}()
-	if request.Name != "user.ask" && request.Name != "activity.set" && request.Name != "plan.update" && request.Name != "file.read" && request.Name != "instructions.read" && request.Name != "results.read" && request.Name != "history.search" && request.Name != "history.read" && !isWorkerTool(request.Name) && !isContextTool(request.Name) && !isMemoryTool(request.Name) {
-		return s.deps.Tools.Call(ctx, scope, request, commit)
+	permit, refusal := s.permitTool(ctx, conv, scope, request)
+	if refusal != nil {
+		return *refusal
 	}
-	contract, supported := ToolContractForMode(request.Name, scope.Mode)
+	scope.OwnerApproved = permit != nil && permit.approved
+	receipt := s.dispatchTool(ctx, conv, scope, request, permit.guard(commit))
+	if permit != nil && permit.changed {
+		return *refusedCall(codeToolChanged, fmt.Sprintf("%q changed while the call was being decided. Nothing was executed.", permit.target.name()),
+			"Read its current contract, then repeat the call if it is still needed.")
+	}
+	return receipt
+}
+
+// engineTool reports a tool that the engine runs itself; the tool host has the rest.
+func engineTool(name string) bool {
+	switch name {
+	case "user.ask", "activity.set", "plan.update", "file.read", "instructions.read", "results.read", "history.search", "history.read":
+		return true
+	}
+	return isWorkerTool(name) || isContextTool(name) || isMemoryTool(name)
+}
+
+// engineToolArguments validates the arguments of an engine tool and fills in defaults.
+func engineToolArguments(mode string, request ToolRequest) (contract json.RawMessage, object map[string]interface{}, raw json.RawMessage, invalid *ToolReceipt) {
+	contract, supported := ToolContractForMode(request.Name, mode)
 	if !supported {
-		return toolFailure("unsupported_mode", fmt.Errorf("tool %q is unavailable in %s", request.Name, scope.Mode))
+		receipt := toolFailure("unsupported_mode", fmt.Errorf("tool %q is unavailable in %s", request.Name, mode))
+		return nil, nil, nil, &receipt
 	}
 	var definition struct {
 		Input map[string]interface{} `json:"input"`
@@ -68,15 +86,33 @@ func (s *Service) callTool(ctx context.Context, conv *conversation, scope CallSc
 	var args interface{}
 	decoder := json.NewDecoder(bytes.NewReader(request.Args))
 	decoder.UseNumber()
-	if err := decoder.Decode(&args); err != nil {
-		return toolInputFailure(scope.Mode, request.Name, definition.Input, err)
+	err := decoder.Decode(&args)
+	if err == nil {
+		args, err = appcontract.ApplyDefaultsAndValidate(definition.Input, args)
 	}
-	normalized, err := appcontract.ApplyDefaultsAndValidate(definition.Input, args)
 	if err != nil {
-		return toolInputFailure(scope.Mode, request.Name, definition.Input, err)
+		receipt := toolInputFailure(mode, request.Name, definition.Input, err)
+		return nil, nil, nil, &receipt
 	}
-	object := normalized.(map[string]interface{})
-	raw, _ := json.Marshal(object)
+	object = args.(map[string]interface{})
+	raw, _ = json.Marshal(object)
+	return contract, object, raw, nil
+}
+
+func (s *Service) dispatchTool(ctx context.Context, conv *conversation, scope CallScope, request ToolRequest, commit func(ToolIntent) error) (receipt ToolReceipt) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			receipt = toolFailure("tool_panic", fmt.Errorf("tool adapter panic: %v", recovered))
+			receipt.MayHaveExecuted = true
+		}
+	}()
+	if !engineTool(request.Name) {
+		return s.deps.Tools.Call(ctx, scope, request, commit)
+	}
+	contract, object, raw, invalid := engineToolArguments(scope.Mode, request)
+	if invalid != nil {
+		return *invalid
+	}
 	if request.Name == "activity.set" {
 		if err := s.validateActivitySelection(conv, raw); err != nil {
 			return toolFailure("invalid_args", err)
@@ -116,6 +152,7 @@ func (s *Service) callTool(ctx context.Context, conv *conversation, scope CallSc
 		return toolFailure("cancelled", err)
 	}
 	var result json.RawMessage
+	var err error
 	if request.Name == "user.ask" {
 		result, err = s.callQuestionTool(ctx, conv, scope, raw)
 	} else if request.Name == "activity.set" || request.Name == "plan.update" {
@@ -186,6 +223,7 @@ func (s *Service) runTools(ctx context.Context, conv *conversation, run *activeT
 	actions, corrections := 0, 0
 	recoverTools := hasAutomaticMemory(turn.Mode)
 	uncertain := map[string]bool{}
+	refused := map[string]bool{} // by the tool policy, since the last successful call
 	previousSchemaInvalid := ""
 	var discovery discoveryProgress
 	var reads readProgress
@@ -206,7 +244,7 @@ func (s *Service) runTools(ctx context.Context, conv *conversation, run *activeT
 	}
 	progress := func() *quotaToolLoop {
 		loop := &quotaToolLoop{Actions: actions, Corrections: corrections, ReadRetries: readRetries, PreviousSchemaInvalid: previousSchemaInvalid,
-			Uncertain: uncertain, DiscoverySeen: discovery.seen, DiscoveryFailed: discovery.failed, ReadKey: reads.key, ReadResult: reads.result, ReadRef: reads.ref, ReadRepeats: reads.repeats,
+			Uncertain: uncertain, Refused: refused, DiscoverySeen: discovery.seen, DiscoveryFailed: discovery.failed, ReadKey: reads.key, ReadResult: reads.result, ReadRef: reads.ref, ReadRepeats: reads.repeats,
 			AutomaticAttempted: automaticAttempted, AutomaticBlocked: automaticBlocked}
 		planReview.save(loop)
 		return loop
@@ -257,6 +295,9 @@ func (s *Service) runTools(ctx context.Context, conv *conversation, run *activeT
 		if uncertain == nil {
 			uncertain = map[string]bool{}
 		}
+		if refused = state.Refused; refused == nil {
+			refused = map[string]bool{}
+		}
 		discovery = discoveryProgress{seen: state.DiscoverySeen, failed: state.DiscoveryFailed}
 		reads = readProgress{key: state.ReadKey, result: state.ReadResult, ref: state.ReadRef, repeats: state.ReadRepeats}
 		automaticAttempted, automaticBlocked = state.AutomaticAttempted, state.AutomaticBlocked
@@ -291,6 +332,14 @@ func (s *Service) runTools(ctx context.Context, conv *conversation, run *activeT
 	if resumingFallback {
 		messages = planReview.withPendingNotice(messages)
 		run.pause.asked = false // the new provider has not seen the question
+	}
+	exhausted := func(code, detail string) (inference.Result, error) {
+		run.quotaLoop.Actions, run.quotaLoop.Corrections = actions, corrections
+		run.quotaLoop.ReadRetries = readRetries
+		if automaticBlocked {
+			ctx = context.WithValue(ctx, automaticContextAttemptKey{}, true)
+		}
+		return s.finishToolResponse(ctx, conv, run, turn, system, messages, code, detail)
 	}
 	for {
 		if err := ctx.Err(); err != nil {
@@ -494,6 +543,8 @@ func (s *Service) runTools(ctx context.Context, conv *conversation, run *activeT
 				code, rejected = "discovery_no_progress", fmt.Errorf("this discovery request already failed with these arguments; read the relevant catalogue or correct the request")
 			case requestKey == previousSchemaInvalid:
 				code, rejected = "invalid_tool_args", fmt.Errorf("these arguments were already rejected; correct them using the reported schema error")
+			case refused[refusalKey(*request, codeDeniedByOwner)]:
+				code, rejected = codeDeniedByOwner, fmt.Errorf("the owner has just denied exactly this call; it was not put to them again")
 			case reads.repeated(*request, turn.Mode):
 				code, rejected = "tool_no_progress", fmt.Errorf("the same read already returned identical evidence twice; use saved result_ref %q and choose a different next step. This repeat was not executed", reads.ref)
 			}
@@ -516,12 +567,7 @@ func (s *Service) runTools(ctx context.Context, conv *conversation, run *activeT
 				}
 				corrections++
 				if corrections >= 3 {
-					run.quotaLoop.Actions, run.quotaLoop.Corrections = actions, corrections
-					run.quotaLoop.ReadRetries = readRetries
-					if automaticBlocked {
-						ctx = context.WithValue(ctx, automaticContextAttemptKey{}, true)
-					}
-					return s.finishToolResponse(ctx, conv, run, turn, system, messages, code, rejected.Error())
+					return exhausted(code, rejected.Error())
 				}
 				continue
 			}
@@ -593,12 +639,21 @@ func (s *Service) runTools(ctx context.Context, conv *conversation, run *activeT
 		if err := ctx.Err(); err != nil {
 			return result, err
 		}
+		repeatedRefusal := false
+		if response.OK {
+			clear(refused)
+		} else if key := refusalKey(*request, response.Error.Code); key != "" && step.Intent == nil {
+			repeatedRefusal, refused[key] = refused[key], true
+		}
 		progressNotice := ""
 		if recoverTools {
 			// A later mistake gets its own correction opportunity after actual
 			// progress; one typo must not poison the rest of a long task.
 			if response.OK {
 				corrections = 0
+			}
+			if repeatedRefusal {
+				corrections++
 			}
 			if step.State == "uncertain" {
 				if toolStepMayMutate(step) {
@@ -631,6 +686,12 @@ func (s *Service) runTools(ctx context.Context, conv *conversation, run *activeT
 			turn.Context = &assembly
 		} else {
 			messages = append(messages, inference.Message{Role: "assistant", Content: step.Reply}, inference.Message{Role: "user", Content: toolObservationWithProgress(step, progressNotice)})
+		}
+		if repeatedRefusal && !recoverTools {
+			return result, &Error{Code: response.Error.Code, Detail: response.Error.Message}
+		}
+		if repeatedRefusal && corrections >= 3 {
+			return exhausted(response.Error.Code, response.Error.Message)
 		}
 	}
 }

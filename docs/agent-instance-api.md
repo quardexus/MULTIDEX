@@ -29,7 +29,8 @@ Native apps use their existing `X-Multidex-App-Token`. Browser apps use the
 injected `mdx` SDK; it renews a frame credential before dispatch when needed.
 The host derives the owner from this credential. An `owner` field in an ensure
 request is rejected. Owner isolation separates conversations, files and memory;
-application agents have the same tool capabilities as the main agent.
+application agents have the same tool capabilities as the main agent, unless the
+application [narrows them](#tool-permissions-and-approvals).
 
 For a connected dialog use `mdx.agents`: it retains the conversation, native
 CLI binding, questions, files and request receipts. `mdx.providers()` and
@@ -851,6 +852,66 @@ Unsent answers survive navigation within the same window, including returning
 to a subagent. Secret inputs stay in volatile memory while being edited. A lost
 acknowledgement is reconciled against the saved question before offering a retry;
 an answer accepted from a different window is shown explicitly.
+
+## Tool permissions and approvals
+
+An application can narrow which tools its agent uses. The host checks every call
+of the instance and of its subagents before anything happens; the list is not an
+instruction to the model and never reaches it. Without a policy nothing changes.
+
+| Endpoint | Behavior |
+|---|---|
+| `GET .../instances/{id}/tools` | `{policy, always, enforceable, approvals}`. `policy` is `null` until one is saved. |
+| `PUT .../instances/{id}/tools` | Replace the policy: `{expected_revision, mode, allow, ask, deny}`; revision 0 when there is none. Returns the same view, or 409 `conflict` for another revision. |
+| `GET .../instances/{id}/approvals` | `{approvals:[...]}`: the calls that wait now, those of the subagents included. |
+| `POST .../instances/{id}/approvals/{approval}` | `{decision:"allow"\|"deny", note?}` answers one waiting call and returns `{id, decision}`. |
+| `GET .../instances/approvals?revision=…&wait=25s` | `{revision, approvals:[...]}` for all agents of the application. Answers at once when `revision` is not the current one, otherwise at the next change or when `wait` (at most 25 s) ends. |
+| `GET .../instances/capabilities` | `{revision, host:[...], apps:[...]}`: every tool an agent here can address, without schemas. |
+
+The two changing requests need the application's **process** credential. A window
+of the application gets 403 `process_credential_required`: a window opened on
+another device holds a token of the same application, so the application's own
+server checks its window and then asks the host. These routes exist only on the
+main listener, not under `/sessions`, on the diagnostic port or through MCP.
+
+A module call is named `app/tool`, `app/*` or `*/*`; a tool of the host by its
+exact name (`apps.install`), a family (`memory.*`) or `*`. `apps.call` itself is
+not a pattern. A policy holds at most 512 patterns of 256 bytes. The host decides
+in this order:
+
+1. The tools in `always` stay inside the conversation and need no permission.
+2. `deny`, exact or wildcard: refused.
+3. An exact name in `ask` waits for the owner; an exact name in `allow` runs.
+4. A wildcard in `allow` covers only calls that read: capabilities with
+   `side_effects:"read"` and no `confirm`, and host tools with `reads:true` in
+   `/capabilities` (`depends:true`: decided by the arguments, as in `ui.call`).
+5. A wildcard in `ask` waits for the owner.
+6. Mode `all` runs the call, mode `list` refuses it.
+
+A target the host does not know is refused. A refused call returns
+`tool_not_allowed` to the model, a denied one `denied_by_owner` with the note
+(at most 500 characters); neither counts as possibly executed. If the saved
+policy cannot be read, `policy_error` says so and every call outside `always`
+fails with `policy_unavailable`; a `PUT` with `expected_revision:0` replaces it.
+
+A waiting call keeps its turn running without a time limit and without the
+model; `live.phase` is `waiting_approval`. An approval has `id`, `instance_id`,
+`session_id`, `turn_id`, `step_id`, `app` (empty for a host tool), `tool`, `title`,
+`side_effects`, `confirm`, `consequence`, `args` and `created_at`. `args` are the
+exact arguments with their defaults; above 16 KiB they are a clipped string with
+`args_truncated:true`. One decision covers one call: repeating it is harmless,
+the opposite one is 409, a call that no longer waits is 404. If the capability
+or its module changed meanwhile, the call returns `capability_changed` and does
+not run. An approved call is not confirmed again in Multidex. A destructive or
+`confirm:true` capability that the policy merely allows still is, and so are the
+host's own questions, such as trusting native code. Stop and restart end the wait
+without executing; approvals are never saved.
+
+`enforceable` tells whether the conversation's current route can be held to the
+policy. API, local and built-in models, Claude Code and Codex can. Antigravity
+and ACP agents keep tools of their own, so under a policy that limits anything a
+turn on them fails with the cause `tool_policy_unenforceable` before the model is
+called; a configured fallback may still answer.
 
 ## Messages while an agent is working
 

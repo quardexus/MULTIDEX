@@ -16,9 +16,14 @@ import (
 
 const agentInstancesPath = "/api/v1/agent/instances"
 
-// Instance ownership isolates stored conversations. It is not a reduced tool
-// profile: an application's agent uses the same engine and capabilities as the
-// main agent. The caller identity is derived from the existing app credential.
+const (
+	maxToolPolicyBody = 256 << 10
+	maxApprovalBody   = 16 << 10
+)
+
+// Instance ownership isolates stored conversations. An application's agent uses
+// the same engine and capabilities as the main agent, unless its tool policy
+// narrows them. The caller identity is derived from the existing app credential.
 func (s *Server) instanceOwner(w http.ResponseWriter, r *http.Request) (agent.AgentOwner, bool) {
 	app, valid := s.optionalAppPrincipal(r)
 	if !valid {
@@ -104,10 +109,8 @@ func isAgentInstanceRoute(method, path string) bool {
 	if path == agentInstancesPath {
 		return method == http.MethodGet || method == http.MethodPost
 	}
-	if path == agentInstancesPath+"/history" {
-		return method == http.MethodGet
-	}
-	if path == agentInstancesPath+"/native-sessions" {
+	switch path {
+	case agentInstancesPath + "/history", agentInstancesPath + "/native-sessions", agentInstancesPath + "/approvals", agentInstancesPath + "/capabilities":
 		return method == http.MethodGet
 	}
 	if path == agentInstancesPath+"/import" {
@@ -136,12 +139,14 @@ func isAgentInstanceRoute(method, path string) bool {
 	return false
 }
 
-// instanceRoutePatterns are the paths of instanceObservationRoutes, split by method.
+// instanceRoutePatterns are the paths of an instance's routes, split by method.
 var instanceRoutePatterns = sync.OnceValue(func() map[string][][]string {
 	patterns := map[string][][]string{}
-	for route := range instanceObservationRoutes(&Server{}) {
-		method, path, _ := strings.Cut(route, " ")
-		patterns[method] = append(patterns[method], strings.Split(path, "/"))
+	for _, routes := range []map[string]http.HandlerFunc{instanceObservationRoutes(&Server{}), toolPolicyRoutes(&Server{})} {
+		for route := range routes {
+			method, path, _ := strings.Cut(route, " ")
+			patterns[method] = append(patterns[method], strings.Split(path, "/"))
+		}
 	}
 	return patterns
 })
@@ -151,44 +156,56 @@ func (s *Server) registerInstanceRoutes(routes map[string]http.HandlerFunc, pref
 	routes["POST "+prefix+"/instances"] = s.handleInstanceEnsure
 	routes["POST "+prefix+"/instances/{id}/messages"] = s.handleInstanceSend
 	for pattern, handler := range instanceObservationRoutes(s) {
-		pair := strings.SplitN(pattern, " ", 2)
-		routes[pair[0]+" "+prefix+"/instances"+pair[1]] = func(w http.ResponseWriter, r *http.Request) {
-			owner, ok := s.instanceOwner(w, r)
-			if !ok {
-				return
-			}
-			if err := s.conversations.AuthorizeSession(owner, r.PathValue("id")); err != nil {
-				conversationError(w, err)
-				return
-			}
-			// Multipart uploads apply their own bounded read and credential fence.
-			if !methodIsSafe(r.Method) && owner.Kind == "app" && pair[1] != "/{id}/files" {
-				token := strings.TrimSpace(r.Header.Get(appTokenHeader))
-				limit := int64(4096)
-				if strings.Contains(pair[1], "/schedules") {
-					limit = 256 << 10
-				}
-				if pair[1] == "/{id}/queue" {
-					limit = 2 << 20
-				}
-				if pair[1] == "/{id}/memory/record" {
-					limit = 128 << 10
-				}
-				if strings.Contains(pair[1], "/questions/") {
-					limit = 64 << 10
-				}
-				raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
-				if err != nil {
-					jsonErr(w, err.Error(), http.StatusBadRequest)
-					return
-				}
-				if !s.instanceCredentialCurrent(w, r, owner, token) {
-					return
-				}
-				r.Body = io.NopCloser(bytes.NewReader(raw))
-			}
-			handler(w, r)
+		method, path, _ := strings.Cut(pattern, " ")
+		routes[method+" "+prefix+"/instances"+path] = s.instanceRoute(path, handler)
+	}
+}
+
+// instanceRoute lets only the owner of the instance reach a handler, and checks
+// the credential again after a slow body.
+func (s *Server) instanceRoute(path string, handler http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		owner, ok := s.instanceOwner(w, r)
+		if !ok {
+			return
 		}
+		if err := s.conversations.AuthorizeSession(owner, r.PathValue("id")); err != nil {
+			conversationError(w, err)
+			return
+		}
+		// Multipart uploads apply their own bounded read and credential fence.
+		if !methodIsSafe(r.Method) && owner.Kind == "app" && path != "/{id}/files" {
+			token := strings.TrimSpace(r.Header.Get(appTokenHeader))
+			limit := int64(4096)
+			if strings.Contains(path, "/schedules") {
+				limit = 256 << 10
+			}
+			if path == "/{id}/queue" {
+				limit = 2 << 20
+			}
+			if path == "/{id}/memory/record" {
+				limit = 128 << 10
+			}
+			if strings.Contains(path, "/questions/") {
+				limit = 64 << 10
+			}
+			if path == "/{id}/tools" {
+				limit = maxToolPolicyBody
+			}
+			if strings.Contains(path, "/approvals/") {
+				limit = maxApprovalBody
+			}
+			raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
+			if err != nil {
+				jsonErr(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			if !s.instanceCredentialCurrent(w, r, owner, token) {
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(raw))
+		}
+		handler(w, r)
 	}
 }
 

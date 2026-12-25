@@ -537,6 +537,7 @@
   "agent.stage_reasoning": "Penalaran…",
   "agent.stage_streaming": "Streaming…",
   "agent.stage_queued": "Menunggu mesin…",
+  "agent.stage_waiting_approval": "Menunggu persetujuan…",
   "agent.empty_reply": "∅ tidak ada jawaban terlihat",
   "agent.start_engine": "Mulai mesin WaveCut",
   "agent.initializing": "Menginisialisasi…",

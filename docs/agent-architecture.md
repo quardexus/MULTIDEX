@@ -213,6 +213,28 @@ effort changes at the next model-call boundary.
 See [queue API](agent-instance-api.md#messages-while-an-agent-is-working)
 and [queue implementation](../internal/agent/message_queue.go).
 
+## Tool permissions
+
+`callTool` is the only entry of a tool call, subagents included, so it checks the
+[tool policy](../internal/agent/tool_policy.go) of the application's instance
+before dispatch. The tool host names the exact target of a call first
+(`ToolResolver`), prepared the way the bus prepares it. When the owner has to
+agree, the call [waits](../internal/agent/tool_approvals.go) here and not in the
+bus's `BeforeDispatch`, which holds identity locks. `BeforeDispatch` then compares
+the capability, its module and, after consent, the arguments with the decision and
+stops a call that changed. The consent itself reaches the bus as a Go-only field
+(`CallRequest.OwnerApproved`), so the same call is not confirmed twice. Policies
+are saved beside the conversation; waiting calls live only in memory. [One table](../internal/agent/tool_effects.go) says what each host
+tool does; a tool without an entry is refused under a policy.
+
+A command line agent could act past `callTool`, so every model call first checks
+its [route](../internal/agent/tool_enforcement.go). Claude Code has no native tools
+in a tools mode. Codex runs through `codex exec` without the user's configuration,
+servers and acting features, because its app-server cannot leave them out; native
+questions and steering are therefore off for such a turn. Other command line
+agents are refused. See the
+[API](agent-instance-api.md#tool-permissions-and-approvals).
+
 ## Interactive questions
 
 The [question module](../internal/agent/user_questions.go) persists structured

@@ -174,15 +174,7 @@ func toolStepMayMutate(step ToolStep) bool {
 		}
 		return json.Unmarshal(step.Intent.Contract, &contract) != nil || contract.Tool.SideEffects != "read"
 	case "ui.call":
-		var args struct {
-			Action string `json:"action"`
-		}
-		if json.Unmarshal(step.Intent.Args, &args) == nil {
-			switch args.Action {
-			case "snapshot", "query", "wait_for":
-				return false
-			}
-		}
+		return !uiActionReads(step.Intent.Args)
 	}
 	return true
 }

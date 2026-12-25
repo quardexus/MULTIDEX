@@ -46,7 +46,7 @@ export function createConversationWorkerCards(host, chip, { api, t, current, vis
     }
     const live = job.live;
     if (!workerFinal(job.state) && live?.phase) {
-      if (['prefill', 'streaming', 'tool', 'queued'].includes(live.phase)) parts.push(t(`agent.stage_${live.phase}`));
+      if (['prefill', 'streaming', 'tool', 'queued', 'waiting_approval'].includes(live.phase)) parts.push(t(`agent.stage_${live.phase}`));
       const percent = prefillPercent(live);
       if (percent !== null) parts.push(`${percent}%`);
     }

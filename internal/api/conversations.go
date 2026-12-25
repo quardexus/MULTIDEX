@@ -127,17 +127,7 @@ func (s *Server) registerConversationRoutes(mux *http.ServeMux, prefix string) {
 	}
 	s.registerInstanceRoutes(routes, prefix)
 	for pattern, handler := range routes {
-		routes[pattern] = func(w http.ResponseWriter, r *http.Request) {
-			if s.conversations == nil {
-				detail := "Conversation service is unavailable"
-				if s.conversationError != nil {
-					detail = s.conversationError.Error()
-				}
-				jsonStatus(w, http.StatusServiceUnavailable, map[string]interface{}{"code": "storage", "error": detail})
-				return
-			}
-			handler(w, r)
-		}
+		routes[pattern] = s.withConversations(handler)
 	}
 	// Discovery is independent of conversation storage availability.
 	s.registerAgentCatalogRoutes(routes, prefix)
@@ -146,6 +136,21 @@ func (s *Server) registerConversationRoutes(mux *http.ServeMux, prefix string) {
 	// Register this exact GET without a methodless fallback, which would
 	// conflict with the method-qualified /instances/{id} wildcard.
 	mux.HandleFunc("GET "+prefix+"/instances/history", s.handleInstanceHistory)
+}
+
+// withConversations answers for a conversation service that could not start.
+func (s *Server) withConversations(handler http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.conversations == nil {
+			detail := "Conversation service is unavailable"
+			if s.conversationError != nil {
+				detail = s.conversationError.Error()
+			}
+			jsonStatus(w, http.StatusServiceUnavailable, map[string]interface{}{"code": "storage", "error": detail})
+			return
+		}
+		handler(w, r)
+	}
 }
 
 func conversationError(w http.ResponseWriter, err error) {
@@ -165,7 +170,7 @@ func conversationError(w http.ResponseWriter, err error) {
 			status = http.StatusConflict
 		case "capability_unsupported", "unsupported_attachment", "steer_unavailable", "steer_route_mismatch", "steer_effort_unavailable":
 			status = http.StatusConflict
-		case "storage", "closed":
+		case "storage", "closed", "policy_unavailable":
 			status = http.StatusServiceUnavailable
 		}
 		jsonStatus(w, status, failure)

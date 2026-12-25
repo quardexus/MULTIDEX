@@ -537,6 +537,7 @@
   "agent.stage_reasoning": "กำลังใช้เหตุผล…",
   "agent.stage_streaming": "สตรีมมิ่ง…",
   "agent.stage_queued": "กำลังรอเอนจิน…",
+  "agent.stage_waiting_approval": "กำลังรอการอนุมัติ…",
   "agent.empty_reply": "∅ ไม่มีคำตอบที่มองเห็น",
   "agent.start_engine": "เริ่มเอนจิน",
   "agent.initializing": "กำลังเริ่มต้น…",

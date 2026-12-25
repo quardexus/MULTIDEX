@@ -240,6 +240,13 @@ func (b *Bus) captureIdentitySnapshot(principal, target string) (appIdentitySnap
 	return snapshot, true
 }
 
+// TargetIdentity changes when another module takes over the name of an
+// application, so a decision made before a call can be bound to the module.
+func (b *Bus) TargetIdentity(app string) uint64 {
+	snapshot, _ := b.captureIdentitySnapshot("", app)
+	return snapshot.targetEpoch
+}
+
 func (b *Bus) identitySnapshotCurrent(snapshot appIdentitySnapshot) bool {
 	b.rotationMu.RLock()
 	defer b.rotationMu.RUnlock()

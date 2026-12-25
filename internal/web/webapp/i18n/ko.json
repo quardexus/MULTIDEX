@@ -537,6 +537,7 @@
   "agent.stage_reasoning": "추론…",
   "agent.stage_streaming": "스트리밍…",
   "agent.stage_queued": "엔진 대기 중…",
+  "agent.stage_waiting_approval": "승인 대기 중…",
   "agent.empty_reply": "∅ 표시할 답변 없음",
   "agent.start_engine": "엔진 시작",
   "agent.initializing": "초기화 중…",

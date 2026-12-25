@@ -537,6 +537,7 @@
   "agent.stage_reasoning": "推理…",
   "agent.stage_streaming": "流式输出…",
   "agent.stage_queued": "等待引擎…",
+  "agent.stage_waiting_approval": "等待批准…",
   "agent.empty_reply": "∅ 无可见回复",
   "agent.start_engine": "启动 WaveCut 引擎",
   "agent.initializing": "正在初始化…",

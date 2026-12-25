@@ -124,7 +124,8 @@ registry projection described above remains available to older consumers.
 
 An application can also own persistent agents through `mdx.agents.ensure()` and
 `/api/v1/agent/instances`. These agents use the same engine and tool capabilities
-as the main agent, with separate conversations and owner-scoped memory. The host
+as the main agent, with separate conversations and owner-scoped memory; the
+application can [limit their tools](agent-instance-api.md#tool-permissions-and-approvals). The host
 restores its default main instance through that same lifecycle. See
 [agent instances, files, plans and schedules](agent-instance-api.md) for exact
 requests, startup/retry examples and the distinction from application cron.

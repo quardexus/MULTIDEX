@@ -1078,7 +1078,7 @@ export function initConversationPanel() {
     // conversation or job; this call waits its turn (Stop cancels the wait).
     const waitingForAnswer=snapshot?.questions?.some(question=>question.state==='waiting'&&question.turn_id===active?.id);
     const quotaWaiting = phase === 'quota_wait' || phase === 'quota_retry';
-    const phaseLabel = waitingForAnswer ? t('agent.question_waiting') : quotaWaiting ? t(phase === 'quota_retry' ? 'agent.quota_retrying' : 'agent.quota_pending') : phase === 'provider_retry' ? t('agent.provider_waiting', 'Waiting for the service…') : phase === 'loop_recovery' ? t('agent.loop_retry') : ['prefill', 'streaming', 'tool', 'queued'].includes(phase) ? t(`agent.stage_${phase}`) : t('agent.thinking');
+    const phaseLabel = waitingForAnswer ? t('agent.question_waiting') : quotaWaiting ? t(phase === 'quota_retry' ? 'agent.quota_retrying' : 'agent.quota_pending') : phase === 'provider_retry' ? t('agent.provider_waiting', 'Waiting for the service…') : phase === 'loop_recovery' ? t('agent.loop_retry') : ['prefill', 'streaming', 'tool', 'queued', 'waiting_approval'].includes(phase) ? t(`agent.stage_${phase}`) : t('agent.thinking');
     const stopping = !!active && (!!state.stopping || !!live?.stopping);
     const lastStep = active?.steps?.at(-1);
     // A record or recall the agent asked for owns an exact durable tool intent and
@@ -1092,7 +1092,7 @@ export function initConversationPanel() {
     const optimizing = (!!active && live?.phase === 'compacting') || (lastStep?.request?.tool === 'context.optimize' && lastStep.state === 'dispatch_intent' && lastStep.intent?.capability === 'context.optimize' && lastStep.revision > 0 && lastStep.revision <= snapshot.durable_revision);
     setText(el('agentStatusText'), queue ? t('agent.engine_queued', 'The engine is loading — the message will be sent once it is ready') : state.creating ? t('agent.history_pending') : stopping ? t('agent.stopping_generation') : optimizing ? t('agent.context_compacting') : memoryLabel || (active ? phaseLabel : pending ? t(state.submitting ? 'agent.sending' : 'chat.checking') : ''));
     const tps = live?.tokens_per_second;
-    const numeric = !active || stopping || optimizing || memoryLabel || waitingForAnswer || phase === 'tool' || phase === 'queued' || phase === 'loop_recovery' || phase === 'provider_retry' || quotaWaiting ? '' : exactPrefill ? `${percent}%` :
+    const numeric = !active || stopping || optimizing || memoryLabel || waitingForAnswer || phase === 'tool' || phase === 'queued' || phase === 'waiting_approval' || phase === 'loop_recovery' || phase === 'provider_retry' || quotaWaiting ? '' : exactPrefill ? `${percent}%` :
       phase !== 'prefill' && Number.isFinite(tps) && tps > 0 ? `${tps >= 100 ? Math.round(tps) : tps.toFixed(1)} ${t('agent.tps')}` : '';
     metrics.update(`${selected}:${active?.id}:${active?.completion_id}:${phase}:${live?.progress_mode}:${document.documentElement?.lang}:${renderRows.languageEpoch || 0}`, numeric,
       !active || !['running', undefined].includes(active.state) || live?.progress_mode === 'terminal');

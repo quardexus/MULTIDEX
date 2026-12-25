@@ -537,6 +537,7 @@
   "agent.stage_reasoning": "Akıl yürütme…",
   "agent.stage_streaming": "Akış…",
   "agent.stage_queued": "Motor bekleniyor…",
+  "agent.stage_waiting_approval": "Onay bekleniyor…",
   "agent.empty_reply": "∅ görünür yanıt yok",
   "agent.start_engine": "Motoru başlat",
   "agent.initializing": "Başlatılıyor…",

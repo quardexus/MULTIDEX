@@ -537,6 +537,7 @@
   "agent.stage_reasoning": "Rozumowanie…",
   "agent.stage_streaming": "Streaming…",
   "agent.stage_queued": "Oczekiwanie na silnik…",
+  "agent.stage_waiting_approval": "Oczekiwanie na zgodę…",
   "agent.empty_reply": "∅ brak widocznej odpowiedzi",
   "agent.start_engine": "Uruchom silnik",
   "agent.initializing": "Inicjalizacja…",

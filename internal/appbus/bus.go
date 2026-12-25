@@ -52,6 +52,9 @@ type CallRequest struct {
 	// TrustedMCPAuthorization is an in-process MCP permission gate, never a wire flag.
 	// It is rechecked at dispatch and inherited only by declared skill steps.
 	TrustedMCPAuthorization func(target, tool string) *CallError `json:"-"`
+	// OwnerApproved: the agent's owner has just agreed to exactly this call, which
+	// BeforeDispatch compares, so the bus does not ask again. Never a wire flag.
+	OwnerApproved bool `json:"-"`
 }
 
 type DispatchIntent struct {
@@ -61,6 +64,8 @@ type DispatchIntent struct {
 	Capability CapabilityView
 	Args       map[string]interface{}
 	Meta       CallMeta
+
+	TargetIdentity uint64 // Bus.TargetIdentity at admission
 }
 
 type CallMeta struct {
@@ -291,6 +296,9 @@ func (b *Bus) Call(ctx context.Context, principal string, request CallRequest) C
 		}
 		request.Meta.mcpAuthorization = request.TrustedMCPAuthorization
 	}
+	if request.OwnerApproved && (request.BeforeDispatch == nil || !strings.HasPrefix(principal, "agent:") || strings.HasPrefix(principal, "agent:mcp/")) {
+		return finish(failure("denied", "owner approval belongs to a checked call of an agent", "", "call without it"))
+	}
 	if principal == "" {
 		return finish(failure("denied", "caller identity is missing", "", "authenticate through the platform transport"))
 	}
@@ -398,7 +406,7 @@ func (b *Bus) Call(ctx context.Context, principal string, request CallRequest) C
 		if err := ctx.Err(); err != nil {
 			return finish(failure("cancelled", "call cancelled before dispatch", "", "start a new call when needed"))
 		}
-		if err := request.BeforeDispatch(DispatchIntent{CallID: callID, Principal: principal, Target: target, Capability: view, Args: request.Args, Meta: request.Meta}); err != nil {
+		if err := request.BeforeDispatch(DispatchIntent{CallID: callID, Principal: principal, Target: target, Capability: view, Args: request.Args, Meta: request.Meta, TargetIdentity: identity.targetEpoch}); err != nil {
 			return finish(failure("before_dispatch_failed", err.Error(), "", "inspect the caller's dispatch barrier before retrying"))
 		}
 		if err := ctx.Err(); err != nil {
@@ -993,6 +1001,13 @@ func (b *Bus) confirm(ctx context.Context, identity appIdentitySnapshot, princip
 		} else if pending.Principal == principal && pending.State == "issued" {
 			open++
 		}
+	}
+	if request.OwnerApproved {
+		if plan, carried := b.plans[request.Meta.PlanID]; carried && plan.Principal == principal && plan.App == target && plan.Tool == tool.Name && plan.ArgsHash == argsHash {
+			plan.State = "consumed" // one consent, one call: a plan it carries is used up
+			b.permissionsChanged()
+		}
+		return true, CallResponse{}
 	}
 	if request.Meta.PlanID == "" {
 		for _, pending := range b.plans {

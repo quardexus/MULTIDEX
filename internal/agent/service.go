@@ -66,6 +66,8 @@ type conversation struct {
 	quotaSettingsLoaded       bool
 	quotaSettings             QuotaSettings
 	quotaSettingsError        string
+	toolPolicyLoaded          bool
+	toolPolicy                *ToolPolicy
 	meta                      sessionMeta
 	legacy                    *legacyEntry
 	history                   *SessionSummary
@@ -104,6 +106,7 @@ type Service struct {
 	workers       workerRuntime
 	memory        *memoryRuntime
 	flow          *flowConfigStore
+	approvals     *toolApprovals
 	nativeRoot    string
 	nativeImports *nativeImportRuntime
 	quotaNow      func() time.Time
@@ -182,7 +185,12 @@ func New(deps Deps) (*Service, error) {
 		cancel()
 		return nil, err
 	}
-	s := &Service{sessions: map[string]*conversation{}, deleted: deleted, store: store, archive: archive, deps: deps, ctx: ctx, cancel: cancel, workers: newWorkerRuntime(), memory: memory,
+	approvals, err := newToolApprovals()
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	s := &Service{sessions: map[string]*conversation{}, deleted: deleted, store: store, archive: archive, deps: deps, ctx: ctx, cancel: cancel, workers: newWorkerRuntime(), memory: memory, approvals: approvals,
 		nativeRoot: filepath.Clean(deps.NativeWorkspaceRoot), nativeImports: newNativeImportRuntime(),
 		internalOpening: map[string]chan struct{}{}, internalOpenErrors: map[string]string{}, openedInternal: map[string]internalIndexEntry{}}
 	if deps.NativeWorkspaceRoot == "" {
@@ -1169,6 +1177,10 @@ func (s *Service) generateAttempt(ctx context.Context, conv *conversation, run *
 	if internalWorker && turn.Provider == "cli:agy" {
 		cliIsolation = inference.CLIIsolationFreshStructured
 	}
+	lockNativeTools, err := s.lockTools(conv, turn.Provider, tools, cliIsolation)
+	if err != nil {
+		return inference.Result{}, err
+	}
 	// Host-owned activity protocol also reaches existing pinned conversations;
 	// their original system remains saved verbatim and the actual input is archived.
 	if isToolsMode(turn.Mode) {
@@ -1198,7 +1210,8 @@ func (s *Service) generateAttempt(ctx context.Context, conv *conversation, run *
 		}
 		system += policy
 	}
-	if nativeKind != "" {
+	// A locked Codex runs through exec, which has neither of the two.
+	if nativeKind != "" && !(lockNativeTools && nativeKind == "codex") {
 		system += nativeQuestionSystemRules(nativeKind)
 		system += nativeCollaborationSystemRules(nativeKind)
 	}
@@ -1247,7 +1260,7 @@ func (s *Service) generateAttempt(ctx context.Context, conv *conversation, run *
 		}
 	}
 	request := inference.Request{
-		Provider: turn.Provider, Model: turn.Model, Effort: turn.Effort, Profile: turn.RequestedProfile, ManagedTools: tools, ToolNames: toolNamesFor(tools, turn.Mode), CLIIsolation: cliIsolation, StructuredOutput: structuredOutput, PrefixCache: prefixCache, System: system, Messages: messages,
+		Provider: turn.Provider, Model: turn.Model, Effort: turn.Effort, Profile: turn.RequestedProfile, ManagedTools: tools, ToolNames: toolNamesFor(tools, turn.Mode), LockNativeTools: lockNativeTools, CLIIsolation: cliIsolation, StructuredOutput: structuredOutput, PrefixCache: prefixCache, System: system, Messages: messages,
 		OnMode: func(mode string) { s.update(conv, run, func(_ *Turn, live *LiveState) { live.ProgressMode = mode }) },
 		OnDelta: func(delta string) {
 			if !s.update(conv, run, func(current *Turn, _ *LiveState) {

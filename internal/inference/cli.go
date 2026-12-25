@@ -532,6 +532,7 @@ func (p *cliProvider) Stream(ctx context.Context, system string, msgs []Message,
 
 type cliStreamPolicy struct {
 	managedTools bool
+	lockTools    bool // Request.LockNativeTools
 	isolation    CLIIsolationPolicy
 	structured   *StructuredOutput
 }
@@ -841,6 +842,13 @@ func (p *cliProvider) runCLI(ctx context.Context, system string, msgs []Message,
 			args = append(args[:len(args)-1], overrides...)
 			args = append(args, "-")
 			system = "" // already supplied in its supported developer-role base slot
+		}
+		if policy.lockTools {
+			args = append(args[:len(args)-1], codexLockOverrides()...)
+			if policy.isolation == "" { // an isolated call has these already
+				args = append(args, codexUserConfigOff...)
+			}
+			args = append(args, "-")
 		}
 		if threadID != "" {
 			prompt = msgs[len(msgs)-1].Content

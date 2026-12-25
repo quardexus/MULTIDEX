@@ -537,6 +537,7 @@
   "agent.stage_reasoning": "Redeneren…",
   "agent.stage_streaming": "Streaming…",
   "agent.stage_queued": "Wachten op de engine…",
+  "agent.stage_waiting_approval": "Wachten op goedkeuring…",
   "agent.empty_reply": "∅ geen zichtbaar antwoord",
   "agent.start_engine": "Engine starten",
   "agent.initializing": "Initialiseren…",

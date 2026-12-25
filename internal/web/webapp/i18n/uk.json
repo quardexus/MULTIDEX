@@ -537,6 +537,7 @@
   "agent.stage_reasoning": "Міркування…",
   "agent.stage_streaming": "Стримінг…",
   "agent.stage_queued": "Очікування рушія…",
+  "agent.stage_waiting_approval": "Очікує на згоду…",
   "agent.empty_reply": "∅ немає видимої відповіді",
   "agent.start_engine": "Запустити рушій",
   "agent.initializing": "Ініціалізація…",

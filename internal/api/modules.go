@@ -2367,6 +2367,10 @@ func (s *Server) registerOrUpdateModule(result *installer.Result) error {
 	}
 	if current, cfgErr := s.dexus.GetModuleConfig(result.Manifest.Name); cfgErr == nil {
 		cfg.Autostart = current.Autostart
+		if current.Command == "" && result.Command != "" {
+			// A page had nothing to start, so its flag was not a choice yet.
+			cfg.Autostart = current.Autostart || result.Manifest.Autostart
+		}
 		cfg.Parameters = cloneAnyMap(current.Parameters)
 	}
 	if err := s.dexus.SetModuleConfig(result.Manifest.Name, cfg); err != nil {

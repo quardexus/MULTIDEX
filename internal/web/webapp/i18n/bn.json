@@ -537,6 +537,7 @@
   "agent.stage_reasoning": "যুক্তি…",
   "agent.stage_streaming": "স্ট্রিমিং…",
   "agent.stage_queued": "ইঞ্জিনের অপেক্ষায়…",
+  "agent.stage_waiting_approval": "অনুমোদনের অপেক্ষায়…",
   "agent.empty_reply": "∅ কোনো দৃশ্যমান উত্তর নেই",
   "agent.start_engine": "ইঞ্জিন চালু করুন",
   "agent.initializing": "ইনিশিয়ালাইজ হচ্ছে…",

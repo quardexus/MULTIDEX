@@ -1372,6 +1372,7 @@ func (s *Server) setupRoutes(webFS fs.FS) {
 	s.mux.HandleFunc("GET /api/v1/store/{product}/download/{version}/{filename}", s.handleStoreDownload)
 
 	s.registerConversationRoutes(s.mux, "/api/v1/agent")
+	s.registerToolPolicyRoutes(s.mux, "/api/v1/agent")
 	// Administrative shell projection only; app credentials remain restricted
 	// to their owner-scoped cron and agent-instance routes.
 	s.mux.HandleFunc("GET /api/v1/schedules", s.handleScheduleOverview)

@@ -106,6 +106,9 @@ type Request struct {
 	// constrains replies (the local Ollama envelope) restricts a call's name to
 	// them; empty leaves any name to the caller's own validation.
 	ToolNames []string
+	// LockNativeTools demands that the provider's side can act through nothing but
+	// ManagedTools. A provider that cannot promise it fails before dispatch.
+	LockNativeTools bool
 	// CLIIsolation is a host-owned execution policy for internal one-call jobs.
 	// Public conversation input never sets it. The non-empty policy must fail
 	// closed unless the selected CLI adapter implements that exact policy.
@@ -191,6 +194,9 @@ func (r *Registry) Complete(ctx context.Context, request Request) (Result, error
 	}
 	if strings.HasPrefix(request.Provider, "builtin:") && len(messageAttachments(request.Messages)) != 0 {
 		return Result{}, unsupportedAttachments("Bonsai", "the built-in model is text-only")
+	}
+	if err := validateToolLock(request); err != nil {
+		return Result{}, err
 	}
 	if IsDeviceProvider(request.Provider) {
 		return r.completeOnDevice(ctx, request)
@@ -336,13 +342,16 @@ func (r *Registry) Complete(ctx context.Context, request Request) (Result, error
 	} else if isolatedCLI != nil {
 		completion.Text, err = isolatedCLI.stream(ctx, request.System, request.Messages, request.OnDelta, cliStreamPolicy{
 			managedTools: request.ManagedTools,
+			lockTools:    request.LockNativeTools,
 			isolation:    request.CLIIsolation,
 			structured:   request.StructuredOutput,
 		})
 	} else if nativeCLI != nil {
-		completion, native, err = nativeCLI.streamNative(ctx, request.System, request.Messages, request.OnDelta, *request.Native, request.ManagedTools)
+		session := *request.Native
+		session.lockTools = request.LockNativeTools
+		completion, native, err = nativeCLI.streamNative(ctx, request.System, request.Messages, request.OnDelta, session, request.ManagedTools)
 	} else if cli, ok := provider.(*cliProvider); ok && request.ManagedTools && (cli.kind == "codex" || cli.kind == "claude" || cli.kind == "agy" || cli.protocol == agentkit.ProtocolACP) {
-		completion.Text, err = cli.stream(ctx, request.System, request.Messages, request.OnDelta, cliStreamPolicy{managedTools: true})
+		completion.Text, err = cli.stream(ctx, request.System, request.Messages, request.OnDelta, cliStreamPolicy{managedTools: true, lockTools: request.LockNativeTools})
 	} else {
 		if request.ManagedTools {
 			// The agent's tool protocol parses this reply (ollama_envelope.go).

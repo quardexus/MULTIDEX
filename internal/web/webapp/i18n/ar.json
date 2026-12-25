@@ -537,6 +537,7 @@
   "agent.stage_reasoning": "استدلال…",
   "agent.stage_streaming": "بث…",
   "agent.stage_queued": "بانتظار المحرك…",
+  "agent.stage_waiting_approval": "بانتظار الموافقة…",
   "agent.empty_reply": "∅ لا توجد إجابة مرئية",
   "agent.start_engine": "تشغيل المحرك",
   "agent.initializing": "جارٍ التهيئة…",

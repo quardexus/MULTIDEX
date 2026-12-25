@@ -537,6 +537,7 @@
   "agent.stage_reasoning": "Ragionamento…",
   "agent.stage_streaming": "Streaming…",
   "agent.stage_queued": "In attesa del motore…",
+  "agent.stage_waiting_approval": "In attesa di approvazione…",
   "agent.empty_reply": "∅ nessuna risposta visibile",
   "agent.start_engine": "Avvia motore WaveCut",
   "agent.initializing": "Inizializzazione…",

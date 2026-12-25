@@ -58,7 +58,10 @@ type ToolHost interface {
 }
 
 // Mode is the durable session contract, supplied by the host, never model args.
-type CallScope struct{ SessionID, TurnID, StepID, Mode string }
+type CallScope struct {
+	SessionID, TurnID, StepID, Mode string
+	OwnerApproved                   bool // set by callTool alone: the owner has just agreed to this one call
+}
 
 type ToolRequest struct {
 	Name string          `json:"tool"`
@@ -71,6 +74,7 @@ type ToolIntent struct {
 	Capability string          `json:"capability"`
 	Args       json.RawMessage `json:"args"`
 	Contract   json.RawMessage `json:"contract"`
+	Identity   uint64          `json:"-"` // compared with ToolTarget.Identity
 }
 
 type ToolError struct {

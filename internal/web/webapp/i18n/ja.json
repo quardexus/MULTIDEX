@@ -537,6 +537,7 @@
   "agent.stage_reasoning": "推論…",
   "agent.stage_streaming": "ストリーミング…",
   "agent.stage_queued": "エンジンを待機中…",
+  "agent.stage_waiting_approval": "承認を待っています…",
   "agent.empty_reply": "∅ 表示できる回答なし",
   "agent.start_engine": "エンジンを起動",
   "agent.initializing": "初期化中…",

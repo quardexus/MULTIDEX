@@ -235,6 +235,10 @@ Both shell conversations (`/sessions/{id}`) and module-owned agent instances (`/
 | `GET` | `/api/v1/agent/{sessions\|instances}/{id}/questions` | List pending structured questions from the agent |
 | `GET` | `/api/v1/agent/{sessions\|instances}/{id}/questions/{question}` | Inspect a single agent question |
 | `POST` | `/api/v1/agent/{sessions\|instances}/{id}/questions/{question}/answer` | Submit answers to an agent question |
+| `GET` / `PUT` | `/api/v1/agent/instances/{id}/tools` | Read or replace the agent's [tool permissions](agent-instance-api.md#tool-permissions-and-approvals) |
+| `GET` / `POST` | `/api/v1/agent/instances/{id}/approvals[/{approval}]` | List the calls that wait for consent, or decide one |
+| `GET` | `/api/v1/agent/instances/approvals` | One waiting read of these calls for all agents of the module |
+| `GET` | `/api/v1/agent/instances/capabilities` | Every tool an agent can be permitted to use |
 | `GET` / `POST` | `/api/v1/agent/{sessions\|instances}/{id}/files` | List or upload attachments (`multipart/form-data`, ≤ 16 MB/file) |
 | `GET` | `/api/v1/agent/{sessions\|instances}/{id}/files/{file}/read` | Read paginated text preview of an attachment |
 | `GET` | `/api/v1/agent/{sessions\|instances}/{id}/files/{file}/content` | Download raw attachment bytes |

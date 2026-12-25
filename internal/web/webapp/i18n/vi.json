@@ -537,6 +537,7 @@
   "agent.stage_reasoning": "Suy luận…",
   "agent.stage_streaming": "Truyền phát…",
   "agent.stage_queued": "Đang chờ engine…",
+  "agent.stage_waiting_approval": "Đang chờ phê duyệt…",
   "agent.empty_reply": "∅ không có câu trả lời hiển thị",
   "agent.start_engine": "Khởi động Engine",
   "agent.initializing": "Đang khởi tạo…",

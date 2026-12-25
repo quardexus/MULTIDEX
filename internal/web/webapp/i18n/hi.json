@@ -537,6 +537,7 @@
   "agent.stage_reasoning": "तर्क…",
   "agent.stage_streaming": "स्ट्रीमिंग…",
   "agent.stage_queued": "इंजन की प्रतीक्षा…",
+  "agent.stage_waiting_approval": "अनुमति की प्रतीक्षा…",
   "agent.empty_reply": "∅ कोई दृश्यमान उत्तर नहीं",
   "agent.start_engine": "इंजन शुरू करें",
   "agent.initializing": "इनिशियलाइज़ हो रहा है…",
