@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"slices"
 )
 
 // Contracts is the manifest's api list. There is currently one Multidex
@@ -28,6 +29,78 @@ func (c *Contracts) Current() *Declaration {
 		return nil
 	}
 	return c.Declaration
+}
+
+// Clone copies the declaration with everything it refers to.
+func (c *Contracts) Clone() *Contracts {
+	if c == nil || c.Declaration == nil {
+		return nil
+	}
+	out := *c.Declaration
+	out.Console = out.Console.Clone()
+	out.Tools = slices.Clone(out.Tools)
+	for i := range out.Tools {
+		tool := &out.Tools[i]
+		tool.Input, tool.Output = cloneObject(tool.Input), cloneObject(tool.Output)
+		tool.Errors, tool.Examples = slices.Clone(tool.Errors), slices.Clone(tool.Examples)
+		for j := range tool.Examples {
+			example := &tool.Examples[j]
+			example.Args, example.Result = cloneValue(example.Args), cloneValue(example.Result)
+		}
+	}
+	out.Skills = slices.Clone(out.Skills)
+	for i := range out.Skills {
+		skill := &out.Skills[i]
+		skill.Input, skill.Output, skill.Result = cloneObject(skill.Input), cloneObject(skill.Output), cloneValue(skill.Result)
+		skill.Steps = slices.Clone(skill.Steps)
+		for j := range skill.Steps {
+			skill.Steps[j].Args = cloneObject(skill.Steps[j].Args)
+		}
+	}
+	out.Events = slices.Clone(out.Events)
+	for i := range out.Events {
+		out.Events[i].Payload = cloneObject(out.Events[i].Payload)
+		out.Events[i].Affects = slices.Clone(out.Events[i].Affects)
+	}
+	out.Uses = slices.Clone(out.Uses)
+	for i := range out.Uses {
+		out.Uses[i].Tools = slices.Clone(out.Uses[i].Tools)
+	}
+	return &Contracts{Declaration: &out}
+}
+
+func (c *ConsoleContract) Clone() *ConsoleContract {
+	if c == nil {
+		return nil
+	}
+	out := *c
+	out.Features = slices.Clone(out.Features)
+	return &out
+}
+
+func cloneObject(object map[string]interface{}) map[string]interface{} {
+	if object == nil {
+		return nil
+	}
+	out := make(map[string]interface{}, len(object))
+	for key, value := range object {
+		out[key] = cloneValue(value)
+	}
+	return out
+}
+
+func cloneValue(value interface{}) interface{} {
+	switch value := value.(type) {
+	case map[string]interface{}:
+		return cloneObject(value)
+	case []interface{}:
+		out := slices.Clone(value)
+		for i := range out {
+			out[i] = cloneValue(out[i])
+		}
+		return out
+	}
+	return value
 }
 
 func (c Contracts) MarshalJSON() ([]byte, error) {

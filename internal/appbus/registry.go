@@ -5,12 +5,12 @@
 package appbus
 
 import (
-	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -491,10 +491,9 @@ func (r *Registry) Scan(installedDir string) error {
 }
 
 func cloneApp(entry App) App {
-	raw, _ := json.Marshal(entry)
-	var out App
-	_ = json.Unmarshal(raw, &out)
-	return out
+	entry.API, entry.ConsoleContract = entry.API.Clone(), entry.ConsoleContract.Clone()
+	entry.Warnings, entry.Platforms = slices.Clone(entry.Warnings), slices.Clone(entry.Platforms)
+	return entry
 }
 
 func sanitizeDeclaration(api *appcontract.Declaration) {

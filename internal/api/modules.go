@@ -2507,7 +2507,7 @@ func (s *Server) enrichModulesWithStoreMetadata(mods []dexussrv.ModuleInfo) []ma
 		byName[product.Name] = product
 	}
 
-	permissions := s.busPermissions()
+	permissions := s.modulePermissions()
 	pendingConsents := pendingConsentCounts(permissions.Consents)
 	enriched := make([]map[string]interface{}, 0, len(mods))
 	for _, mod := range mods {

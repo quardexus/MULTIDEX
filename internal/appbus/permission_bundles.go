@@ -89,11 +89,17 @@ func (b *Bus) permissionView(fn func(*Registry, map[string]bool, PermissionIdent
 	return fn(view, current, identity)
 }
 
-func (b *Bus) PermissionBundles() []PermissionBundle {
+func (b *Bus) PermissionBundles() []PermissionBundle { return b.permissionBundles(true) }
+
+// PendingBundles are the same bundles without revisions: a list only counts
+// their items, and a revision covers every contract an application may call.
+func (b *Bus) PendingBundles() []PermissionBundle { return b.permissionBundles(false) }
+
+func (b *Bus) permissionBundles(revisions bool) []PermissionBundle {
 	out := []PermissionBundle{}
 	_ = b.permissionView(func(registry *Registry, current map[string]bool, identity PermissionIdentityView) error {
 		for _, app := range registry.List() {
-			bundle, ok := b.permissionBundleLocked(registry, current, identity, app.Name)
+			bundle, ok := b.permissionBundleLocked(registry, current, identity, app.Name, revisions)
 			if ok && (len(bundle.Items) > 0 || len(bundle.Blocked) > 0) {
 				out = append(out, bundle)
 			}
@@ -107,7 +113,7 @@ func bundleItemKey(item PermissionBundleItem) string {
 	return item.Kind + "\x00" + item.Principal + "\x00" + item.Caller + "\x00" + item.App + "\x00" + item.Tool
 }
 
-func (b *Bus) permissionBundleLocked(registry *Registry, current map[string]bool, identityView PermissionIdentityView, name string) (PermissionBundle, bool) {
+func (b *Bus) permissionBundleLocked(registry *Registry, current map[string]bool, identityView PermissionIdentityView, name string, withRevision bool) (PermissionBundle, bool) {
 	caller, ok := registry.Describe(name)
 	if !ok {
 		return PermissionBundle{}, false
@@ -228,6 +234,9 @@ func (b *Bus) permissionBundleLocked(registry *Registry, current map[string]bool
 	}
 	sort.Slice(bundle.Items, func(i, j int) bool { return bundleItemKey(bundle.Items[i]) < bundleItemKey(bundle.Items[j]) })
 	sort.Slice(bundle.Blocked, func(i, j int) bool { return bundleItemKey(bundle.Blocked[i]) < bundleItemKey(bundle.Blocked[j]) })
+	if !withRevision {
+		return bundle, true
+	}
 	// Include active package receipts, epochs, complete capability contracts and
 	// all decisions for this principal, not only visible pending row labels.
 	type identity struct {
@@ -292,7 +301,7 @@ func (b *Bus) DecidePermissionBundle(app, revision string, allow bool) (BundleDe
 				return nil // historical acknowledgement, never reapply
 			}
 		}
-		bundle, ok := b.permissionBundleLocked(registry, current, identity, app)
+		bundle, ok := b.permissionBundleLocked(registry, current, identity, app, true)
 		if !ok || bundle.Revision != revision || len(bundle.Items) == 0 {
 			return ErrPermissionBundleChanged
 		}

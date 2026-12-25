@@ -30,6 +30,39 @@ type Store struct {
 	changeSeq    atomic.Uint64
 	productSeqMu sync.Mutex
 	productSeq   map[string]uint64
+	inspectedMu  sync.Mutex
+	inspected    map[string]inspectedArchive
+}
+
+// inspectedArchive is what the last look into a saved package found.
+type inspectedArchive struct {
+	manifest *Manifest // shared by every listing, never changed
+	size     int64
+	modified time.Time
+	seq      uint64
+}
+
+// inspect reads a saved package once and again only after its file changed: a
+// library of several hundred versions is listed every few seconds.
+func (s *Store) inspect(name, path string, info os.FileInfo) (*Manifest, int64, error) {
+	seq := s.ProductChangeSeq(name)
+	s.inspectedMu.Lock()
+	known, ok := s.inspected[path]
+	s.inspectedMu.Unlock()
+	if ok && known.seq == seq && known.size == info.Size() && known.modified.Equal(info.ModTime()) {
+		return known.manifest, known.size, nil
+	}
+	manifest, size, err := inspectStableLocalArchive(path, true)
+	if err != nil {
+		return nil, 0, err
+	}
+	s.inspectedMu.Lock()
+	defer s.inspectedMu.Unlock()
+	if s.inspected == nil {
+		s.inspected = map[string]inspectedArchive{}
+	}
+	s.inspected[path] = inspectedArchive{manifest: manifest, size: size, modified: info.ModTime(), seq: seq}
+	return manifest, size, nil
 }
 
 // ChangeSeq increments whenever Store.Archive writes or updates an archive,
@@ -759,7 +792,7 @@ func (s *Store) releaseFromDir(name, channel, version, versionDir, baseURL strin
 			// hashes the actual archive bytes before trusting them.
 			if recorded, ok := readChecksumSidecar(archivePath); ok {
 				var err error
-				manifest, size, err = inspectStableLocalArchive(archivePath, true)
+				manifest, size, err = s.inspect(name, archivePath, info)
 				if err != nil || manifest.Name != name || manifest.Version != version {
 					// Unknown/malformed packages are not evidence of legacy compatibility.
 					return Release{}, false, nil

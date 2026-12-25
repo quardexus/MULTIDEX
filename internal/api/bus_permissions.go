@@ -91,6 +91,15 @@ func (s *Server) busPermissions() busPermissionsSnapshot {
 	return value
 }
 
+// modulePermissions is the part of the permissions that the list of modules counts.
+func (s *Server) modulePermissions() busPermissionsSnapshot {
+	if s.appBus == nil {
+		return busPermissionsSnapshot{PolicyMode: "disabled"}
+	}
+	return busPermissionsSnapshot{PolicyMode: s.appBus.PolicyMode(), Consents: s.appBus.ConsentViews(""),
+		GrantRequests: s.appBus.GrantRequests(), Plans: s.appBus.PendingPlans(), Bundles: s.appBus.PendingBundles()}
+}
+
 // pendingConsentCounts counts the undecided consents of each calling app in one
 // pass over a full snapshot. Asking the bus once per module rebuilt the whole
 // registry listing every time, which made the status request the slowest
