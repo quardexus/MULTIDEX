@@ -457,7 +457,7 @@ function showProviderForm(panel, cfg) {
     <input type="text" id="apName" value="${esc(cfg.name || '')}" placeholder="${t('agent.f_name_ph', 'My provider')}">
     <label>Base URL ${cfg.type === 'anthropic' ? t('agent.f_optional', '(optional)') : ''}</label>
     <input type="url" id="apBase" value="${esc(cfg.base_url || '')}" placeholder="https://api.openai.com/v1">
-    <label>${t('agent.f_key', 'API key')} ${cfg.locked ? t('agent.f_key_again', '(enter it again: the saved key does not open on this computer)') : cfg.id ? t('agent.f_key_keep', '(leave empty to keep current)') : t('agent.f_key_local', '(empty for local servers)')}</label>
+    <label>${t('agent.f_key', 'API key')} <span id="apKeyHint"></span></label>
     <input type="password" id="apKey" value="" autocomplete="new-password">
     <label class="agent-model-label"><span>${t('agent.f_model', 'Model')}</span><button type="button" class="agent-model-load" id="apModelsLoad">${t('agent.load_models', 'Load models')}</button></label>
     <input type="text" id="apModel" list="apModelOptions" value="${esc(cfg.model || '')}" placeholder="${t('agent.f_model_ph', 'Choose or enter model id')}" autocomplete="off">
@@ -471,7 +471,7 @@ function showProviderForm(panel, cfg) {
         <div class="settings-desc">${t('agent.max_tokens_desc', 'Caps one model response. Leave empty to use the provider default.')}</div>
         <label>${t('agent.timeout', 'Model call timeout (minutes)')}</label>
         <input type="number" id="apTimeout" min="1" max="240" step="1" value="${esc(timeoutMinutes)}" placeholder="${t('agent.timeout_ph', 'No limit — hold while the model streams')}">
-        <div class="settings-desc">${t('agent.timeout_desc', 'Optional hard cap per model call — generation, repair and verification rounds each get a fresh one. Empty = no cap: the call is held open for as long as the model needs, even through long silent thinking or prompt processing — a quiet stream is never cut.')}</div>
+        <div class="settings-desc">${t('agent.timeout_desc', 'Optional limit for one model call; when it is reached, the call ends with an error. Empty = no limit: the call is held open for as long as the model needs, even through long silent thinking or prompt processing.')}</div>
         <label>${t('agent.headers', 'Extra headers')}</label>
         <textarea id="apHeaders" rows="2" style="font-size:12px;font-family:'IBM Plex Mono',monospace" placeholder="${esc(headersHint)}"></textarea>
       </div>
@@ -482,6 +482,17 @@ function showProviderForm(panel, cfg) {
     </div>`;
 
   typePicker = createSelectPicker(form.querySelector('#apType'), {label: t('agent.f_type', 'Type')});
+  // The host keeps the saved key and headers for their own server only.
+  const savedServer = providerServer(cfg.type, cfg.base_url);
+  const showKeyHint = () => {
+    const moved = (cfg.has_key || headerKeys.length > 0) && savedServer !== providerServer(form.querySelector('#apType').value, form.querySelector('#apBase').value);
+    form.querySelector('#apKeyHint').textContent = cfg.locked ? t('agent.f_key_again', '(enter it again: the saved key and headers do not open on this computer)')
+      : moved ? t('agent.f_key_moved', '(enter it again: the saved key and headers belong to the previous address)')
+      : cfg.id ? t('agent.f_key_keep', '(leave empty to keep current)') : t('agent.f_key_local', '(empty for local servers)');
+  };
+  showKeyHint();
+  form.querySelector('#apBase').addEventListener('input', showKeyHint);
+  form.querySelector('#apType').addEventListener('change', showKeyHint);
   let modelProbe = 0;
   const loadProviderModels = async (manual = false) => {
     if (!isCurrentForm()) return;
@@ -580,6 +591,11 @@ function showProviderForm(panel, cfg) {
 
     } catch (e) { showToast(formatFriendlyError(e, t), 'error'); }
   });
+}
+
+function providerServer(type, base) {
+  const address = (base || '').trim() || (type === 'anthropic' ? 'https://api.anthropic.com' : '');
+  try { return new URL(address).origin; } catch { return address; }
 }
 
 function parseHeadersInput(text) {

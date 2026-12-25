@@ -91,7 +91,21 @@ func (o *plexusOffers) refresh(ctx context.Context, node *plexus.Node) []plexus.
 	o.own = own
 	o.mu.Unlock()
 	o.changed()
-	return slices.DeleteFunc(slices.Clone(own), func(m plexus.Model) bool { return !inference.CanLend(m.Route) })
+	acts := slices.ContainsFunc(node.Contours(), func(contour string) bool { return actsFor(node, contour) })
+	return slices.DeleteFunc(slices.Clone(own), func(m plexus.Model) bool {
+		return !inference.CanLend(m.Route) || inference.KeepsItsTools(m.Route) && !acts
+	})
+}
+
+// actsFor reports whether this device carries out the orders of a contour.
+func actsFor(node *plexus.Node, contour string) bool {
+	if node == nil {
+		return false
+	}
+	view, err := node.Overview(contour)
+	return err == nil && view.Accept && slices.ContainsFunc(view.Nodes, func(d plexus.NodeView) bool {
+		return d.Self && slices.Contains(d.Rights, plexus.RightExecute)
+	})
 }
 
 // changed reads the offers of the other devices again.
@@ -111,6 +125,9 @@ func (o *plexusOffers) changed() {
 				continue
 			}
 			for _, m := range d.Passport.Models {
+				if inference.KeepsItsTools(m.Route) && !slices.Contains(d.Rights, plexus.RightExecute) {
+					continue
+				}
 				others = append(others, deviceModel{ID: plexusModelID(contour, d.ID, m.Route), Name: m.Name, Device: d.Name, Online: d.Online && m.Off == "", Model: m, contour: contour, node: d.ID})
 			}
 		}
@@ -266,7 +283,7 @@ func (o *plexusOffers) DeviceCatalog(ctx context.Context, provider, model string
 }
 
 // models answers another device about one of the offered providers.
-func (o *plexusOffers) models(ctx context.Context, call plexus.Call) plexus.Outcome {
+func (o *plexusOffers) models(ctx context.Context, by plexus.Caller, call plexus.Call) plexus.Outcome {
 	var a struct {
 		Provider string `json:"provider"`
 		Model    string `json:"model"`
@@ -274,7 +291,7 @@ func (o *plexusOffers) models(ctx context.Context, call plexus.Call) plexus.Outc
 	if err := json.Unmarshal(call.Args, &a); err != nil {
 		return plexus.Outcome{Error: err.Error()}
 	}
-	if !o.offered(a.Provider) {
+	if !o.offered(by.Contour, a.Provider) {
 		return plexus.Outcome{Error: "this device does not offer that model"}
 	}
 	catalog, err := o.layer.s.providers.DescribeModelsPreview(ctx, a.Provider, a.Model)
@@ -288,19 +305,22 @@ func (o *plexusOffers) models(ctx context.Context, call plexus.Call) plexus.Outc
 	return plexus.Outcome{Result: raw}
 }
 
-func (o *plexusOffers) offered(provider string) bool {
+func (o *plexusOffers) offered(contour, provider string) bool {
+	if inference.KeepsItsTools(provider) && !actsFor(o.layer.s.dexus.Plexus(), contour) {
+		return false
+	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	return inference.CanLend(provider) && slices.ContainsFunc(o.own, func(m plexus.Model) bool { return m.Route == provider && m.Off == "" })
 }
 
 // answer runs a model of this device for another one.
-func (o *plexusOffers) answer(ctx context.Context, _ plexus.Caller, raw json.RawMessage, emit func(string)) (json.RawMessage, error) {
+func (o *plexusOffers) answer(ctx context.Context, by plexus.Caller, raw json.RawMessage, emit func(string)) (json.RawMessage, error) {
 	var request inference.DeviceRequest
 	if err := json.Unmarshal(raw, &request); err != nil {
 		return nil, err
 	}
-	if !o.offered(request.Provider) {
+	if !o.offered(by.Contour, request.Provider) {
 		return nil, errors.New("this device does not offer that model now")
 	}
 	send := func(event plexusModelEvent) {

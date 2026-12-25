@@ -16,7 +16,7 @@ import (
 
 const (
 	// cliRedetectTimeout bounds one background re-probe; agentkit also gives
-	// each version probe its own two-second budget.
+	// each version probe its own five-second budget.
 	cliRedetectTimeout = 30 * time.Second
 	// cliRedetectRetry spaces the attempts for an executable whose version
 	// probe reported none: the first launch of a freshly written binary can

@@ -80,10 +80,6 @@ func (v hostedVariant) runtimeContextSize(configured int) int {
 	return configured
 }
 
-func (v hostedVariant) runtimeMaxTokens(profile GenerationProfile) int {
-	return profileMaxTokens(profile, hostedMaxTokens, hostedMaxTokens)
-}
-
 func (v hostedVariant) loadParameters(manifestURL string, configuredContext int) map[string]interface{} {
 	params := map[string]interface{}{
 		"manifestUrl": manifestURL,
@@ -309,7 +305,7 @@ var retiredHostedVariants = []hostedVariant{
 	{ID: "v2_pq2", ModelID: "27b_v2_pq2", Label: "Bonsai 2 27B PQ2"},
 }
 
-// replacedHostedVariants: a retired build's routes run on its replacement, its weights go once that is verified.
+// replacedHostedVariants: the routes of a retired build run on its replacement.
 var replacedHostedVariants = map[string]string{"v2_pq2": "v25_pq2"}
 
 // retiredVariantsFromManifest keeps the retired builds the engine dist still
@@ -1586,9 +1582,8 @@ func (h *BuiltinHost) abortPending(reason string, spared ...string) {
 
 // markSlotDirty records that a generation on the resident slot was cancelled
 // mid-flight. The native runtime does not always trim the aborted tail out of
-// the slot's cache bookkeeping cleanly (observed live: the NEXT reply
-// continued the dead reasoning mid-word with its think-tag framing broken),
-// so the next generation resynchronizes with one full uncached prefill.
+// the slot's cache bookkeeping: the next reply would continue the dead one in
+// the middle of a word. One full uncached prefill resynchronizes it.
 func (h *BuiltinHost) markSlotDirty() {
 	h.mu.Lock()
 	h.slotDirty = true
@@ -2613,12 +2608,6 @@ func (h *BuiltinHost) applyProgress(variantID string, event map[string]interface
 	}
 }
 
-// probeVariantCache checks whether a freshly connected engine already has v's
-// shards cached from an earlier run, without downloading anything: passing
-// cacheOnly means a cache miss returns fromCache:false instead of falling
-// through to a real fetch, since this runs automatically for every variant on
-// every page connect — a normal download must never start on its own just
-// because the user never touched that variant.
 func (h *BuiltinHost) startBootProbeBatchWhenReady(epoch uint64) {
 	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
@@ -2741,13 +2730,19 @@ func (h *BuiltinHost) startBootProbeBatch(epoch uint64) {
 	}()
 }
 
+// probeVariantCache checks whether a freshly connected engine already has v's
+// shards cached from an earlier run, without downloading anything: passing
+// cacheOnly means a cache miss returns fromCache:false instead of falling
+// through to a real fetch, since this runs automatically for every variant on
+// every page connect — a normal download must never start on its own just
+// because the user never touched that variant.
 func (h *BuiltinHost) probeVariantCache(v hostedVariant, epoch uint64) (settled bool) {
 	h.loadMu.Lock()
 	vs := h.vstate[v.ID]
 	// A real flow (h.busy) always wins outright — never compete with it. Its
 	// own guard lives in h.probing, separate from h.busy, so a StartVariant
 	// call that arrives while this runs can tell the difference: it must wait
-	// out a probe and retry (see retryStartVariantAfterProbe), never silently
+	// out a probe and retry (see retryStartVariantWhenFree), never silently
 	// no-op the way it correctly does against another real flow.
 	if h.probeEpoch != epoch || vs == nil || h.busy[v.ID] || vs.State != "idle" {
 		h.loadMu.Unlock()
@@ -2757,7 +2752,7 @@ func (h *BuiltinHost) probeVariantCache(v hostedVariant, epoch uint64) (settled 
 	h.loadMu.Unlock()
 
 	// Generous timeout: a cache hit still SHA256-verifies every cached shard
-	// (several GB for either build) before answering, same cost the download
+	// (several GB) before answering, same cost the download
 	// flow already pays on a cache-hit click; this just runs in the background.
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
@@ -4178,6 +4173,12 @@ func (h *BuiltinHost) StartEngineWindow() error {
 	return h.spawnEngineWindowLocked(url, epoch)
 }
 
+func engineHostCommand(exe, pageURL, boot string) *exec.Cmd {
+	cmd := exec.Command(exe, engineprofile.HostFlag, pageURL)
+	cmd.Env = append(os.Environ(), engineprofile.LifetimePipeEnv+"=1", engineprofile.BootEnv+"="+boot)
+	return cmd
+}
+
 func (h *BuiltinHost) spawnEngineWindowLocked(url string, epoch uint64) (spawnErr error) {
 	defer func() {
 		h.mu.Lock()
@@ -4192,7 +4193,7 @@ func (h *BuiltinHost) spawnEngineWindowLocked(url string, epoch uint64) (spawnEr
 			return
 		}
 	}()
-	windowURL := fmt.Sprintf("%s/?boot=%s&epoch=%d", url, h.bootID, epoch)
+	windowURL := fmt.Sprintf("%s/?epoch=%d", url, epoch)
 	mode := h.engineFallbackMode.Load()
 	pageMode := engineFallbackModeName(mode)
 	if mode == engineFallbackAuto {
@@ -4207,14 +4208,13 @@ func (h *BuiltinHost) spawnEngineWindowLocked(url string, epoch uint64) (spawnEr
 	var cmd *exec.Cmd
 	requireIsolatedProfile := false
 	if h.engineCommand != nil {
-		cmd = h.engineCommand(windowURL)
+		cmd = h.engineCommand(engineprofile.PageURL(windowURL, h.bootID))
 	} else {
 		exe, err := os.Executable()
 		if err != nil {
 			return err
 		}
-		cmd = exec.Command(exe, engineprofile.HostFlag, windowURL)
-		cmd.Env = append(os.Environ(), engineprofile.LifetimePipeEnv+"=1")
+		cmd = engineHostCommand(exe, windowURL, h.bootID)
 		requireIsolatedProfile = true
 	}
 	if err := configureEngineWindowProc(cmd, requireIsolatedProfile); err != nil {
@@ -5159,7 +5159,7 @@ func (p *hostedChatProvider) StreamCompletion(ctx context.Context, system string
 }
 
 func (p *hostedChatProvider) capacityForProfile(profile GenerationProfile) *CallCapacity {
-	capacity := &CallCapacity{OutputCap: &TokenFact{Tokens: int64(p.variant.runtimeMaxTokens(profile)), Precision: "configured", Relation: "exact", Source: "bonsai.generate.maxTokens"}}
+	capacity := &CallCapacity{OutputCap: &TokenFact{Tokens: int64(hostedMaxTokens), Precision: "configured", Relation: "exact", Source: "bonsai.generate.maxTokens"}}
 	epoch := p.host.engineEpoch.Load()
 	p.host.mu.Lock()
 	ready := p.host.connected && p.host.connectedEpoch == epoch && p.host.helloEpoch == epoch
@@ -5232,24 +5232,19 @@ func (p *hostedChatProvider) generateOnPage(ctx context.Context, system string, 
 	}
 	// Prompt caching is on for the normal flow (the transcript resends the
 	// same system+history prefix, so each turn only prefills the NEW
-	// message) — EXCEPT the first generation after a cancelled one. A cancel
-	// leaves the slot's cache bookkeeping out of sync with the aborted tail
-	// (observed live: the next reply continued the dead reasoning MID-WORD,
-	// never opened its own think block, and streamed everything — plus a
-	// literal </think> — as visible text). One full uncached prefill wipes
-	// that poison; every following turn is cached again.
+	// message), except the first generation after a cancelled one (see
+	// markSlotDirty).
 	slotDirtyConsumed := p.host.consumeSlotDirty()
 	if slotDirtyConsumed {
 		log.Printf("builtin generate: clean prefill (previous generation was cancelled mid-flight)")
 	}
 	temperature, topP, topK, seed := profileSamplingForProvider(p.samplingProviderID(), profile)
-	baseProfile, _ := splitGenerationProfile(profile)
 	if seed == 0 {
 		seed = time.Now().UnixNano() % 2_147_483_647
 	}
 	params := map[string]interface{}{
 		"messages":    engineMsgs,
-		"maxTokens":   p.variant.runtimeMaxTokens(profile),
+		"maxTokens":   hostedMaxTokens,
 		"temperature": temperature,
 		"topP":        topP,
 		"topK":        topK,
@@ -5398,12 +5393,7 @@ func (p *hostedChatProvider) generateOnPage(ctx context.Context, system string, 
 		}
 		if reloading {
 			go p.host.retryStartVariantWhenFree(p.variant.ID)
-			// The final metadata-only transaction promises exactly one model
-			// generation. Recover the crashed worker and reload the model for a
-			// future turn, but never hide a second generate behind this call.
-			// Prefix-state recovery fails before any output generation begins;
-			// even a metadata-only call still owes its one clean generation.
-			if !replayBlocked && (baseProfile != ProfileMetaRepair || failureCategory == "prefix_state_invalid") && p.waitLoaded(ctx, 8*time.Minute) {
+			if !replayBlocked && p.waitLoaded(ctx, 8*time.Minute) {
 				// The retry re-streams the reply from scratch; drop whatever
 				// partial text the crashed attempt accumulated, or the stored
 				// reply would contain it twice. (The chat bubble self-heals:

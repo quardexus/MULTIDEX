@@ -68,6 +68,8 @@ func run() int {
 			fmt.Fprintln(os.Stderr, "Multidex: prepare built-in engine portable runtime:", err)
 			return 2
 		}
+		engineURL = engineprofile.PageURL(engineURL, os.Getenv(engineprofile.BootEnv))
+		_ = os.Unsetenv(engineprofile.BootEnv)
 		enginewindow.Run(engineURL, "Multidex — Built-in AI", engineProfile, true)
 		return 0
 	}

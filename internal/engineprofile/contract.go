@@ -5,6 +5,11 @@
 // the hidden WaveCut WebView2 user-data folder into its child process.
 package engineprofile
 
+import (
+	"net/url"
+	"strings"
+)
+
 const (
 	HostFlag           = "--builtin-engine-host"
 	UserDataFolderFlag = "--webview2-user-data-folder"
@@ -15,4 +20,15 @@ const (
 	// LifetimePipeEnv opts a native engine into its parent's private stdin
 	// lifetime pipe. EOF asks the owning UI thread to close the WebView cleanly.
 	LifetimePipeEnv = "MULTIDEX_ENGINE_LIFETIME_PIPE"
+	// BootEnv carries the secret of the engine page. Other accounts of the
+	// computer can read a command line, but not an environment.
+	BootEnv = "MULTIDEX_ENGINE_BOOT"
 )
+
+// PageURL adds that secret to the page address from the command line.
+func PageURL(address, boot string) string {
+	if boot == "" {
+		return address
+	}
+	return strings.Replace(address, "?", "?boot="+url.QueryEscape(boot)+"&", 1)
+}

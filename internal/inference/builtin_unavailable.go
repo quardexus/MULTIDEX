@@ -25,10 +25,8 @@ const (
 // BuiltinUnavailableError refuses or ends a built-in (builtin:*) model call
 // because the engine page that Multidex starts and owns cannot serve it.
 // Built-in models run only in that page, so the call is never handed to
-// another endpoint. In particular 127.0.0.1:1234, the port of the retired
-// bonsai-local-api bridge, is the default port of LM Studio and of other
-// OpenAI-compatible servers: a conversation must never reach them unless the
-// user configured them as a provider.
+// another endpoint: a conversation must never reach LM Studio or another local
+// server unless the user configured it as a provider.
 //
 // The error names the model. It is retryable while the engine exists: the
 // same call can succeed once the engine runs and the model is loaded again.

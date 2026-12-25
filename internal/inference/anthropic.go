@@ -136,7 +136,10 @@ func (p *anthropicProvider) StreamCompletionProfile(ctx context.Context, system 
 	if later {
 		defaultTokens = anthropicThinkingTokens
 	}
-	maxTokens := profileMaxTokens(profile, p.cfg.MaxTokens, defaultTokens)
+	maxTokens := p.cfg.MaxTokens
+	if maxTokens <= 0 {
+		maxTokens = defaultTokens
+	}
 	payload := map[string]interface{}{
 		"model":      p.cfg.Model,
 		"max_tokens": maxTokens,

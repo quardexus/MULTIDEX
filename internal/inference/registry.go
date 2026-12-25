@@ -4,6 +4,7 @@ package inference
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os/exec"
 	"strings"
@@ -19,6 +20,7 @@ type Registry struct {
 	store          *Store
 	deps           RegistryDeps
 	effortMetadata effortMetadataCache
+	openAIFacts    openAIFactsCache
 	cliModels      cliModelCache
 	nativeCatalogs nativeCatalogCache
 	codexPool      *codexAppPool
@@ -184,10 +186,14 @@ type Result struct {
 	// Native reports the native CLI session a Request.Native call ran in,
 	// also when the call failed after a launch was attempted.
 	Native *NativeSessionResult `json:"native,omitempty"`
+	// NativeCall: the provider itself reported the tool call that ends Text.
+	NativeCall bool `json:"native_call,omitempty"`
 }
 
-// Complete makes one plain call. It does not add prompts, store history, repair,
-// retry, or impose a generation deadline; cancellation belongs to the caller.
+// Complete makes one plain call. It does not add prompts, store history or
+// repair an answer. An HTTP provider that fails for a moment before its answer
+// begins is asked once more; the only deadline is the one the user set for the
+// provider. Cancellation belongs to the caller.
 func (r *Registry) Complete(ctx context.Context, request Request) (Result, error) {
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
@@ -335,10 +341,14 @@ func (r *Registry) Complete(ctx context.Context, request Request) (Result, error
 		profile = ProfileChat
 	}
 	started := time.Now()
+	callCtx, endLimit := withCallLimit(ctx, provider)
+	defer endLimit()
 	var completion CompletionResult
 	var native *NativeSessionResult
 	if structured != nil {
-		completion, err = structured.StreamStructuredCompletionProfile(ctx, request.System, request.Messages, profile, *request.StructuredOutput, request.OnDelta)
+		completion, err = retryBeforeAnswer(callCtx, progressSink, request.OnDelta, func(onDelta func(string)) (CompletionResult, error) {
+			return structured.StreamStructuredCompletionProfile(callCtx, request.System, request.Messages, profile, *request.StructuredOutput, onDelta)
+		})
 	} else if isolatedCLI != nil {
 		completion.Text, err = isolatedCLI.stream(ctx, request.System, request.Messages, request.OnDelta, cliStreamPolicy{
 			managedTools: request.ManagedTools,
@@ -355,9 +365,14 @@ func (r *Registry) Complete(ctx context.Context, request Request) (Result, error
 	} else {
 		if request.ManagedTools {
 			// The agent's tool protocol parses this reply (ollama_envelope.go).
-			ctx = withToolProtocolReplies(ctx, request.ToolNames)
+			callCtx = withToolProtocolReplies(callCtx, request.ToolNames)
 		}
-		completion, err = streamProviderCompletion(ctx, provider, request.System, request.Messages, profile, request.OnDelta)
+		completion, err = retryBeforeAnswer(callCtx, progressSink, request.OnDelta, func(onDelta func(string)) (CompletionResult, error) {
+			return streamProviderCompletion(callCtx, provider, request.System, request.Messages, profile, onDelta)
+		})
+	}
+	if err != nil && ctx.Err() == nil && errors.Is(callCtx.Err(), context.DeadlineExceeded) {
+		err = &callLimitError{provider: provider.Label(), limit: callLimit(provider)}
 	}
 	if reasoning != nil {
 		streamComplete := reasoning.finish()
@@ -366,6 +381,12 @@ func (r *Registry) Complete(ctx context.Context, request Request) (Result, error
 		// already delivered by streaming or by a native reasoning field.
 		if marked && !reasoning.streamed && request.OnReasoning != nil {
 			request.OnReasoning(thought)
+		}
+		if answer, thought, found := splitClosedThought(visible); found && !marked {
+			visible = answer
+			if request.OnReasoning != nil {
+				request.OnReasoning(thought)
+			}
 		}
 		completion.Text = visible
 		if (!complete || !streamComplete) && err == nil {
@@ -377,7 +398,7 @@ func (r *Registry) Complete(ctx context.Context, request Request) (Result, error
 		capacity = capacitySource.callCapacity()
 	}
 	return Result{Text: completion.Text, ReportedModel: completion.ReportedModel, FinishReason: completion.FinishReason, Usage: completion.Usage, Capacity: capacity,
-		DurationMS: time.Since(started).Milliseconds(), PrefixCache: completion.PrefixCache, Native: native}, err
+		DurationMS: time.Since(started).Milliseconds(), PrefixCache: completion.PrefixCache, Native: native, NativeCall: completion.NativeCall}, err
 }
 
 type outputLimitKey struct{}
@@ -395,6 +416,12 @@ func capOutputTokens(ctx context.Context, cfg *ProviderConfig) {
 	if limit, _ := ctx.Value(outputLimitKey{}).(int); limit > 0 && (cfg.MaxTokens <= 0 || cfg.MaxTokens > limit) {
 		cfg.MaxTokens = limit
 	}
+}
+
+func (s *Registry) openAIProvider(cfg ProviderConfig) *openAIProvider {
+	provider := newOpenAIProvider(cfg)
+	provider.facts = s.openAIFacts.of(cfg)
+	return provider
 }
 
 func (s *Registry) Resolve(ctx context.Context, providerID, model string) (ChatProvider, error) {
@@ -430,7 +457,7 @@ func (s *Registry) Resolve(ctx context.Context, providerID, model string) (ChatP
 		if cfg.Type == "ollama" {
 			return newOllamaProvider(cfg), nil
 		}
-		return newOpenAIProvider(cfg), nil
+		return s.openAIProvider(cfg), nil
 
 	case "local":
 		if err := ctx.Err(); err != nil {
@@ -442,11 +469,9 @@ func (s *Registry) Resolve(ctx context.Context, providerID, model string) (ChatP
 		}
 		cfg := ProviderConfig{ID: providerID, Type: def.Type, Name: def.Name, BaseURL: def.BaseURL, Model: model}
 		if cfg.Model == "" {
-			// Zero-config nicety: pick the first chat-capable model the server
-			// offers (skip embedding/reranker models Ollama also lists).
-			// A local runtime may still be loading when it is first asked for its
-			// model list; a five-second budget silently skipped the nicety on a
-			// busy machine.
+			// Pick the first chat-capable model the server offers (Ollama also
+			// lists embedding and reranker models). A local runtime may still be
+			// loading when it is first asked for its list.
 			ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 			defer cancel()
 			var models []string
@@ -467,7 +492,7 @@ func (s *Registry) Resolve(ctx context.Context, providerID, model string) (ChatP
 		if def.Type == "ollama" {
 			return newOllamaProvider(cfg), nil
 		}
-		return newOpenAIProvider(cfg), nil
+		return s.openAIProvider(cfg), nil
 
 	case "builtin":
 		// Built-in models run only in the engine page Multidex starts and
@@ -476,11 +501,8 @@ func (s *Registry) Resolve(ctx context.Context, providerID, model string) (ChatP
 		// "builtin:bonsai" id resolves to the first variant and Bonsai 2's
 		// "builtin:v2_pq2" to its replacement, Bonsai 2.5 PQ2. Another retired
 		// or unknown build such as "builtin:q2" is refused rather than served
-		// by another model. Without
-		// a connected engine page the call is refused as unavailable and never
-		// falls back to another endpoint: 127.0.0.1:1234, the retired
-		// bonsai-local-api bridge, is where LM Studio and other unrelated
-		// servers listen.
+		// by another model. Without a connected engine page the call is refused
+		// as unavailable and never falls back to another endpoint.
 		host := GetBuiltinHost()
 		if host == nil {
 			return nil, newBuiltinUnavailable(nil, providerID, BuiltinUnavailableNoEngine, nil)
@@ -577,18 +599,13 @@ func cliModelNames(catalog agentkit.ModelCatalog) []string {
 
 // ProbeModels lists models from an unsaved provider form. When cfg.ID names an
 // existing provider, omitted secret fields inherit the stored values so the UI
-// never needs to read a saved API key back from the server.
+// never needs to read a saved API key back from the server; another address
+// inherits none.
 func (s *Registry) ProbeModels(ctx context.Context, cfg ProviderConfig) ([]string, error) {
 	if cfg.ID != "" {
 		stored, ok := s.store.Get(cfg.ID)
 		if !ok {
 			return nil, fmt.Errorf("provider %q not found", cfg.ID)
-		}
-		if cfg.APIKey == "" {
-			cfg.APIKey = stored.APIKey
-		}
-		if cfg.ExtraHeaders == nil {
-			cfg.ExtraHeaders = stored.ExtraHeaders
 		}
 		if cfg.Type == "" {
 			cfg.Type = stored.Type
@@ -596,6 +613,10 @@ func (s *Registry) ProbeModels(ctx context.Context, cfg ProviderConfig) ([]strin
 		if cfg.BaseURL == "" && cfg.Type != "anthropic" {
 			cfg.BaseURL = stored.BaseURL
 		}
+		cfg.keepSecretsOf(stored)
+	}
+	if err := refuseAddressSecrets(cfg.BaseURL); err != nil {
+		return nil, err
 	}
 	cfg.Type = strings.ToLower(strings.TrimSpace(cfg.Type))
 	switch cfg.Type {

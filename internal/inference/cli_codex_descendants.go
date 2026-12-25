@@ -110,29 +110,28 @@ func (d *codexDescendants) provenLocked(id string) bool {
 	return d.root != ""
 }
 
+// codexEventThread names the thread an event belongs to.
+func codexEventThread(event codexapp.Notification) (fields map[string]json.RawMessage, thread codexThreadMetadata, ok bool) {
+	if json.Unmarshal(event.Params, &fields) != nil {
+		return nil, thread, false
+	}
+	if event.Method == "thread/started" {
+		ok = json.Unmarshal(fields["thread"], &thread) == nil
+	} else {
+		ok = json.Unmarshal(fields["threadId"], &thread.ID) == nil
+	}
+	return fields, thread, ok
+}
+
 // observe returns true only for an explicitly foreign thread. Root events
 // continue through the existing exact-identity and method-specific decoder.
 // Quarantining unknown foreign events does not authorize their user questions.
 func (d *codexDescendants) observe(event codexapp.Notification) bool {
-	var fields map[string]json.RawMessage
-	if json.Unmarshal(event.Params, &fields) != nil {
+	fields, thread, ok := codexEventThread(event)
+	if !ok {
 		return false
 	}
-	var id string
-	var source json.RawMessage
-	var advertisedParent *string
-	if event.Method == "thread/started" {
-		var thread codexThreadMetadata
-		if json.Unmarshal(fields["thread"], &thread) != nil {
-			return false
-		}
-		id, source = thread.ID, thread.Source
-		advertisedParent = thread.ParentThreadID
-	} else {
-		if json.Unmarshal(fields["threadId"], &id) != nil {
-			return false
-		}
-	}
+	id, source, advertisedParent := thread.ID, thread.Source, thread.ParentThreadID
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if id == "" || id == d.root {

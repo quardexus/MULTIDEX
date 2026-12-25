@@ -13,8 +13,10 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
+	"unicode/utf8"
 )
 
 // Only provider adapters mark a failure retryable. Arbitrary CLI/engine/tool
@@ -108,7 +110,7 @@ func transientProviderStatus(status int, code string) bool {
 }
 
 func newProviderAPIError(who string, status int, body []byte, retryAfter string) error {
-	msg := strings.TrimSpace(string(body))
+	msg := string(body)
 	var wrapped struct {
 		Error json.RawMessage `json:"error"`
 	}
@@ -117,14 +119,24 @@ func newProviderAPIError(who string, status int, body []byte, retryAfter string)
 		msg = sseErrorMessage(wrapped.Error)
 		code = providerErrorCode(wrapped.Error)
 	}
-	if len(msg) > 300 {
-		msg = msg[:300] + "…"
-	}
 	return &providerFailure{
-		message: fmt.Sprintf("%s: HTTP %d: %s", who, status, msg),
+		message: fmt.Sprintf("%s: HTTP %d: %s", who, status, shortProviderText(msg)),
 		status:  status, code: code, retryAfter: providerRetryAfter(retryAfter),
 		transient: transientProviderStatus(status, code),
 	}
+}
+
+func shortProviderText(text string) string {
+	const limit = 300
+	text = strings.TrimSpace(text)
+	if len(text) <= limit {
+		return text
+	}
+	end := limit
+	for !utf8.RuneStart(text[end]) {
+		end--
+	}
+	return text[:end] + "…"
 }
 
 func providerStreamError(who string, raw json.RawMessage) error {
@@ -155,12 +167,74 @@ func incompleteProviderStream(message string) error {
 	return &providerFailure{message: message, cause: io.ErrUnexpectedEOF, transient: true}
 }
 
-func providerRetryWait(err error, retries int) (time.Duration, bool) {
+func providerRetryWait(err error) (time.Duration, bool) {
 	var failure *providerFailure
-	if retries >= 1 || isDispatchRecordError(err) || !errors.As(err, &failure) || !failure.transient || failure.retryAfter > maxProviderRetryDelay {
+	if isDispatchRecordError(err) || !errors.As(err, &failure) || !failure.transient || failure.retryAfter > maxProviderRetryDelay {
 		return 0, false
 	}
 	return max(providerRetryDelay, failure.retryAfter), true
+}
+
+// retryBeforeAnswer repeats a call once when its provider failed for a moment.
+// The first piece of the answer, thinking included, rules the repeat out.
+func retryBeforeAnswer(ctx context.Context, progress func(GenerationProgress), onDelta func(string), call func(func(string)) (CompletionResult, error)) (CompletionResult, error) {
+	var answered atomic.Bool
+	observed := func(text string) {
+		answered.Store(true)
+		onDelta(text)
+	}
+	result, err := call(observed)
+	delay, temporary := providerRetryWait(err)
+	if !temporary || answered.Load() || ctx.Err() != nil {
+		return result, err
+	}
+	report := func(value GenerationProgress) {
+		if progress != nil {
+			progress(value)
+		}
+	}
+	report(GenerationProgress{Phase: ProgressPhaseProviderRetry, Retry: &ProviderRetryNotice{
+		Reason: "service_unavailable", Attempt: 1, Limit: 1, DelayMS: delay.Milliseconds()}})
+	defer report(GenerationProgress{})
+	if waitProviderRetry(ctx, delay) != nil {
+		return result, err
+	}
+	report(GenerationProgress{})
+	return call(observed)
+}
+
+// A limited provider has the "Model call timeout" of its settings.
+type limitedProvider interface{ callTimeout() time.Duration }
+
+func (cfg ProviderConfig) callTimeout() time.Duration {
+	return time.Duration(cfg.TimeoutSeconds) * time.Second
+}
+
+func (p *openAIProvider) callTimeout() time.Duration    { return p.cfg.callTimeout() }
+func (p *ollamaProvider) callTimeout() time.Duration    { return p.cfg.callTimeout() }
+func (p *anthropicProvider) callTimeout() time.Duration { return p.cfg.callTimeout() }
+
+func callLimit(provider ChatProvider) time.Duration {
+	if limited, ok := provider.(limitedProvider); ok {
+		return limited.callTimeout()
+	}
+	return 0
+}
+
+func withCallLimit(ctx context.Context, provider ChatProvider) (context.Context, context.CancelFunc) {
+	if limit := callLimit(provider); limit > 0 {
+		return context.WithTimeout(ctx, limit)
+	}
+	return ctx, func() {}
+}
+
+type callLimitError struct {
+	provider string
+	limit    time.Duration
+}
+
+func (e *callLimitError) Error() string {
+	return fmt.Sprintf("%s did not finish its answer within %s, the model call timeout set for this provider", e.provider, e.limit)
 }
 
 func waitProviderRetry(ctx context.Context, delay time.Duration) error {

@@ -18,12 +18,12 @@ func ValidateQuestionContent(prompts []QuestionPrompt) error {
 		text = strings.TrimFunc(text, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsPunct(r) })
 		letter := strings.ContainsFunc(text, unicode.IsLetter)
 		placeholder := !letter
-		switch text {
+		switch text { // English and Russian fillers
 		case "placeholder", "todo", "tbd", "your question here", "question text", "текст вопроса", "заглушка":
 			placeholder = true
 		}
-		// Observed Claude filler: x / Stop with a / b and descriptions that
-		// repeat the same labels. Do not reject real questions about a/b or 1/2.
+		// A filler form: x / Stop with a / b and descriptions that repeat the
+		// labels. Do not reject real questions about a/b or 1/2.
 		if text == "x" || text == "stop" {
 			if strings.EqualFold(strings.TrimSpace(q.Header), "x") && len(q.Options) == 2 {
 				a, b := q.Options[0], q.Options[1]

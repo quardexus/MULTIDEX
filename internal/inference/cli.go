@@ -1052,6 +1052,9 @@ func (p *cliProvider) execCLIOnce(ctx context.Context, inv cliInvocation, onDelt
 	}
 	var agyStartup agyStartupWatch
 	quota := &cliQuotaWatch{kind: p.kind}
+	if inv.claudeQuestions != nil {
+		quota.hostInput = inv.claudeQuestions.turnID
+	}
 	var unavailable *cliQuotaWatch
 	stream := io.Reader(stdout)
 	if p.kind == "claude" || p.kind == "codex" || p.kind == "agy" && inv.agyStreamJSON {
@@ -1097,7 +1100,7 @@ func (p *cliProvider) execCLIOnce(ctx context.Context, inv cliInvocation, onDelt
 	case "agy":
 		if inv.policy == CLIIsolationFreshStructured || inv.policy == agyPersistentStructured {
 			var turn agyStructuredTurn
-			turn, streamErr = parseAgyStructuredEventsWatched(stream, inv.structured, compaction, watchLine)
+			turn, streamErr = parseAgyStructuredEvents(stream, inv.structured, compaction, watchLine)
 			if summary := turn.nativeActionSummary(); summary != "" {
 				// Oversized native steps are recorded by the parser but cannot
 				// pass the line watcher. They still prove this was not preflight.

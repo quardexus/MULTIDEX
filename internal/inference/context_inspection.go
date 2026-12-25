@@ -59,7 +59,7 @@ func (p *openAIProvider) InspectContext(ctx context.Context, request Request) (C
 		return ContextInspection{}, err
 	}
 	capacity := &CallCapacity{ContextWindow: lmStudioContextFact(metadata, observed, until, time.Now())}
-	if cap := profileMaxTokens(request.Profile, p.cfg.MaxTokens, 0); cap > 0 {
+	if cap := p.cfg.MaxTokens; cap > 0 {
 		source := "openai.request.max_tokens"
 		if request.Effort != "" && isOfficialOpenAIUsageEndpoint(p.cfg.BaseURL) {
 			source = "openai.request.max_completion_tokens"
@@ -68,7 +68,7 @@ func (p *openAIProvider) InspectContext(ctx context.Context, request Request) (C
 	}
 	result := ContextInspection{Capacity: capacity}
 	if metadata.Recognized {
-		check, _ := p.checkLMStudioContext(ctx, canonicalOpenAIWire(request.System, request.Messages, p.usesSystemAsUser()))
+		check, _ := p.checkLMStudioContext(ctx, canonicalOpenAIWire(request.System, request.Messages, p.facts.shape().systemAsUser))
 		if err := ctx.Err(); err != nil {
 			return ContextInspection{}, err
 		}

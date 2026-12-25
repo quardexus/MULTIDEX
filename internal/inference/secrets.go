@@ -3,10 +3,10 @@
 
 // secrets.go persists API-provider configurations in the installation's
 // security root. The provider list is open and every key and header set is
-// sealed on its own: agent-providers.v2.json holds
-// keystore-v1 values once the installation's secrets are migrated, and the
-// sealed 0.7 file agent-providers.json is used until then (section 4). The
-// HTTP API only ever reports has_key/header names, never secret values.
+// sealed on its own: agent-providers.v2.json holds keystore-v1 values once the
+// installation's secrets are migrated, and the sealed 0.7 file
+// agent-providers.json is used until then. The HTTP API only ever reports
+// has_key/header names, never secret values.
 package inference
 
 import (
@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,11 +43,10 @@ type ProviderConfig struct {
 
 // Settings holds shared provider configuration and Smart Memory preferences.
 type Settings struct {
-	ResultReviewEnabled   bool             `json:"result_review_enabled,omitempty"`
-	AuthorName            string           `json:"author_name,omitempty"`
-	Providers             []ProviderConfig `json:"providers"`
-	SmartMemoryEnabled    bool             `json:"smart_memory_enabled,omitempty"`
-	SmartMemoryAutosearch *bool            `json:"smart_memory_autosearch,omitempty"`
+	ResultReviewEnabled bool             `json:"result_review_enabled,omitempty"`
+	AuthorName          string           `json:"author_name,omitempty"`
+	Providers           []ProviderConfig `json:"providers"`
+	SmartMemoryEnabled  bool             `json:"smart_memory_enabled,omitempty"`
 	// SelfImprovement records and offers lessons from hard-won turns. It is
 	// in effect only while Smart Memory is on; switching memory off keeps this
 	// choice and every lesson, and only suspends the mechanism.
@@ -79,14 +79,13 @@ const providerStoreV2Version = 2
 
 type persistedSettings struct {
 	// Version is 2 in agent-providers.v2.json and absent in the 0.7 file.
-	Version               int                 `json:"version,omitempty"`
-	ResultReviewEnabled   bool                `json:"result_review_enabled,omitempty"`
-	AuthorName            string              `json:"author_name,omitempty"`
-	Providers             []persistedProvider `json:"providers"`
-	SmartMemoryEnabled    bool                `json:"smart_memory_enabled,omitempty"`
-	SmartMemoryAutosearch *bool               `json:"smart_memory_autosearch,omitempty"`
-	SelfImprovement       bool                `json:"self_improvement,omitempty"`
-	HiddenProviders       []string            `json:"hidden_providers,omitempty"`
+	Version             int                 `json:"version,omitempty"`
+	ResultReviewEnabled bool                `json:"result_review_enabled,omitempty"`
+	AuthorName          string              `json:"author_name,omitempty"`
+	Providers           []persistedProvider `json:"providers"`
+	SmartMemoryEnabled  bool                `json:"smart_memory_enabled,omitempty"`
+	SelfImprovement     bool                `json:"self_improvement,omitempty"`
+	HiddenProviders     []string            `json:"hidden_providers,omitempty"`
 }
 
 type providerSecrets struct {
@@ -134,8 +133,7 @@ func DefaultProviderStorePath() (string, error) {
 // OpenUserStore opens only the protected per-user destination. A provider file
 // beside a portable executable is untrusted configuration authority: silently
 // importing it from SMB could plant a credential destination/BaseURL before
-// the first upgraded start. Legacy bytes are left untouched for an explicit
-// user-confirmed import/re-entry flow.
+// the first upgraded start. It is left untouched and named in the log.
 func OpenUserStore(legacyPath, overridePath string) (*Store, error) {
 	path := strings.TrimSpace(overridePath)
 	if path == "" {
@@ -149,6 +147,9 @@ func OpenUserStore(legacyPath, overridePath string) (*Store, error) {
 	store.protectAllData = true
 	if securematerial.PathsEqual(path, legacyPath) {
 		return nil, fmt.Errorf("refusing executable-adjacent provider store; choose a protected per-user path and re-enter providers")
+	}
+	if _, err := os.Lstat(legacyPath); legacyPath != "" && err == nil {
+		log.Printf("Security notice: ignored providers saved beside the program in %q; enter them again in the settings and delete that file, it holds their keys in plain text", legacyPath)
 	}
 
 	if err := ensurePrivateStoreDir(path); err != nil {
@@ -224,7 +225,6 @@ func (s *Store) loadWithFormat() (Settings, bool, error) {
 	out.AuthorName = persisted.AuthorName
 	out.ResultReviewEnabled = persisted.ResultReviewEnabled
 	out.SmartMemoryEnabled = persisted.SmartMemoryEnabled
-	out.SmartMemoryAutosearch = persisted.SmartMemoryAutosearch
 	out.SelfImprovement = persisted.SelfImprovement
 	out.HiddenProviders = persisted.HiddenProviders
 	out.Providers = make([]ProviderConfig, 0, len(persisted.Providers))
@@ -269,8 +269,7 @@ func (s *Store) loadWithFormat() (Settings, bool, error) {
 			cfg.APIKey = secrets.APIKey
 			cfg.ExtraHeaders = secrets.ExtraHeaders
 		} else {
-			// Legacy executable-adjacent files are accepted only so OpenUserStore
-			// can immediately rewrite them into the protected per-user format.
+			// An early store without sealed secrets is rewritten by OpenUserStore.
 			cfg.APIKey = saved.APIKey
 			cfg.ExtraHeaders = saved.ExtraHeaders
 			legacyFormat = legacyFormat || saved.APIKey != "" || saved.ExtraHeaders != nil
@@ -313,7 +312,7 @@ func (s *Store) saveIn(v Settings, upgraded bool) error {
 	if newGeneration {
 		seal = securematerial.SealValue
 	}
-	persisted := persistedSettings{AuthorName: v.AuthorName, Providers: make([]persistedProvider, 0, len(v.Providers)), SmartMemoryEnabled: v.SmartMemoryEnabled, SmartMemoryAutosearch: v.SmartMemoryAutosearch, SelfImprovement: v.SelfImprovement, ResultReviewEnabled: v.ResultReviewEnabled, HiddenProviders: v.HiddenProviders}
+	persisted := persistedSettings{AuthorName: v.AuthorName, Providers: make([]persistedProvider, 0, len(v.Providers)), SmartMemoryEnabled: v.SmartMemoryEnabled, SelfImprovement: v.SelfImprovement, ResultReviewEnabled: v.ResultReviewEnabled, HiddenProviders: v.HiddenProviders}
 	if newGeneration {
 		persisted.Version = providerStoreV2Version
 	}
@@ -391,6 +390,9 @@ func (s *Store) readStoreFile(upgraded bool) ([]byte, error) {
 // a provider without ever echoing the secret back.
 func (s *Store) Upsert(cfg ProviderConfig) (ProviderConfig, error) {
 	cfg, err := normalizeProviderForSave(cfg)
+	if err == nil {
+		err = refuseAddressSecrets(cfg.BaseURL)
+	}
 	if err != nil {
 		return cfg, err
 	}
@@ -408,12 +410,7 @@ func (s *Store) Upsert(cfg ProviderConfig) (ProviderConfig, error) {
 	}
 	for i, existing := range set.Providers {
 		if existing.ID == cfg.ID {
-			if cfg.APIKey == "" {
-				cfg.APIKey = existing.APIKey
-			}
-			if cfg.ExtraHeaders == nil {
-				cfg.ExtraHeaders = existing.ExtraHeaders
-			}
+			cfg.keepSecretsOf(existing)
 			set.Providers[i] = cfg
 			return cfg, s.save(set)
 		}
@@ -432,6 +429,45 @@ func (s *Store) Upsert(cfg ProviderConfig) (ProviderConfig, error) {
 		return cfg, s.save(set)
 	}
 	return cfg, fmt.Errorf("provider %q not found", cfg.ID)
+}
+
+// keepSecretsOf fills in the stored key and headers. They belong to the server
+// they were entered for and go to no other.
+func (cfg *ProviderConfig) keepSecretsOf(stored ProviderConfig) {
+	if cfg.server() != stored.server() {
+		return
+	}
+	if cfg.APIKey == "" {
+		cfg.APIKey = stored.APIKey
+	}
+	if cfg.ExtraHeaders == nil {
+		cfg.ExtraHeaders = stored.ExtraHeaders
+	}
+}
+
+// server is the scheme, host and port of the address.
+func (cfg ProviderConfig) server() string {
+	base := strings.TrimSpace(cfg.BaseURL)
+	if base == "" && strings.EqualFold(strings.TrimSpace(cfg.Type), "anthropic") {
+		base = anthropicDefaultBaseURL
+	}
+	address, err := url.Parse(base)
+	if err != nil {
+		return base
+	}
+	scheme, port := strings.ToLower(address.Scheme), address.Port()
+	if port == "" {
+		port = map[string]string{"http": "80", "https": "443"}[scheme]
+	}
+	return scheme + "://" + strings.ToLower(address.Hostname()) + ":" + port
+}
+
+// refuseAddressSecrets: the address is stored and shown openly.
+func refuseAddressSecrets(base string) error {
+	if address, err := url.Parse(strings.TrimSpace(base)); err == nil && address.User != nil {
+		return fmt.Errorf("the address must not contain a user name or password; use the API key or an extra header")
+	}
+	return nil
 }
 
 // normalizeProviderForSave checks one provider the way every save does
@@ -616,26 +652,6 @@ func (s *Store) SetSmartMemoryEnabled(enabled bool) error {
 		return err
 	}
 	settings.SmartMemoryEnabled = enabled
-	return s.save(settings)
-}
-
-// Automatic recall is opt-in independently of Smart Memory recording.
-// Merely observing the default must not create a settings document.
-func (s *Store) SmartMemoryAutosearch() (bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	settings, err := s.load()
-	return settings.SmartMemoryAutosearch != nil && *settings.SmartMemoryAutosearch, err
-}
-
-func (s *Store) SetSmartMemoryAutosearch(enabled bool) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	settings, err := s.load()
-	if err != nil {
-		return err
-	}
-	settings.SmartMemoryAutosearch = &enabled
 	return s.save(settings)
 }
 
