@@ -278,7 +278,7 @@ func (state model) handleAgentKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case "ctrl+d":
 			if state.agent.convCursor < len(state.agent.conversations) {
 				item := state.agent.conversations[state.agent.convCursor]
-				state.confirm = &confirmState{title: state.t("Delete the conversation “%s” for good?", short(emptyAs(item.Title, item.ID))), action: "delete-conversation", name: item.ID}
+				state.confirm = &confirmState{title: state.t("Delete the conversation “%s” for good?", short(emptyAs(item.Title, item.ID))), action: "delete-conversation", name: item.ID, letter: true}
 			}
 		}
 		return state, nil
