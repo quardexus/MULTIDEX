@@ -32,6 +32,11 @@ before retrying. An internal worker cannot be deleted separately from its
 parent. Unavailable durable conversation or scheduler state returns HTTP 503;
 the conversation remains visible when the deletion marker cannot be committed.
 
+Work that has ended never blocks a deletion, even when nobody knows its outcome:
+a lost reply of an application, a call cut off by a restart, a failed CLI, a
+stopped worker, or a history that can no longer be read. Only a turn whose last
+state could not be written to disk does, and the answer is then HTTP 503.
+
 The host broadcasts `agent_session_changed` with the successful response body.
 Other windows remove only that history entry. The host clears a retained
 presentation or default-instance pointer only when it names the deleted
