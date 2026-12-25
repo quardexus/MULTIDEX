@@ -10,7 +10,7 @@ require (
 	github.com/godbus/dbus/v5 v5.2.4
 	github.com/muesli/termenv v0.16.0
 	github.com/quardexus/agentkit v0.1.19
-	github.com/quardexus/dexus v0.4.0
+	github.com/quardexus/dexus v0.4.1
 	golang.org/x/sys v0.47.0
 	golang.org/x/term v0.44.0
 )
