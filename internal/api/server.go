@@ -52,6 +52,7 @@ const maxHTTPResponseBytes = 100 << 20
 type Server struct {
 	cfg                        *config.Config
 	developmentCheck           developmentCheck
+	installedRevisions         sync.Map // module name -> installedRevision
 	dexus                      *dexussrv.Server
 	store                      *qboxstore.Store
 	identity                   *qsign.Identity

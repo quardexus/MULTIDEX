@@ -489,7 +489,8 @@ func (s *Store) ListArchivedVersions(name string) ([]string, error) {
 			}
 			version := entry.Name()
 			versionDir := filepath.Join(dir, version)
-			dirOK, err := checkRealDirectory(versionDir)
+			info, err := entry.Info()
+			dirOK, err := realDirectory(versionDir, info, err)
 			if err != nil {
 				return nil, err
 			}
@@ -566,12 +567,16 @@ func (s *Store) versionArchiveValid(name, version, versionDir string) (bool, err
 		if entry.IsDir() || !qdex.IsPackage(entry.Name()) || strings.TrimSuffix(entry.Name(), filepath.Ext(entry.Name())) != prefix {
 			continue
 		}
-		archivePath := filepath.Join(versionDir, entry.Name())
-		manifest, _, err := inspectStableLocalArchive(archivePath, false)
-		if err != nil || manifest.Name != name || manifest.Version != version {
+		info, err := entry.Info()
+		if err != nil {
 			return false, nil
 		}
-		return true, nil
+		archivePath := filepath.Join(versionDir, entry.Name())
+		found, recorded, err := s.inspect(name, archivePath, info, entries)
+		if !recorded {
+			found.manifest, _, err = inspectStableLocalArchive(archivePath, false)
+		}
+		return err == nil && found.manifest.Name == name && found.manifest.Version == version, nil
 	}
 	return false, nil
 }

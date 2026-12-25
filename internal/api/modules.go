@@ -1630,15 +1630,38 @@ func (s *Server) handleRevokeAppFrameCapability(w http.ResponseWriter, r *http.R
 	jsonOK(w, map[string]interface{}{"ok": true, "revoked": revoked})
 }
 
+// installedRevision is the binding of a module as long as its signature file
+// stays the same: an update puts a new file there.
+type installedRevision struct {
+	size     int64
+	modified time.Time
+	binding  string
+}
+
+// moduleRevisionBinding is asked for several times by every request of a page.
 func (s *Server) moduleRevisionBinding(name string) (string, error) {
 	if !moduleNameRe.MatchString(name) {
 		return "", fmt.Errorf("invalid module name")
 	}
-	digest, err := installer.InstalledSignatureDigest(filepath.Join(s.installedAppsDir(), name))
+	installDir := filepath.Join(s.installedAppsDir(), name)
+	before, statErr := os.Lstat(filepath.Join(installDir, installer.SignatureName))
+	if known, ok := s.installedRevisions.Load(name); ok && statErr == nil && before.Mode().IsRegular() {
+		if known := known.(installedRevision); known.size == before.Size() && known.modified.Equal(before.ModTime()) {
+			return known.binding, nil
+		}
+	}
+	digest, err := installer.InstalledSignatureDigest(installDir)
 	if err != nil {
+		s.installedRevisions.Delete(name)
 		return "", err
 	}
-	return base64.RawURLEncoding.EncodeToString(digest[:]), nil
+	binding := base64.RawURLEncoding.EncodeToString(digest[:])
+	after, err := os.Lstat(filepath.Join(installDir, installer.SignatureName))
+	if err == nil && statErr == nil && after.Size() == before.Size() && after.ModTime().Equal(before.ModTime()) &&
+		time.Since(after.ModTime()) > 2*time.Second { // a file system may give two quick writes one time
+		s.installedRevisions.Store(name, installedRevision{size: after.Size(), modified: after.ModTime(), binding: binding})
+	}
+	return binding, nil
 }
 
 func (s *Server) moduleDocumentCSP(r *http.Request) string {

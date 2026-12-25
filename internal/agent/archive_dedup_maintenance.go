@@ -299,7 +299,7 @@ func (a *callArchive) maintainSession(ctx context.Context, session string, cutof
 	}
 	pass := &archiveSessionPass{archive: a, ctx: ctx, root: root, session: session, cutoff: cutoff,
 		skip: map[string]archiveSkipEntry{}, present: make(map[string]bool, len(entries))}
-	calls := map[string]*archiveCallForms{}
+	calls, deduplicated := map[string]*archiveCallForms{}, map[string]string{}
 	memo := false
 	for _, entry := range entries {
 		name := entry.Name()
@@ -317,21 +317,26 @@ func (a *callArchive) maintainSession(ctx context.Context, session string, cutof
 			}
 			continue
 		}
+		call, form := archiveCallForm(name)
+		if form == ".jsonl"+archiveDedupSuffix {
+			deduplicated[call] = name // Nearly every file: looked at only beside another form.
+			continue
+		}
+		stale := archiveStaleTemporary.MatchString(name)
+		if form == "" && !stale {
+			continue
+		}
 		info, err := root.Lstat(name)
 		if err != nil {
 			continue // Removed since the listing.
 		}
-		if archiveStaleTemporary.MatchString(name) {
+		if stale {
 			// An interrupted earlier pass left it; nothing references it.
 			if info.ModTime().Before(cutoff) {
 				if err := root.Remove(name); err != nil && !os.IsNotExist(err) {
 					report(err)
 				}
 			}
-			continue
-		}
-		call, form := archiveCallForm(name)
-		if form == "" {
 			continue
 		}
 		forms := calls[call]
@@ -342,10 +347,15 @@ func (a *callArchive) maintainSession(ctx context.Context, session string, cutof
 		switch form {
 		case ".jsonl":
 			forms.raw = info
-		case ".jsonl" + archiveCompressedSuffix:
-			forms.compressed = info
 		default:
-			forms.dedup = info
+			forms.compressed = info
+		}
+	}
+	for call, forms := range calls {
+		if name := deduplicated[call]; name != "" {
+			if info, err := root.Lstat(name); err == nil {
+				forms.dedup = info
+			}
 		}
 	}
 	if memo {

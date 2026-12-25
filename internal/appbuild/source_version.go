@@ -399,6 +399,12 @@ func (w *Workspace) Migrate(ctx context.Context, onError func(string, error)) er
 		if err == nil {
 			err = json.Unmarshal(raw, &record)
 		}
+		if err == nil && record.Source != nil {
+			// Only an interrupted cleanup leaves the old tree beside a migrated record.
+			if _, treeErr := os.Lstat(filepath.Join(w.root, ref, "tree")); errors.Is(treeErr, os.ErrNotExist) {
+				continue
+			}
+		}
 		if err == nil {
 			var release func()
 			release, err = w.sources.Lock(ctx)
