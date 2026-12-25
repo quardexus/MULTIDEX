@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -37,32 +38,53 @@ type Store struct {
 // inspectedArchive is what the last look into a saved package found.
 type inspectedArchive struct {
 	manifest *Manifest // shared by every listing, never changed
-	size     int64
-	modified time.Time
+	digest   string    // from the file beside it
+	files    [2]savedFile
 	seq      uint64
 }
 
-// inspect reads a saved package once and again only after its file changed: a
-// library of several hundred versions is listed every few seconds.
-func (s *Store) inspect(name, path string, info os.FileInfo) (*Manifest, int64, error) {
+type savedFile struct {
+	size     int64
+	modified time.Time
+}
+
+// inspect reads a saved package with its recorded checksum once and again only
+// after one of the two files changed: a library of several hundred versions is
+// listed every few seconds. ok is false for a package without a checksum.
+func (s *Store) inspect(name, path string, info os.FileInfo, beside []os.DirEntry) (found inspectedArchive, ok bool, err error) {
+	at := slices.IndexFunc(beside, func(entry os.DirEntry) bool { return entry.Name() == filepath.Base(path)+".sha256" })
+	if at < 0 {
+		return found, false, nil
+	}
+	sum, err := beside[at].Info()
+	if err != nil {
+		return found, false, nil
+	}
+	files := [2]savedFile{{info.Size(), info.ModTime()}, {sum.Size(), sum.ModTime()}}
 	seq := s.ProductChangeSeq(name)
 	s.inspectedMu.Lock()
-	known, ok := s.inspected[path]
+	known, seen := s.inspected[path]
 	s.inspectedMu.Unlock()
-	if ok && known.seq == seq && known.size == info.Size() && known.modified.Equal(info.ModTime()) {
-		return known.manifest, known.size, nil
+	if seen && known.seq == seq && known.files == files {
+		return known, true, nil
+	}
+	digest, ok := readChecksumSidecar(path)
+	if !ok {
+		return found, false, nil
 	}
 	manifest, size, err := inspectStableLocalArchive(path, true)
 	if err != nil {
-		return nil, 0, err
+		return found, true, err
 	}
+	files[0].size = size
+	found = inspectedArchive{manifest: manifest, digest: digest, files: files, seq: seq}
 	s.inspectedMu.Lock()
 	defer s.inspectedMu.Unlock()
 	if s.inspected == nil {
 		s.inspected = map[string]inspectedArchive{}
 	}
-	s.inspected[path] = inspectedArchive{manifest: manifest, size: size, modified: info.ModTime(), seq: seq}
-	return manifest, size, nil
+	s.inspected[path] = found
+	return found, true, nil
 }
 
 // ChangeSeq increments whenever Store.Archive writes or updates an archive,
@@ -92,6 +114,10 @@ func (s *Store) bumpProductSeq(name string) {
 
 func checkRealDirectory(path string) (bool, error) {
 	info, err := os.Lstat(path)
+	return realDirectory(path, info, err)
+}
+
+func realDirectory(path string, info os.FileInfo, err error) (bool, error) {
 	if os.IsNotExist(err) {
 		return false, nil
 	}
@@ -737,7 +763,8 @@ func (s *Store) scanVersionDirs(name, channel, dir, baseURL string, app appMetad
 		}
 		version := entry.Name()
 		versionDir := filepath.Join(dir, version)
-		dirOK, err := checkRealDirectory(versionDir)
+		info, err := entry.Info()
+		dirOK, err := realDirectory(versionDir, info, err)
 		if err != nil {
 			return nil, err
 		}
@@ -790,14 +817,12 @@ func (s *Store) releaseFromDir(name, channel, version, versionDir, baseURL strin
 			// if archive bytes changed, so re-hashing the whole package twice on
 			// every scan only wastes gigabytes of I/O; activation/export still
 			// hashes the actual archive bytes before trusting them.
-			if recorded, ok := readChecksumSidecar(archivePath); ok {
-				var err error
-				manifest, size, err = s.inspect(name, archivePath, info)
-				if err != nil || manifest.Name != name || manifest.Version != version {
+			if found, ok, err := s.inspect(name, archivePath, info, entries); ok {
+				if err != nil || found.manifest.Name != name || found.manifest.Version != version {
 					// Unknown/malformed packages are not evidence of legacy compatibility.
 					return Release{}, false, nil
 				}
-				digest = recorded
+				manifest, size, digest = found.manifest, found.files[0].size, found.digest
 			}
 		}
 		if manifest == nil {
