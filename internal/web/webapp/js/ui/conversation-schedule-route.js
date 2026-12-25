@@ -78,16 +78,17 @@ export function createScheduleRoute({parent, api, t, inherit = () => ({}), idPre
       defaultKey: resolved.inheritEffort ? 'agent.schedule_inherit_provider' : allowInheritance ? 'agent.schedule_inherit_effort' : 'agent.schedule_inherit_model'});
     for (const picker of Object.values(pickers)) picker.sync();
   }
-  // Right after the start the host is still looking for agents and local servers.
+  // The host may still be looking for agents and local servers, or checking those it knows.
   function followSearch() {
     clearTimeout(searchTimer);
-    if (!state?.scanning) return;
+    if (!state?.scanning && !state?.checking) return;
     searchTimer = setTimeout(async () => {
       const known = state;
       const next = await api('GET', '/api/v1/agent/providers').catch(() => known);
       if (disposed || state !== known) return;
+      const found = value => JSON.stringify([value.local, value.cli, !!value.scanning]);
       state = {...next}; followSearch();
-      if (state.scanning) render(); else void discover();
+      if (state.scanning) render(); else if (found(state) !== found(known)) void discover();
     }, 1000);
   }
   async function discover() {

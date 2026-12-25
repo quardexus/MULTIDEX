@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -43,6 +44,18 @@ var localState struct {
 
 const localStateFresh = 3 * time.Second
 
+// A closed port is given up soon. A program that took the connection gets
+// longer: on a busy computer a running Ollama needs a second for its list.
+const localAnswerTimeout = 3 * time.Second
+
+var localServerClient = &http.Client{
+	Timeout: localAnswerTimeout,
+	Transport: &http.Transport{
+		DialContext:     (&net.Dialer{Timeout: 900 * time.Millisecond}).DialContext,
+		IdleConnTimeout: 30 * time.Second,
+	},
+}
+
 // askLocalServers is called with localState locked.
 func askLocalServers() chan struct{} {
 	if localState.asking == nil {
@@ -51,10 +64,9 @@ func askLocalServers() chan struct{} {
 		servers := slices.Clone(knownLocalServers)
 		go func() {
 			defer close(done)
-			client := &http.Client{Timeout: 900 * time.Millisecond}
 			var probes sync.WaitGroup
 			for i := range servers {
-				probes.Go(func() { servers[i].Alive = listsModels(context.Background(), client, servers[i]) })
+				probes.Go(func() { servers[i].Alive = listsModels(context.Background(), localServerClient, servers[i]) })
 			}
 			probes.Wait()
 			localState.Lock()
@@ -80,8 +92,9 @@ func ProbeLocalServers(ctx context.Context) []LocalServer {
 	return slices.Clone(localState.found)
 }
 
-// LocalServersFound returns the last known state at once. When it is no longer
-// fresh a new check starts, and complete is false until its answers are in.
+// LocalServersFound returns the last known state at once, nil before the first
+// one. When it is no longer fresh a new check starts, and complete is false
+// until its answers are in.
 func LocalServersFound() (servers []LocalServer, complete bool) {
 	localState.Lock()
 	defer localState.Unlock()

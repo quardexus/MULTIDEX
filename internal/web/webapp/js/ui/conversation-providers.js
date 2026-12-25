@@ -510,7 +510,7 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
       if (hiddenEpoch !== hiddenRevision) state = {...state, hidden_providers: latestHidden};
       loadFailed = false; readFailures = 0;
       render();
-      if (state.scanning) readAgain(1000);
+      if (state.scanning || state.checking) readAgain(1000);
       if (!again || entryState() !== before) await choose(selection, false);
     } catch (error) {
       if (disposed || epoch !== refreshRevision) return;

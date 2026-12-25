@@ -76,18 +76,19 @@ async function readState(mode = '') {
   } catch (error) { if (epoch === stateEpoch) throw error; }
 }
 
-// Right after the start the host is still looking for local servers and
-// agents: take over what it found until the search ends or a new read replaces it.
+// The host may still be looking for local servers and agents, or checking those
+// it knows: take over what it found until that ends or a new read replaces it.
 function followSearch() {
   clearTimeout(searchTimer);
-  if (!state?.scanning) return;
+  if (!state?.scanning && !state?.checking) return;
   searchTimer = setTimeout(async () => {
     const epoch = stateEpoch;
     try {
       const next = await api('GET', '/api/v1/agent/providers');
       if (epoch !== stateEpoch) return;
-      state = {...state, local: next.local, cli: next.cli, scanning: next.scanning};
-      renderSettings();
+      const found = () => JSON.stringify([state.local, state.cli, !!state.scanning]), before = found();
+      state = {...state, local: next.local, cli: next.cli, scanning: next.scanning, checking: next.checking};
+      if (found() !== before) renderSettings();
     } catch { /* asked again */ }
     if (epoch === stateEpoch) followSearch();
   }, 1000);

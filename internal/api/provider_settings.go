@@ -175,16 +175,17 @@ func (s *Server) handleAgentState(w http.ResponseWriter, r *http.Request) {
 	identity := s.publisherIdentity()
 
 	// The saved providers must not wait for the local servers and agents:
-	// "scanning" says that those are still being looked for. Opening the
+	// "scanning" says that those are still being looked for, "checking" that
+	// the known state of the local servers is being renewed. Opening the
 	// provider settings asks for the agents absent so far (?rescan=1), and the
 	// explicit environment refresh forces a full re-probe with versions
 	// (?refresh=1), which also settles the versions managed turns are judged by.
 	cliAgents, agentsKnown := inference.CLIAgentsFound()
-	local, localKnown := inference.LocalServersFound()
+	local, localFresh := inference.LocalServersFound()
 	switch {
 	case r.URL.Query().Get("refresh") == "1":
 		cliAgents, agentsKnown = s.providers.RefreshCLIAgents(r.Context()), true
-		local, localKnown = inference.ProbeLocalServers(r.Context()), true
+		local, localFresh = inference.ProbeLocalServers(r.Context()), true
 	case r.URL.Query().Get("rescan") == "1" && agentsKnown:
 		cliAgents = inference.DetectCLIAgentsCached(r.Context())
 	}
@@ -193,7 +194,8 @@ func (s *Server) handleAgentState(w http.ResponseWriter, r *http.Request) {
 		"local":     append([]inference.LocalServer{}, local...),
 		"builtin":   inference.BuiltinCombinedStatus(r.Context()),
 		"cli":       append([]inference.CLIAgent{}, cliAgents...),
-		"scanning":  !agentsKnown || !localKnown,
+		"scanning":  !agentsKnown || local == nil,
+		"checking":  !localFresh,
 		"devices":   s.plexus.offers.list(),
 		"identity":  identity,
 		// Providers kept with a key that cannot be opened on this computer:
