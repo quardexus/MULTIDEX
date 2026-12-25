@@ -1,24 +1,24 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026 Quardexus
 
-// probe.go discovers zero-config local resources: well-known local inference
-// servers (native Ollama plus OpenAI-compatible runtimes) reachable without
-// any saved configuration, and
-// the host toolchain (go/node/php) that gates which app stacks the context
-// bundle allows the model to use.
+// probe.go discovers the well-known local inference servers, native Ollama and
+// OpenAI-compatible runtimes, which need no saved configuration.
 package inference
 
 import (
 	"context"
+	"encoding/json"
+	"io"
 	"net/http"
-	"os/exec"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
 // LocalServer is a well-known local inference endpoint.
 type LocalServer struct {
-	ID      string `json:"id"`   // "ollama" | "lmstudio"
+	ID      string `json:"id"`
 	Type    string `json:"type"` // "ollama" | "openai"
 	Name    string `json:"name"` // display name
 	BaseURL string `json:"base_url"`
@@ -32,24 +32,87 @@ var knownLocalServers = []LocalServer{
 	{ID: "llamacpp", Type: "openai", Name: "llama.cpp (local)", BaseURL: "http://127.0.0.1:8080/v1"},
 }
 
+// localState is the last answer of the local servers. Asking them takes up to
+// a second: Windows needs that long to see that nobody listens on a port.
+var localState struct {
+	sync.Mutex
+	found  []LocalServer
+	at     time.Time
+	asking chan struct{} // closed when the answers are in
+}
+
+const localStateFresh = 3 * time.Second
+
+// askLocalServers is called with localState locked.
+func askLocalServers() chan struct{} {
+	if localState.asking == nil {
+		done := make(chan struct{})
+		localState.asking = done
+		servers := slices.Clone(knownLocalServers)
+		go func() {
+			defer close(done)
+			client := &http.Client{Timeout: 900 * time.Millisecond}
+			var probes sync.WaitGroup
+			for i := range servers {
+				probes.Go(func() { servers[i].Alive = listsModels(context.Background(), client, servers[i]) })
+			}
+			probes.Wait()
+			localState.Lock()
+			defer localState.Unlock()
+			localState.found, localState.at, localState.asking = servers, time.Now(), nil
+		}()
+	}
+	return localState.asking
+}
+
 // ProbeLocalServers checks each runtime through its native catalogue route.
 func ProbeLocalServers(ctx context.Context) []LocalServer {
-	out := make([]LocalServer, len(knownLocalServers))
-	copy(out, knownLocalServers)
-	client := &http.Client{Timeout: 900 * time.Millisecond}
-	for i := range out {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, localServerProbeURL(out[i]), nil)
-		if err != nil {
-			continue
-		}
-		resp, err := client.Do(req)
-		if err != nil {
-			continue
-		}
-		resp.Body.Close()
-		out[i].Alive = resp.StatusCode >= 200 && resp.StatusCode < 300
+	localState.Lock()
+	done := askLocalServers()
+	localState.Unlock()
+	select {
+	case <-done:
+	case <-ctx.Done():
+		return slices.Clone(knownLocalServers)
 	}
-	return out
+	localState.Lock()
+	defer localState.Unlock()
+	return slices.Clone(localState.found)
+}
+
+// LocalServersFound returns the last known state at once. When it is no longer
+// fresh a new check starts, and complete is false until its answers are in.
+func LocalServersFound() (servers []LocalServer, complete bool) {
+	localState.Lock()
+	defer localState.Unlock()
+	complete = localState.found != nil && time.Since(localState.at) < localStateFresh
+	if !complete {
+		askLocalServers()
+	}
+	return slices.Clone(localState.found), complete
+}
+
+// listsModels: other programs use these ports too and answer any path.
+func listsModels(ctx context.Context, client *http.Client, server LocalServer) bool {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, localServerProbeURL(server), nil)
+	if err != nil {
+		return false
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	var list map[string]json.RawMessage
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&list) != nil {
+		return false
+	}
+	field := "data"
+	if server.Type == "ollama" {
+		field = "models"
+	}
+	_, listed := list[field]
+	return listed
 }
 
 func localServerProbeURL(server LocalServer) string {
@@ -68,22 +131,4 @@ func localServerByID(id string) (LocalServer, bool) {
 		}
 	}
 	return LocalServer{}, false
-}
-
-// Toolchain reports which compilers/runtimes exist on this host. It drives the
-// stack policy in the context bundle: stacks whose tooling is absent are
-// forbidden outright so the model never generates something we cannot run.
-type Toolchain struct {
-	Go   bool `json:"go"`
-	Node bool `json:"node"`
-	PHP  bool `json:"php"`
-}
-
-// ProbeToolchain checks PATH for the supported stack tools.
-func ProbeToolchain() Toolchain {
-	has := func(bin string) bool {
-		_, err := exec.LookPath(bin)
-		return err == nil
-	}
-	return Toolchain{Go: has("go"), Node: has("node"), PHP: has("php")}
 }

@@ -194,7 +194,7 @@ Multidex exposes a **Model Context Protocol (MCP)** server over Streamable HTTP:
 
 | Method | Path | Description |
 | --- | --- | --- |
-| `GET` | `/api/v1/agent/providers` | List configured API providers (keys and secret headers sanitized) |
+| `GET` | `/api/v1/agent/providers` | List configured API providers (keys and secret headers sanitized), local servers and installed agents. Answers at once; with `"scanning": true` servers and agents are still being looked for, ask again. `?rescan=1` looks for agents installed since, `?refresh=1` probes everything anew and waits |
 | `PUT` | `/api/v1/agent/providers` | Create or update an API provider configuration |
 | `PUT` | `/api/v1/agent/provider-order` | Reorder providers in the selector |
 | `PUT` | `/api/v1/agent/provider-visibility` | Show or hide a built-in, local or CLI provider in the selector |

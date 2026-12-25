@@ -147,6 +147,7 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
   let pendingEffort = null;
   let groups = [], disposed = false, disabled = false, visible = true, builtinWatch = false, loadFailed = false;
   let revision = 0, routeRevision = 0, refreshRevision = 0, nativeRevision = 0, refreshRequest = null, nativeRequest = null, timer = 0;
+  let readTimer = 0, readFailures = 0;
   let command = null, waiting = null, autoLoad = null, queuedLoad = null, confirmingAction = false;
   let nativeReadError = '', lastNativeStatusError = '', lastNativeReadError = '';
   let lastButtonText = '', marqueeActive = false, marqueeDistance = 0, marqueeFrame = 0;
@@ -261,7 +262,7 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
     if (hiddenInUse() !== listedHidden) { render(); return; }
     if (select) select.value = selection.provider;
     if (label) label.textContent = current()?.shortLabel || current()?.label ||
-      (state ? selection.provider || t('agent.no_providers') : loadFailed
+      (state && !state.scanning ? selection.provider || t('agent.no_providers') : loadFailed
         ? t('agent.providers_unavailable', 'Providers unavailable') : t('home.loading', 'Loading...'));
     list?.querySelectorAll('.agent-provider-list-row').forEach(row => row.setAttribute('aria-selected', String(row.dataset.id === selection.provider)));
     if (select) select.disabled = disabled || !state;
@@ -275,9 +276,12 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
     if (!select || !list || disposed) return;
     groups = conversationProviderGroups(state);
     // A saved session's missing provider is explicit, never replaced silently.
+    // While agents and local servers are still being looked for it is pending.
     if (selection.provider && !entries().some(e => e.id === selection.provider)) {
+      const pending = !!state?.scanning && /^(cli|local):/.test(selection.provider);
       groups.push({label: t('agent.providers_unavailable', 'Providers unavailable'), entries: [
-        {id: selection.provider, label: selection.provider, models: !selection.provider.startsWith('builtin:'), meta: {}, unavailable: true},
+        {id: selection.provider, label: pending ? t('home.loading', 'Loading...') : selection.provider,
+          models: !selection.provider.startsWith('builtin:'), meta: {}, unavailable: true, pending},
       ]});
     }
     if (!selection.provider) selection.provider = entries().find(entry => !entry.hidden)?.id || '';
@@ -290,7 +294,7 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
       if (pendingEffort?.provider === id) pendingEffort.facts = null;
     }
     providerDefinitions.clear(); for (const [id, value] of definitions) providerDefinitions.set(id, value);
-    const listed = groups.map(group => ({label: group.label, entries: group.entries.filter(entry => !entry.hidden || entry.id === listedHidden)}));
+    const listed = groups.map(group => ({label: group.label, entries: group.entries.filter(entry => !entry.pending && (!entry.hidden || entry.id === listedHidden))}));
     const markup = JSON.stringify(listed.map(group => [group.label, group.entries.map(entry => [entry.id, entry.label, entry.shortLabel, entry.unavailable])]));
     if (markup === providerMarkup) { sync(); return; }
     providerMarkup = markup;
@@ -361,6 +365,12 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
     selection = next; effortCatalog = null;
     const entry = current();
     if (persist && selection.provider) storageSet('agent-provider', selection.provider);
+    if (entry?.pending) {
+      // The route waits unchanged; an inherited model is still unchecked.
+      if (!exactModel && !selection.provider.startsWith('cli:')) { inheritedModelCandidate ||= selection.model; selection.model = ''; }
+      sync(); paintModels(null, true);
+      return getSelection();
+    }
     if (!entry?.models) {
       if (entry?.builtin) selection.model = '';
       sync();
@@ -451,7 +461,15 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
     const byID = new Map(providers.map(provider => [provider.id, provider]));
     return ids.every(id => byID.has(id)) ? {...snapshot, providers: ids.map(id => byID.get(id))} : null;
   }
-  async function refresh(snapshot) {
+  function readAgain(delay) {
+    clearTimeout(readTimer);
+    readTimer = setTimeout(() => { readTimer = 0; void refresh(undefined, true); }, delay);
+  }
+  // A native entry changes with its progress, which refreshNative follows.
+  const entryState = () => { const entry = current(); return entry?.builtin ? entry.id : JSON.stringify(entry || null); };
+  // again: the list asks by itself, for what the host has found meanwhile or
+  // after a failure.
+  async function refresh(snapshot, again = false) {
     if (disposed) return;
     if (snapshot?.provider_order_only) {
       // Presentation-only changes must not cancel model discovery, select a
@@ -473,8 +491,8 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
     }
     const orderEpoch = providerOrderRevision, hiddenEpoch = hiddenRevision;
     const epoch = ++refreshRevision;
-    loadFailed = false;
-    sync();
+    clearTimeout(readTimer); readTimer = 0;
+    if (!again) { loadFailed = false; sync(); }
     if (snapshot !== undefined) {
       refreshRequest = null;
       // A saved route may now point at a different endpoint under the same ID.
@@ -486,11 +504,20 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
     try {
       const next = snapshot === undefined ? await refreshRequest : snapshot;
       if (disposed || epoch !== refreshRevision) return;
+      const before = entryState();
       state = ((!state || orderEpoch !== providerOrderRevision) && latestProviderOrder
         ? reorderedSnapshot(next, latestProviderOrder) : null) || next;
       if (hiddenEpoch !== hiddenRevision) state = {...state, hidden_providers: latestHidden};
-      render(); await choose(selection, false);
-    } catch (error) { if (epoch === refreshRevision) { loadFailed = true; sync(); report(formatFriendlyError(error, t)); } }
+      loadFailed = false; readFailures = 0;
+      render();
+      if (state.scanning) readAgain(1000);
+      if (!again || entryState() !== before) await choose(selection, false);
+    } catch (error) {
+      if (disposed || epoch !== refreshRevision) return;
+      loadFailed = true; sync();
+      if (!again) report(formatFriendlyError(error, t));
+      readAgain(Math.min(30_000, 1000 * 2 ** ++readFailures));
+    }
   }
   function selectedVariant() { return state?.builtin?.variants?.find(v => v.id === current()?.variant); }
   function syncButtonMarquee() {
@@ -871,6 +898,6 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
         clearTimeout(timer); timer = 0;
       }
     },
-    dispose() { disposed = true; ++revision; catalogs.invalidate(); clearTimeout(timer); if (marqueeFrame && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(marqueeFrame); marqueeFrame = 0; } removers.forEach(remove => remove()); effortControl.dispose(); modelPicker.dispose(); close(); },
+    dispose() { disposed = true; ++revision; catalogs.invalidate(); clearTimeout(timer); clearTimeout(readTimer); if (marqueeFrame && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(marqueeFrame); marqueeFrame = 0; } removers.forEach(remove => remove()); effortControl.dispose(); modelPicker.dispose(); close(); },
   };
 }

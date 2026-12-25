@@ -99,8 +99,9 @@ func (b *cliBinaryStamps) clock() time.Time {
 // (stamp plus the version the snapshot holds): an executable that changed, a
 // cached version that no longer matches the one confirmed for it, such as an
 // older detection written over a newer one, or a record an explicit refresh
-// re-armed. A first sighting is the baseline, an executable that cannot be
-// read waits, and a failed re-probe waits for its retry time.
+// re-armed. A first sighting is the baseline unless its version is missing, an
+// executable that cannot be read waits, and a failed re-probe waits for its
+// retry time.
 func (b *cliBinaryStamps) due(agents []CLIAgent) map[string]cliBinaryRecord {
 	stat := b.stat
 	if stat == nil {
@@ -127,8 +128,8 @@ func (b *cliBinaryStamps) due(agents []CLIAgent) map[string]cliBinaryRecord {
 		}
 		previous, seen := b.known[agent.ID]
 		if !seen {
-			b.known[agent.ID] = current
-			continue
+			current.rearmed = agent.versionMissing
+			b.known[agent.ID], previous = current, current
 		}
 		if !previous.rearmed && previous.stamp == current.stamp && previous.version == current.version {
 			continue

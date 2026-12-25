@@ -51,6 +51,8 @@ type CLIAgent struct {
 	Note      string            `json:"note,omitempty"`
 	Args      []string          `json:"-"`
 	Env       map[string]string `json:"-"`
+	// versionMissing: the agent did not tell its version in time.
+	versionMissing bool
 }
 
 var knownCLIAgents = func() []agentkit.Definition {
@@ -81,13 +83,83 @@ func underEnv(env string, parts ...string) []string {
 var (
 	cliDetectMu    sync.Mutex
 	cliDetectKnown map[string]CLIAgent
+	cliFirstSearch *cliSearch       // until its result is in cliDetectKnown
+	probeCLIAgent  = detectCLIAgent // replaced only by tests
 )
 
+// cliSearch is the first detection of the process. Everybody who asks while it
+// runs shares it, and nobody who leaves can end it for the others.
+type cliSearch struct {
+	done  chan struct{}
+	found []CLIAgent // as soon as they are known, still without versions
+}
+
+// firstSearch is called with cliDetectMu held.
+func firstSearch() *cliSearch {
+	if cliFirstSearch == nil {
+		cliFirstSearch = &cliSearch{done: make(chan struct{})}
+		go cliFirstSearch.run()
+	}
+	return cliFirstSearch
+}
+
+func (search *cliSearch) run() {
+	defer close(search.done)
+	ctx, folders := context.Background(), readProgramFolders()
+	found := folders.detect(ctx, nil, func(ctx context.Context, k agentkit.Definition) CLIAgent {
+		k.VersionArgs = nil
+		return probeCLIAgent(ctx, k)
+	})
+	cliDetectMu.Lock()
+	search.found = found
+	cliDetectMu.Unlock()
+	absent := map[string]CLIAgent{}
+	for _, agent := range found {
+		if !agent.Detected {
+			absent[agent.ID] = agent
+		}
+	}
+	agents := folders.detect(ctx, absent, probeCLIAgent)
+	cliDetectMu.Lock()
+	defer cliDetectMu.Unlock()
+	if cliFirstSearch = nil; cliDetectKnown == nil {
+		cliDetectKnown = indexCLIAgents(agents)
+	}
+}
+
+// CLIAgentsFound returns at once what is known about the agents. Until the
+// first detection ends, complete is false and entries or versions are missing.
+func CLIAgentsFound() (agents []CLIAgent, complete bool) {
+	cliDetectMu.Lock()
+	defer cliDetectMu.Unlock()
+	if cliDetectKnown == nil {
+		return firstSearch().found, false
+	}
+	return orderedCLIAgents(cliDetectKnown), true
+}
+
+// awaitFirstSearch returns what is known when it ends, or when ctx does.
+func awaitFirstSearch(ctx context.Context) []CLIAgent {
+	cliDetectMu.Lock()
+	var done chan struct{}
+	if cliDetectKnown == nil {
+		done = firstSearch().done
+	}
+	cliDetectMu.Unlock()
+	if done != nil {
+		select {
+		case <-done:
+		case <-ctx.Done():
+		}
+	}
+	agents, _ := CLIAgentsFound()
+	return agents
+}
+
 // DetectCLIAgents fully re-probes every known agent — version subprocesses
-// included — and refreshes the cache behind DetectCLIAgentsCached. It seeds
-// the cache on first use; the explicit environment refresh goes through
-// Registry.RefreshCLIAgents, which also settles what its probes covered.
-// Routine callers use the cached variant.
+// included — and refreshes the cache behind DetectCLIAgentsCached. The explicit
+// environment refresh goes through Registry.RefreshCLIAgents, which also
+// settles what its probes covered. Routine callers use the cached variant.
 func DetectCLIAgents(ctx context.Context) []CLIAgent {
 	return storeCLIDetection(detectCLIAgents(ctx, nil))
 }
@@ -109,23 +181,15 @@ func cliDetection() map[string]CLIAgent {
 }
 
 // DetectCLIAgentsCached reuses agents already found in this process — no
-// version subprocess is ever spawned for them again — and re-scans only the
-// agents that were absent last time, which costs a PATH lookup plus a few
-// filesystem stats. That keeps the frequent callers (the provider picker on
-// every panel open, session creation) effectively free, while a CLI installed
-// mid-run still appears the moment the list is rebuilt.
+// version subprocess is ever spawned for them again — and looks only for the
+// agents that were absent last time, which costs one listing of the PATH
+// folders. A CLI installed mid-run appears the moment the list is rebuilt.
 func DetectCLIAgentsCached(ctx context.Context) []CLIAgent {
-	cliDetectMu.Lock()
-	known := cliDetectKnown
-	cliDetectMu.Unlock()
+	known := cliDetection()
 	if known == nil {
-		return DetectCLIAgents(ctx)
+		return awaitFirstSearch(ctx)
 	}
-	out := detectCLIAgents(ctx, known)
-	cliDetectMu.Lock()
-	cliDetectKnown = indexCLIAgents(out)
-	cliDetectMu.Unlock()
-	return out
+	return storeCLIDetection(detectCLIAgents(ctx, known))
 }
 
 func indexCLIAgents(agents []CLIAgent) map[string]CLIAgent {
@@ -139,14 +203,10 @@ func indexCLIAgents(agents []CLIAgent) map[string]CLIAgent {
 // CLIAgentsSnapshot returns the last detection result with no scanning at
 // all — not even the file stats for absent agents. Safe for callers that only
 // need what the picker already shows (provider save/reload, session
-// creation): the first call in the process seeds the cache with one full
-// probe, so the snapshot is never empty-by-accident.
+// creation): the first calls in the process wait for the first detection, so
+// the snapshot is never empty-by-accident.
 func CLIAgentsSnapshot(ctx context.Context) []CLIAgent {
-	known := cliDetection()
-	if known == nil {
-		return DetectCLIAgents(ctx)
-	}
-	return orderedCLIAgents(known)
+	return awaitFirstSearch(ctx)
 }
 
 // orderedCLIAgents lists the detected entries in the picker order.
@@ -164,18 +224,28 @@ func orderedCLIAgents(known map[string]CLIAgent) []CLIAgent {
 // agent. Agents present in reuse as detected are returned as-is, skipping
 // both the lookup and the version probe.
 func detectCLIAgents(ctx context.Context, reuse map[string]CLIAgent) []CLIAgent {
-	return detectCLIAgentsWith(ctx, reuse, detectCLIAgent)
+	return detectCLIAgentsWith(ctx, reuse, probeCLIAgent)
 }
 
 func detectCLIAgentsWith(ctx context.Context, reuse map[string]CLIAgent, detect func(context.Context, agentkit.Definition) CLIAgent) []CLIAgent {
-	out := make([]CLIAgent, 0, len(knownCLIAgents))
-	for _, k := range knownCLIAgents {
-		if prev, ok := reuse[k.ID]; ok && prev.Detected {
-			out = append(out, prev)
+	known := maps.Clone(reuse)
+	maps.DeleteFunc(known, func(_ string, agent CLIAgent) bool { return !agent.Detected })
+	return readProgramFolders().detect(ctx, known, detect)
+}
+
+// detect probes at the same time all known agents that are not in known: the
+// version probe of one of them can take seconds.
+func (folders programFolders) detect(ctx context.Context, known map[string]CLIAgent, detect func(context.Context, agentkit.Definition) CLIAgent) []CLIAgent {
+	out := make([]CLIAgent, len(knownCLIAgents))
+	var probes sync.WaitGroup
+	for i, k := range knownCLIAgents {
+		if agent, ok := known[k.ID]; ok {
+			out[i] = agent
 			continue
 		}
-		out = append(out, detect(ctx, k))
+		probes.Go(func() { out[i] = detect(ctx, folders.locate(k)) })
 	}
+	probes.Wait()
 	return out
 }
 
@@ -193,6 +263,7 @@ func detectCLIAgent(ctx context.Context, k agentkit.Definition) CLIAgent {
 		Note:            installation.Note,
 		Args:            installation.Args,
 		Env:             installation.Env,
+		versionMissing:  installation.Detected && installation.Version == "" && len(k.VersionArgs) > 0,
 	}
 }
 

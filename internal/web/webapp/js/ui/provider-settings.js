@@ -15,7 +15,7 @@ let providerOrderReload = null;
 let state = null;
 let stateRequest = null, stateMode = '';
 let owedRequest = null, owedMode = '';
-let stateEpoch = 0;
+let stateEpoch = 0, searchTimer = 0;
 let envExpanded = false;
 let hiddenWrite = Promise.resolve(), hiddenRevision = 0;
 const modelFormVersions = new WeakMap();
@@ -72,7 +72,25 @@ async function readState(mode = '') {
     if (epoch !== stateEpoch) return;
     state = hiddenEpoch === hiddenRevision ? next : {...next, hidden_providers: state.hidden_providers};
     document.dispatchEvent(new CustomEvent('mdx:providers-changed', { detail: state }));
+    followSearch();
   } catch (error) { if (epoch === stateEpoch) throw error; }
+}
+
+// Right after the start the host is still looking for local servers and
+// agents: take over what it found until the search ends or a new read replaces it.
+function followSearch() {
+  clearTimeout(searchTimer);
+  if (!state?.scanning) return;
+  searchTimer = setTimeout(async () => {
+    const epoch = stateEpoch;
+    try {
+      const next = await api('GET', '/api/v1/agent/providers');
+      if (epoch !== stateEpoch) return;
+      state = {...state, local: next.local, cli: next.cli, scanning: next.scanning};
+      renderSettings();
+    } catch { /* asked again */ }
+    if (epoch === stateEpoch) followSearch();
+  }, 1000);
 }
 
 const PRESETS = [
@@ -261,7 +279,7 @@ function renderSettings() {
   const paintEnvList = () => {
     const visible = envExpanded ? envItems : envItems.filter(item => item.online || item.listed);
     const hidden = new Set(state.hidden_providers || []), show = t('agent.show_in_list', 'Show in the provider list');
-    if (!visible.length && envItems.length && !envExpanded) {
+    if (!visible.length && envItems.length && !envExpanded && !state.scanning) {
       envList.innerHTML = `<div class="settings-desc">${esc(t('agent.no_online_local_providers', 'No local or CLI providers online'))}</div>`;
     } else {
       envList.innerHTML = visible.map(item => {
@@ -270,7 +288,7 @@ function renderSettings() {
         return item.id
           ? `<label class="info-row agent-env-row" title="${esc(show)}">${text}<input type="checkbox" class="agent-env-listed" data-provider-id="${esc(item.id)}" aria-label="${esc(`${item.name}: ${show}`)}"></label>`
           : `<div class="info-row agent-env-row">${text}<span class="agent-env-unlisted"></span></div>`;
-      }).join('');
+      }).join('') + (state.scanning ? `<div class="settings-desc">${esc(t('home.loading', 'Loading...'))}</div>` : '');
       envList.querySelectorAll('.agent-env-listed').forEach(box => {
         // Set, not written into the markup: WebKit may give equal markup the state of the boxes it replaces.
         box.checked = !hidden.has(box.dataset.providerId);

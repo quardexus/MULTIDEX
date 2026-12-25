@@ -152,6 +152,7 @@ func plainPublisherName(name string) string {
 type WorkspaceSnapshot struct {
 	Providers            []Provider
 	AllLocalCLIProviders []Provider
+	Scanning             bool // local servers and agents are still being looked for
 	Identity             IdentitySettings
 	Host                 HostSettings
 	Sharing              SharingSettings

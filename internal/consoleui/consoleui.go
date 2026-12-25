@@ -67,6 +67,7 @@ var (
 var spinnerFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
 
 type tickMsg time.Time
+type workspaceDueMsg struct{}
 
 type interfaceReadyMsg struct{}
 
@@ -380,10 +381,17 @@ func (state model) Update(message tea.Msg) (tea.Model, tea.Cmd) { //nolint:gocyc
 		}
 		state.workspace, state.workspaceLoaded = message.snapshot, true
 		state.clampWorkspaceSelections()
+		var next []tea.Cmd
+		if message.snapshot.Scanning {
+			next = append(next, state.after(time.Second, func(time.Time) tea.Msg { return workspaceDueMsg{} }))
+		}
 		if state.hasAgentWorkspace() && !state.agent.loaded {
 			state.agent.loaded = true
-			return state, tea.Batch(state.refreshAgentScreen(), state.refreshMCPSettings())
+			next = append(next, state.refreshAgentScreen(), state.refreshMCPSettings())
 		}
+		return state, tea.Batch(next...)
+	case workspaceDueMsg:
+		return state, state.refreshWorkspace()
 	case agentCatalogMsg:
 		if message.err != nil {
 			state.lastError = message.err.Error()

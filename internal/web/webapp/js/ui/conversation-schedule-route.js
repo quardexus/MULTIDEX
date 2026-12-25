@@ -14,7 +14,7 @@ export function createScheduleRoute({parent, api, t, inherit = () => ({}), idPre
     pickers[field] = createSelectPicker(select); label.htmlFor = pickers[field].button.id;
   }
   let route = {provider: '', model: '', effort: ''}, inherited = {}, state = null, catalog = null;
-  let disposed = false, disabled = false, active = false, revision = 0, stateRequest = null;
+  let disposed = false, disabled = false, active = false, revision = 0, stateRequest = null, searchTimer = 0;
   let providerMarkup = '', modelMarkup = '';
   const removers = [];
   const effort = createEffortSelect({parent, id: `${idPrefix}_effort`, t, labelKey: allowInheritance ? 'agent.schedule_effort' : 'agent.effort', defaultKey: 'agent.schedule_inherit_effort',
@@ -78,6 +78,18 @@ export function createScheduleRoute({parent, api, t, inherit = () => ({}), idPre
       defaultKey: resolved.inheritEffort ? 'agent.schedule_inherit_provider' : allowInheritance ? 'agent.schedule_inherit_effort' : 'agent.schedule_inherit_model'});
     for (const picker of Object.values(pickers)) picker.sync();
   }
+  // Right after the start the host is still looking for agents and local servers.
+  function followSearch() {
+    clearTimeout(searchTimer);
+    if (!state?.scanning) return;
+    searchTimer = setTimeout(async () => {
+      const known = state;
+      const next = await api('GET', '/api/v1/agent/providers').catch(() => known);
+      if (disposed || state !== known) return;
+      state = {...next}; followSearch();
+      if (state.scanning) render(); else void discover();
+    }, 1000);
+  }
   async function discover() {
     const epoch = ++revision;
     const resolved = effective();
@@ -90,7 +102,7 @@ export function createScheduleRoute({parent, api, t, inherit = () => ({}), idPre
         }
         const next = await stateRequest;
         if (disposed || epoch !== revision) return getSelection();
-        state = next; render();
+        state = next; render(); followSearch();
       }
       if (resolved.provider) {
         const entry = conversationProviderGroups(state, t).flatMap(group => group.entries).find(entry => entry.id === resolved.provider);
@@ -138,8 +150,8 @@ export function createScheduleRoute({parent, api, t, inherit = () => ({}), idPre
       if (before.provider !== after.provider || before.model !== after.model) return discover();
       render(); return Promise.resolve(getSelection());
     },
-    reset() { ++revision; stateRequest = null; state = null; active = false; inherited = {}; route = {provider: '', model: '', effort: ''}; catalog = null; for (const picker of Object.values(pickers)) picker.close(); effort.close(); render(); },
+    reset() { ++revision; stateRequest = null; state = null; clearTimeout(searchTimer); active = false; inherited = {}; route = {provider: '', model: '', effort: ''}; catalog = null; for (const picker of Object.values(pickers)) picker.close(); effort.close(); render(); },
     refreshLabels,
-    dispose() { disposed = true; ++revision; stateRequest = null; removers.forEach(remove => remove()); effort.dispose(); for (const picker of Object.values(pickers)) picker.dispose(); },
+    dispose() { disposed = true; ++revision; stateRequest = null; clearTimeout(searchTimer); removers.forEach(remove => remove()); effort.dispose(); for (const picker of Object.values(pickers)) picker.dispose(); },
   };
 }

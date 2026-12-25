@@ -88,7 +88,8 @@ func (workspace *consoleWorkspace) Snapshot(ctx context.Context) (consoleui.Work
 			Managed: true, Available: true,
 		})
 	}
-	for _, local := range inference.ProbeLocalServers(ctx) {
+	locals, localsKnown := inference.LocalServersFound()
+	for _, local := range locals {
 		out.AllLocalCLIProviders = append(out.AllLocalCLIProviders, consoleui.Provider{
 			ID: "local:" + local.ID, Type: "local", Surface: "local", Name: local.Name,
 			BaseURL: local.BaseURL, Available: local.Alive,
@@ -116,7 +117,12 @@ func (workspace *consoleWorkspace) Snapshot(ctx context.Context) (consoleui.Work
 			Model: builtin.Model, Available: builtin.State == "loaded", Note: builtin.State,
 		})
 	}
-	for _, cli := range inference.DetectCLIAgentsCached(ctx) {
+	agents, agentsKnown := inference.CLIAgentsFound()
+	if agentsKnown {
+		agents = inference.DetectCLIAgentsCached(ctx)
+	}
+	out.Scanning = !localsKnown || !agentsKnown
+	for _, cli := range agents {
 		if cli.ID == "gemini" {
 			continue
 		}
