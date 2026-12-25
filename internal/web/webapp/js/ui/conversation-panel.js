@@ -52,6 +52,9 @@ export function initConversationPanel() {
   if (!panel || !messages || !input) return;
   const metrics = createConversationMetrics(value => setText(el('agentTps'), value));
   let mode = 'chat', selected = '', presentationSeen = '', maximized = false;
+  // A pressed card is not marked as current until its conversation is open: the
+  // mark moves while the history is hidden.
+  let openedID = '', openingID = '';
   let historyClock = 0, historyFocus = false, historyCache = null, routeChoices = null;
   let ignoreHistory = false;
   const observedRunning = new Map();
@@ -465,7 +468,7 @@ export function initConversationPanel() {
   function setMode(next, focus = false) {
     historyMorePending = false;
     if (mode !== next) scroll.invalidate();
-    mode = next; clearInterval(historyClock); historyClock = 0;
+    mode = next; openedID = selected; clearInterval(historyClock); historyClock = 0;
     if (mode === 'chat') reconcileViewed(controller.state);
     historyMenu.close();
     controller.historyVisible(mode === 'history'); applyMode();
@@ -905,7 +908,7 @@ export function initConversationPanel() {
   const historyCards = new Map();
   const historyKey = session => session.creation ? 'new:' : `id:${session.id}`;
   function historyView(session, index, options) {
-    const current = session.creation ? !selected : session.id === selected;
+    const current = session.creation ? !openedID : session.id === openedID;
     const label = session.state === 'creating' ? t('agent.history_pending') : statusLabel(session.state);
     const title = session.title || t('agent.history_new');
     const provider = options.find(option => option.value === session.provider)?.textContent || session.provider || '';
@@ -927,6 +930,7 @@ export function initConversationPanel() {
     const item = node('div', 'agent-history-item'); item.setAttribute('role', 'listitem');
     const card = node('button', 'agent-history-card', item); card.type = 'button'; card.dataset.sessionId = view.id;
     card.dataset.status = view.status; card.setAttribute('aria-current', String(view.current));
+    card.setAttribute('aria-busy', String(!!openingID && view.id === openingID));
     const top = node('div', 'agent-history-card-top', card), context = node('div', 'agent-history-card-context', top);
     const badge = (className, parent, text) => node('span', 'agent-history-badge-label', node('span', className, parent), text);
     badge('agent-history-scope', context, view.scope);
@@ -943,9 +947,9 @@ export function initConversationPanel() {
     card.setAttribute('aria-label', view.aria);
     card.addEventListener('click', async () => {
       const entry = historyCards.get(key), session = entry?.session;
-      if (!session || entry.card !== card) return;
+      if (!session || entry.card !== card || session.id && session.id === openingID) return;
       if (session.creation) { modeChat(true); return; }
-      card.disabled = true; card.setAttribute('aria-busy', 'true');
+      markOpening(session.id);
       await controller.select(session.id);
       if (mode === 'history' && selected === session.id) {
         if (controller.state.snapshot) {
@@ -955,16 +959,21 @@ export function initConversationPanel() {
         }
         else if (controller.state.error) showToast(controller.state.error, 'error');
       }
-      card.disabled = false; card.setAttribute('aria-busy', 'false');
+      if (openingID === session.id) markOpening('');
     });
     const deleteButton = view.id ? createConversationHistoryDelete({parent:item, session:()=>historyCards.get(key)?.session,
       remove:id=>controller.remove(id), t, onError:message=>showToast(message, 'error')}) : null;
     return { item, card, relative, deleteButton };
   }
+  function markOpening(id) {
+    openingID = id;
+    for (const { card } of historyCards.values()) card.setAttribute('aria-busy', String(!!id && card.dataset.sessionId === id));
+  }
   function renderHistory(state, force = false) {
+    if (selected !== openingID || !selected || state.error) openedID = selected;
     reconcileViewed(state);
     const unreadKey = unreadSignature();
-    const signature = [state.sessions, state.activeOverflow, selected, state.listing, state.listError, state.moreError, state.nextCursor, state.creating, state.createError, state.deleting, state.clearing, ignoreHistory, unreadKey];
+    const signature = [state.sessions, state.activeOverflow, selected, openedID, state.listing, state.listError, state.moreError, state.nextCursor, state.creating, state.createError, state.deleting, state.clearing, ignoreHistory, unreadKey];
     if (!force && historyCache?.every((value, i) => value === signature[i])) return;
     historyCache = signature;
     syncHistoryHeader(state);

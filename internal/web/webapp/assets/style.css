@@ -3591,6 +3591,18 @@ select option { font-weight: 400; }
   gap: 6px;
   overflow: hidden;
 }
+/* Turns only when the conversation has not opened within 0.2 s. */
+.agent-history-card[aria-busy="true"] .agent-history-card-context::after {
+  content: '';
+  flex: none;
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid rgba(var(--mdx-accent), .25);
+  border-top-color: var(--neon-1);
+  border-radius: 50%;
+  animation: spin .7s linear infinite, fadeIn .15s ease-out .2s both;
+}
 .agent-history-scope,
 .agent-history-marker,
 .agent-history-status {
