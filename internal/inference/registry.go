@@ -539,7 +539,7 @@ func (s *Registry) ListModels(ctx context.Context, providerID string) ([]string,
 			return nil, fmt.Errorf("provider %q not configured", id)
 		}
 		if cfg.Type == "anthropic" {
-			return listAnthropicModels(ctx, cfg.BaseURL, cfg.APIKey)
+			return listAnthropicModels(ctx, cfg.BaseURL, cfg.APIKey, cfg.ExtraHeaders)
 		}
 		if cfg.Type == "ollama" {
 			return listOllamaModels(ctx, cfg.BaseURL, cfg.APIKey, cfg.ExtraHeaders)
@@ -600,7 +600,7 @@ func (s *Registry) ProbeModels(ctx context.Context, cfg ProviderConfig) ([]strin
 	cfg.Type = strings.ToLower(strings.TrimSpace(cfg.Type))
 	switch cfg.Type {
 	case "anthropic":
-		return listAnthropicModels(ctx, strings.TrimSpace(cfg.BaseURL), cfg.APIKey)
+		return listAnthropicModels(ctx, strings.TrimSpace(cfg.BaseURL), cfg.APIKey, cfg.ExtraHeaders)
 	case "openai":
 		if strings.TrimSpace(cfg.BaseURL) == "" {
 			return nil, fmt.Errorf("base_url is required for OpenAI-compatible providers")

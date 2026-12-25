@@ -788,7 +788,7 @@ func (w *nativeWatch) stderrLine(line string) {
 	}
 }
 
-func (w *nativeWatch) stderrWatcher(sink *bytes.Buffer) io.Writer {
+func (w *nativeWatch) stderrWatcher(sink io.Writer) io.Writer {
 	return &nativeStderrWatch{watch: w, sink: sink}
 }
 
@@ -878,20 +878,19 @@ func (w *nativeWatch) emit(text string) {
 	}
 }
 
-// nativeStderrLineLimit bounds one buffered stderr line of the watcher; the
-// whole stderr is still kept for the turn's diagnostics.
+// nativeStderrLineLimit bounds one buffered stderr line of the watcher.
 const nativeStderrLineLimit = 64 << 10
 
 // nativeStderrWatch copies a native attempt's stderr for its diagnostics and
 // hands each complete line to the watch while the process runs.
 type nativeStderrWatch struct {
 	watch   *nativeWatch
-	sink    *bytes.Buffer
+	sink    io.Writer
 	partial []byte
 }
 
 func (s *nativeStderrWatch) Write(chunk []byte) (int, error) {
-	s.sink.Write(chunk)
+	_, _ = s.sink.Write(chunk)
 	s.partial = append(s.partial, chunk...)
 	for {
 		end := bytes.IndexByte(s.partial, '\n')

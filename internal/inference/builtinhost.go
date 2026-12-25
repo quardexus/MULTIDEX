@@ -38,6 +38,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -386,7 +387,9 @@ type hostedResult struct {
 }
 
 type hostedPending struct {
+	method  string
 	resolve chan hostedOutcome
+	events  sync.Mutex // one event at a time reaches onEvent
 	onEvent func(event map[string]interface{})
 	epoch   uint64
 }
@@ -1482,7 +1485,9 @@ func (h *BuiltinHost) dispatchEngineMessage(raw json.RawMessage, epoch uint64) {
 		if pending.onEvent != nil {
 			var event map[string]interface{}
 			if json.Unmarshal(raw, &event) == nil {
+				pending.events.Lock()
 				pending.onEvent(event)
+				pending.events.Unlock()
 			}
 		}
 	case "response":
@@ -1552,14 +1557,20 @@ func (h *BuiltinHost) sendAbortEpoch(targetRequestID, suffix string, epoch uint6
 	}
 }
 
-// abortPending fails every in-flight engine request AND tells the worker to
-// abort the operations behind them. Unload uses it so a running generation
-// stops FIRST: the chat stream ends the moment the user confirms, and the
-// worker stops burning GPU between chunks instead of finishing the reply.
-func (h *BuiltinHost) abortPending(reason string) {
+// abortPending fails the in-flight engine requests, except those of the spared
+// methods, AND tells the worker to abort the operations behind them. Unload
+// uses it so a running generation stops FIRST: the chat stream ends the moment
+// the user confirms, and the worker stops burning GPU between chunks instead of
+// finishing the reply.
+func (h *BuiltinHost) abortPending(reason string, spared ...string) {
+	pendings := map[string]*hostedPending{}
 	h.mu.Lock()
-	pendings := h.pending
-	h.pending = map[string]*hostedPending{}
+	for id, p := range h.pending {
+		if !slices.Contains(spared, p.method) {
+			pendings[id] = p
+			delete(h.pending, id)
+		}
+	}
 	h.mu.Unlock()
 	for id, p := range pendings {
 		h.sendAbortEpoch(id, "-abort", p.epoch)
@@ -2197,7 +2208,7 @@ func (h *BuiltinHost) requestForEpoch(ctx context.Context, epoch uint64, method 
 	}
 	h.seq++
 	requestID := fmt.Sprintf("mdx-%d-%d", time.Now().UnixNano(), h.seq)
-	pending := &hostedPending{resolve: make(chan hostedOutcome, 1), onEvent: onEvent, epoch: epoch}
+	pending := &hostedPending{method: method, resolve: make(chan hostedOutcome, 1), onEvent: onEvent, epoch: epoch}
 	h.pending[requestID] = pending
 	h.mu.Unlock()
 
@@ -2254,10 +2265,10 @@ func (h *BuiltinHost) startVariantForEpoch(variantID string, epoch uint64) {
 // queue behind adapter recovery, probes, or unloads. The one
 // exception is a blocked boot probe, where accepting the request owns the
 // bounded worker replacement needed to make any later cache read safe.
-func (h *BuiltinHost) StartCachedVariant(variantID string) (BuiltinCachedLoadAdmission, error) {
-	variantID, ok := h.ResolveExplicitVariantID(variantID)
+func (h *BuiltinHost) StartCachedVariant(requested string) (BuiltinCachedLoadAdmission, error) {
+	variantID, ok := h.ResolveExplicitVariantID(requested)
 	if !ok {
-		return BuiltinCachedLoadPending, fmt.Errorf("unknown built-in variant %q", variantID)
+		return BuiltinCachedLoadPending, fmt.Errorf("unknown built-in variant %q", requested)
 	}
 	if h.PageConnected() && h.VariantLoaded(variantID) {
 		return BuiltinCachedLoadLoaded, nil
@@ -2288,10 +2299,15 @@ func (h *BuiltinHost) MarkCachedVariantPending(variantID string) {
 	h.setRecoveryLocked(vs, "load", "running", 1, 0)
 }
 
+// CachedLoadPatience covers the check of another build on the disk, which reads
+// several gigabytes before the engine takes any load.
+const CachedLoadPatience = 8 * time.Minute
+
 // StartCachedVariantWhenConnected owns one bounded pending admission returned
-// by the HTTP endpoint. It waits through engine boot and short probe/unload or
-// recovery holds. A timeout only marks an otherwise-idle intent as failed; it
-// never overwrites an explicit download or another active flow.
+// by the HTTP endpoint. It waits through engine boot, the checks of the builds
+// on the disk and short unload or recovery holds. A timeout only marks an
+// otherwise-idle intent as failed; it never overwrites an explicit download or
+// another active flow.
 func (h *BuiltinHost) StartCachedVariantWhenConnected(variantID string, timeout time.Duration) {
 	stopGen := h.stopGen.Load()
 	deadline := time.Now().Add(timeout)
@@ -2408,7 +2424,7 @@ func (h *BuiltinHost) retryStartVariantWhenFree(variantID string) {
 }
 
 func (h *BuiltinHost) retryStartVariantWhenFreeEpoch(variantID string, epoch uint64) {
-	deadline := time.Now().Add(8 * time.Minute) // beyond both sequential cache probes
+	deadline := time.Now().Add(CachedLoadPatience)
 	for time.Now().Before(deadline) {
 		if !h.epochCurrent(epoch) {
 			return
@@ -2913,7 +2929,7 @@ func (h *BuiltinHost) unloadVariant(expected string) {
 	// pending request resolves with a clear error right now, and the worker
 	// receives an abort so it quits between chunks instead of finishing the
 	// reply it was asked to forget.
-	h.abortPending("Generation stopped: the model is being unloaded")
+	h.abortPending("Generation stopped: the model is being unloaded", "downloadModel")
 	go func() {
 		defer func() {
 			h.loadMu.Lock()
@@ -3733,6 +3749,7 @@ func (h *BuiltinHost) runVariantFlow(v hostedVariant, needDownload, cacheOnly bo
 		return
 	}
 	if h.adapterRecovery != nil && h.adapterRecovery.variantID != v.ID {
+		h.vstate[v.ID].Recovery = nil
 		h.loadMu.Unlock()
 		if cacheOnly {
 			h.setVariantError(v.ID, &hostedEngineError{
@@ -3743,6 +3760,7 @@ func (h *BuiltinHost) runVariantFlow(v hostedVariant, needDownload, cacheOnly bo
 		return
 	}
 	if h.active != "" && h.active != v.ID && h.vstate[h.active] != nil && h.vstate[h.active].State == "loading" {
+		h.vstate[v.ID].Recovery = nil // downloaded, and nothing runs for it any more
 		h.loadMu.Unlock()
 		if cacheOnly {
 			h.setVariantError(v.ID, &hostedEngineError{
@@ -4844,8 +4862,24 @@ const hello = async (reassert) => {
 
 const info = await (await fetch('/engine/info' + q)).json();
 const worker = new Worker(info.worker, { type: 'module', name: 'bonsai-browser-engine' });
-worker.onmessage = (e) => { post({ message: e.data }); };
-worker.onerror = (e) => { say('worker error: ' + (e.message || 'unknown')); };
+// One message after another, or two tokens could change places on the way.
+let relay = Promise.resolve();
+const tell = (message) => { relay = relay.then(() => post({ message })); };
+// A worker that fails before its first word never answers anything.
+const asked = new Set();
+let alive = false, broken = '';
+const refuse = (requestId) => tell({ type: 'response', requestId, ok: false, error: { code: 'ENGINE_ERROR', message: broken } });
+worker.onmessage = (e) => {
+  alive = true;
+  if (e.data?.type === 'response') asked.delete(e.data.requestId);
+  tell(e.data);
+};
+worker.onerror = (e) => {
+  say('worker error: ' + (e.message || 'unknown'));
+  if (alive) return;
+  broken = 'The engine could not start: ' + (e.message || 'unknown worker error');
+  asked.forEach(refuse); asked.clear();
+};
 
 if (await hello()) {
   say(navigator.gpu ? 'engine relay online (WebGPU available)' : 'engine relay online — WebGPU is NOT available in this WebView');
@@ -4906,7 +4940,8 @@ events.onmessage = (e) => {
     const cmd = JSON.parse(e.data);
     if (cmd.kind === 'engine' && cmd.payload) {
       if (cmd.payload.method === 'pruneOpfsCache') void pruneOpfsCache(cmd.payload);
-      else worker.postMessage(cmd.payload);
+      else if (broken) refuse(cmd.payload.requestId);
+      else { asked.add(cmd.payload.requestId); worker.postMessage(cmd.payload); }
     }
     // Crash recovery: a fresh page brings a fresh worker + wasm runtime.
     else if (cmd.kind === 'reload') location.reload();
@@ -5295,8 +5330,7 @@ func (p *hostedChatProvider) generateOnPage(ctx context.Context, system string, 
 			// spoiler); toward the reply it is forwarded as an EMPTY delta so
 			// the orchestrator counts it for throughput and flips the status
 			// off "prefill" — without leaking the thinking text into the
-			// reply. Skipping it entirely (the old behavior) left the UI
-			// stuck at "prefill 0%" for the whole silent reasoning stretch.
+			// reply.
 			if reasoning, _ := event["reasoningDelta"].(string); reasoning != "" && structured == nil {
 				p.reportReasoning(reasoning)
 				if onDelta != nil {
@@ -5338,6 +5372,7 @@ func (p *hostedChatProvider) generateOnPage(ctx context.Context, system string, 
 		return nil
 	}}
 	raw, err := p.host.requestRetryBusyGuarded(dispatchContext(), 120*time.Second, requestEpoch, "generate", params, handler, generateGuard)
+	reloading := false
 
 	// Reset is reserved for the ONE case a wait cannot fix: the native
 	// runtime actually crashed ((ABORT)/device loss) — the engine is dead,
@@ -5354,7 +5389,14 @@ func (p *hostedChatProvider) generateOnPage(ctx context.Context, system string, 
 			log.Printf("builtin engine: automatic replay suppressed after generation work")
 		}
 		recovery := p.host.recoverAfterCrash(p.variant.ID, err, requestEpoch)
-		if p.host.autoRecoverGenerate && <-recovery == nil {
+		if p.host.autoRecoverGenerate {
+			select {
+			case failure := <-recovery:
+				reloading = failure == nil
+			case <-ctx.Done():
+			}
+		}
+		if reloading {
 			go p.host.retryStartVariantWhenFree(p.variant.ID)
 			// The final metadata-only transaction promises exactly one model
 			// generation. Recover the crashed worker and reload the model for a
@@ -5403,10 +5445,10 @@ func (p *hostedChatProvider) generateOnPage(ctx context.Context, system string, 
 			return CompletionResult{Text: text.String()}, err
 		}
 		if isFatalHostedError(err) {
-			if replayBlocked && p.host.autoRecoverGenerate {
+			if replayBlocked && reloading {
 				return CompletionResult{Text: text.String()}, fmt.Errorf("%v — the model is reloading; this request was not repeated automatically because prompt evaluation or generation had already started; retry when the model is ready", err)
 			}
-			if p.host.autoRecoverGenerate {
+			if reloading {
 				return CompletionResult{Text: text.String()}, fmt.Errorf("%v — the engine was reset and the model is reloading; resend your message in a moment", err)
 			}
 			return CompletionResult{Text: text.String()}, fmt.Errorf("%v — the engine was reset; press \"Load model\" to reload it", err)

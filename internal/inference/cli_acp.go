@@ -116,13 +116,6 @@ func (p *cliProvider) streamACPNative(ctx context.Context, system string, msgs [
 	if err := prepareNativeRequestWorkspace(native); err != nil {
 		return CompletionResult{}, &NativeSessionResult{ID: native.ID, Action: native.Action, InputNotSent: true}, fmt.Errorf("%s: launch: prepare native workspace: %w", p.name, err)
 	}
-	promptMsgs := msgs
-	sessionID := ""
-	if native.Action == NativeActionResume {
-		sessionID = native.ID
-		promptMsgs = native.Delta
-	}
-
 	inst := agentkit.Installation{
 		ID:          p.kind,
 		Kind:        agentkit.Kind(p.kind),
@@ -138,37 +131,42 @@ func (p *cliProvider) streamACPNative(ctx context.Context, system string, msgs [
 	driver := acp.Driver{
 		ClientInfo: acp.ClientInfo{Name: "multidex", Version: "1.0"},
 	}
-	out, err := driver.RunTurn(ctx, agentkit.TurnRequest{
-		Installation: inst,
-		SessionID:    sessionID,
-		Cwd:          native.WorkDir,
-		Model:        p.model,
-		Effort:       p.effort,
-		Prompt:       formatACPPrompt(system, promptMsgs),
-		ReadOnly:     managed,
-		AllowReseed:  !native.RequireResume && native.Action == NativeActionResume,
-		Callbacks: acpCallbacks(onDelta, p.reportReasoning, native.OnID, func() error {
-			return p.recordDispatch(ctx, "acp", map[string]any{"provider": "cli:" + p.kind, "model": p.model, "effort": p.effort, "prompt": formatACPPrompt(system, promptMsgs)})
-		}),
-	})
-	action := native.Action
-	if out.Reseeded {
-		action = NativeActionCreate
+	run := func(sessionID string, messages []Message) (agentkit.TurnResult, error) {
+		instructions := system
+		if sessionID != "" {
+			instructions = "" // the session has read them
+		}
+		prompt := formatACPPrompt(instructions, messages)
+		return driver.RunTurn(ctx, agentkit.TurnRequest{
+			Installation: inst,
+			SessionID:    sessionID,
+			Cwd:          native.WorkDir,
+			Model:        p.model,
+			Effort:       p.effort,
+			Prompt:       prompt,
+			ReadOnly:     managed,
+			Callbacks: acpCallbacks(onDelta, p.reportReasoning, native.OnID, func() error {
+				return p.recordDispatch(ctx, "acp", map[string]any{"provider": "cli:" + p.kind, "model": p.model, "effort": p.effort, "prompt": prompt})
+			}),
+		})
 	}
-	nativeRes := &NativeSessionResult{
-		ID:            out.SessionID,
-		Action:        action,
-		Reseeded:      out.Reseeded,
-		InputNotSent:  out.InputNotSent,
-		ExitedCleanly: err == nil,
+	nativeRes := &NativeSessionResult{Action: native.Action}
+	var out agentkit.TurnResult
+	var err error
+	if native.Action == NativeActionResume {
+		out, err = run(native.ID, native.Delta)
+		if !native.RequireResume && out.InputNotSent && errors.Is(err, acp.ErrResourceNotFound) {
+			nativeRes.Action, nativeRes.Reseeded, nativeRes.ReseedReason = NativeActionCreate, true, "not_found"
+		}
 	}
-	if out.Reseeded {
-		nativeRes.ReseedReason = "not_found"
+	if nativeRes.Action != NativeActionResume {
+		out, err = run("", msgs) // a new session knows nothing: it gets the whole conversation
 	}
+	nativeRes.ID, nativeRes.InputNotSent, nativeRes.ExitedCleanly = out.SessionID, out.InputNotSent, err == nil
 	if err != nil {
 		return CompletionResult{Text: out.Text}, nativeRes, wrapACPError(p.name, err)
 	}
-	return CompletionResult{Text: out.Text}, nativeRes, nil
+	return CompletionResult{Text: out.Text, FinishReason: out.StopReason}, nativeRes, nil
 }
 
 func acpCallbacks(onDelta, onThought func(string), onID func(string) error, onDispatch func() error) agentkit.TurnCallbacks {

@@ -13,6 +13,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync"
 )
@@ -21,7 +22,15 @@ const (
 	anthropicDefaultBaseURL = "https://api.anthropic.com"
 	anthropicVersion        = "2023-06-01"
 	anthropicDefaultTokens  = 16384
+	anthropicThinkingTokens = 64000 // the cap also covers thinking
 )
+
+// Later Claude models refuse sampling fields and think unless told otherwise.
+var earlierClaude = regexp.MustCompile(`claude-(?:[123]\b|instant|(?:opus|sonnet|haiku)-4(?:[-.][0-6]\b|-20\d{6}|@|$))`)
+
+func laterClaude(model string) bool {
+	return strings.Contains(model, "claude-") && !earlierClaude.MatchString(model)
+}
 
 type anthropicProvider struct {
 	dispatchRecorder
@@ -104,8 +113,7 @@ func (p *anthropicProvider) StreamCompletionProfile(ctx context.Context, system 
 			role = "user"
 		}
 		var blocks []textBlock
-		if m.Content != "" || len(m.Attachments) == 0 {
-			content := m.Content
+		if content := m.Content; strings.TrimSpace(content) != "" { // the API refuses empty text
 			blocks = append(blocks, textBlock{Type: "text", Text: &content})
 		}
 		for _, attachment := range m.Attachments {
@@ -115,21 +123,30 @@ func (p *anthropicProvider) StreamCompletionProfile(ctx context.Context, system 
 			}
 			blocks = append(blocks, textBlock{Type: "image", Source: &anthropicImageSource{Type: "base64", MediaType: attachment.MediaType, Data: encoded}})
 		}
+		if len(blocks) == 0 {
+			continue
+		}
 		if len(wire) > 0 && wire[len(wire)-1].Role == role {
 			wire[len(wire)-1].Content = append(wire[len(wire)-1].Content, blocks...)
 		} else {
 			wire = append(wire, wireMsg{Role: role, Content: blocks})
 		}
 	}
-	maxTokens := profileMaxTokens(profile, p.cfg.MaxTokens, anthropicDefaultTokens)
+	later, defaultTokens := laterClaude(p.cfg.Model), anthropicDefaultTokens
+	if later {
+		defaultTokens = anthropicThinkingTokens
+	}
+	maxTokens := profileMaxTokens(profile, p.cfg.MaxTokens, defaultTokens)
 	payload := map[string]interface{}{
 		"model":      p.cfg.Model,
 		"max_tokens": maxTokens,
 		"stream":     true,
 		"messages":   wire,
 	}
-	temperature, _, _, _ := profileSampling(profile)
-	payload["temperature"] = temperature
+	if !later {
+		temperature, _, _, _ := profileSampling(profile)
+		payload["temperature"] = min(temperature, 1)
+	}
 	if p.effort != "" {
 		payload["output_config"] = map[string]string{"effort": p.effort}
 	}
@@ -283,17 +300,20 @@ func (u *anthropicCompletionUsage) result() *CompletionUsage {
 }
 
 // listAnthropicModels fetches GET /v1/models and returns the model IDs.
-func listAnthropicModels(ctx context.Context, baseURL, apiKey string) ([]string, error) {
+func listAnthropicModels(ctx context.Context, baseURL, apiKey string, extraHeaders map[string]string) ([]string, error) {
 	if baseURL == "" {
 		baseURL = anthropicDefaultBaseURL
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
-		strings.TrimRight(baseURL, "/")+"/v1/models", nil)
+		strings.TrimRight(baseURL, "/")+"/v1/models?limit=1000", nil)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("x-api-key", apiKey)
 	req.Header.Set("anthropic-version", anthropicVersion)
+	for name, value := range extraHeaders {
+		req.Header.Set(name, value)
+	}
 	resp, err := metadataHTTPClient.Do(req)
 	if err != nil {
 		return nil, err

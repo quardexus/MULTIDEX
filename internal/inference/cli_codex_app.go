@@ -227,7 +227,8 @@ func (p *cliProvider) runCodexAppAttempt(ctx context.Context, system string, mes
 		if err := agentkit.ClassifySessionFailure(agentkit.KindCodex, "", []string{thread.Thread.ID}, id); err != nil {
 			return attempt, err
 		}
-		if filepath.Clean(thread.Cwd) != filepath.Clean(native.WorkDir) || thread.ApprovalPolicy != "never" || thread.Sandbox.Type != "readOnly" {
+		sameFolder := filepath.Clean(thread.Cwd) == filepath.Clean(native.WorkDir) || agentkit.SameWorkingDirectory(thread.Cwd, native.WorkDir)
+		if !sameFolder || thread.ApprovalPolicy != "never" || thread.Sandbox.Type != "readOnly" {
 			return attempt, fmt.Errorf("Codex app-server did not confirm the requested workspace and read-only policy")
 		}
 		attempt.id = thread.Thread.ID

@@ -975,11 +975,16 @@ func (p *cliProvider) execCLIOnce(ctx context.Context, inv cliInvocation, onDelt
 		launchCtx, cancelLaunch = context.WithCancel(ctx)
 		defer cancelLaunch()
 	}
-	cmd := commandContext(launchCtx, p.path, inv.args...)
+	program, args, err := agentkit.Installation{Kind: agentkit.Kind(p.kind), Path: p.path}.Program(inv.args...)
+	if err != nil {
+		return cliOutcome{}, fmt.Errorf("%s: launch: %w", p.name, err)
+	}
+	cmd := commandContext(launchCtx, program, args...)
 	if p.kind == "agy" {
 		configureAgyCommand(cmd)
 	} else {
 		configureAgentCommand(cmd)
+		cmd.WaitDelay = agentCommandStopTimeout // a process left behind may keep stderr
 	}
 	if inv.workDir != "" {
 		cmd.Dir = inv.workDir
@@ -997,7 +1002,7 @@ func (p *cliProvider) execCLIOnce(ctx context.Context, inv cliInvocation, onDelt
 			defer inv.claudeQuestions.steering.onSteer(nil)
 		}
 	}
-	var stderr bytes.Buffer
+	var stderr tailBuffer
 	cmd.Stderr = &stderr
 	if inv.native != nil {
 		inv.native.bind(cancelLaunch)
@@ -1007,9 +1012,8 @@ func (p *cliProvider) execCLIOnce(ctx context.Context, inv cliInvocation, onDelt
 			cmd.Stderr = inv.native.stderrWatcher(&stderr)
 		}
 	}
-	// Antigravity is started by a dedicated Windows launcher on a hidden
-	// desktop (agentlaunch_windows.go); every other provider runs through
-	// os/exec unchanged.
+	// AgentKit starts Antigravity on a hidden Windows desktop; every other
+	// provider runs through os/exec unchanged.
 	if err := p.recordCLIDispatch(launchCtx, p.kind, cmd, inv.stdin, inv.instructionPath, inv.environment, inv.schemaPath); err != nil {
 		return cliOutcome{}, err
 	}
@@ -1024,6 +1028,9 @@ func (p *cliProvider) execCLIOnce(ctx context.Context, inv cliInvocation, onDelt
 	}
 	releaseGuard, err := watchAgentCommand(launchCtx, launch.Process())
 	if err != nil {
+		if inv.claudeQuestions != nil {
+			inv.claudeQuestions.close() // Wait would wait for this input
+		}
 		_ = launch.Kill()
 		_ = launch.Wait()
 		return cliOutcome{}, fmt.Errorf("%s: launch: guard process tree: %w", p.name, err)
@@ -1189,7 +1196,11 @@ func (p *cliProvider) execCLIOnce(ctx context.Context, inv cliInvocation, onDelt
 			// on a full stdout pipe, which would turn a failure into a hang.
 			drain()
 		}
-		waitErr = cliStageError("process-wait", launch.Wait())
+		waitErr = launch.Wait()
+		if errors.Is(waitErr, exec.ErrWaitDelay) {
+			waitErr = nil // the agent itself ended well
+		}
+		waitErr = cliStageError("process-wait", waitErr)
 	}
 	if drained != nil {
 		// A contradictory event flushed after terminal also defeats retry
@@ -1927,22 +1938,55 @@ func streamAgyEventsWatched(r io.Reader, onDelta func(string), compaction *compa
 	return result, resultErr
 }
 
+// tailBuffer keeps the end of a diagnostic output that may grow for hours.
+type tailBuffer struct{ text []byte }
+
+const diagnosticTailBytes = 256 << 10
+
+func (b *tailBuffer) Write(p []byte) (int, error) {
+	b.text = append(b.text, p...)
+	if len(b.text) > 2*diagnosticTailBytes {
+		b.text = append([]byte(nil), b.text[len(b.text)-diagnosticTailBytes:]...)
+	}
+	return len(p), nil
+}
+
+func (b *tailBuffer) String() string { return string(b.text) }
+
 type rawDeltaWriter struct {
 	text    strings.Builder
+	partial []byte // the start of a letter whose rest is still to come
 	onDelta func(string)
 }
 
 func (w *rawDeltaWriter) Write(p []byte) (int, error) {
 	w.text.Write(p)
-	if len(p) > 0 && w.onDelta != nil {
-		w.onDelta(string(p))
+	ready := append(w.partial, p...)
+	whole := len(ready)
+	for tail := 1; tail < utf8.UTFMax && tail <= len(ready); tail++ {
+		if start := ready[len(ready)-tail:]; utf8.RuneStart(start[0]) {
+			if !utf8.FullRune(start) {
+				whole -= tail
+			}
+			break
+		}
 	}
+	w.partial = append([]byte(nil), ready[whole:]...)
+	w.emit(ready[:whole])
 	return len(p), nil
+}
+
+func (w *rawDeltaWriter) emit(text []byte) {
+	if len(text) > 0 && w.onDelta != nil {
+		w.onDelta(string(text))
+	}
 }
 
 func streamRawOutput(r io.Reader, onDelta func(string)) (string, error) {
 	w := &rawDeltaWriter{onDelta: onDelta}
-	if _, err := io.Copy(w, r); err != nil {
+	_, err := io.Copy(w, r)
+	w.emit(w.partial)
+	if err != nil {
 		return strings.TrimSpace(w.text.String()), fmt.Errorf("read stream: %w", err)
 	}
 	return strings.TrimSpace(w.text.String()), nil

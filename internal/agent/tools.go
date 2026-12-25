@@ -753,5 +753,9 @@ func (s *Service) executeToolStep(ctx context.Context, conv *conversation, run *
 }
 
 func incompleteFinish(reason string) bool {
-	return reason == "length" || reason == "max_tokens" || reason == "content_filter"
+	switch reason {
+	case "length", "max_tokens", "max_turn_requests", "content_filter", "refusal", "model_context_window_exceeded":
+		return true
+	}
+	return false
 }
