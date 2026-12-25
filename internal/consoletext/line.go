@@ -35,7 +35,7 @@ func Line(text string, width int) string {
 			// Bare/incomplete escape bytes and the remaining C0/C1 controls
 			// must never reach the terminal. They can move the cursor, clear
 			// the screen, or overwrite a neighboring panel.
-			if !unicode.IsControl(character) {
+			if !unseen(character) {
 				clean.WriteRune(character)
 			}
 		}
@@ -49,6 +49,13 @@ func Line(text string, width int) string {
 		return "…"
 	}
 	return ansi.Truncate(result, width, "…")
+}
+
+// unseen reports a character that shows nothing itself but could reorder or
+// disguise the text around it, such as the fingerprint behind a name.
+func unseen(character rune) bool {
+	return unicode.IsControl(character) || unicode.Is(unicode.Bidi_Control, character) ||
+		character == '\u200b' || character == '\u2060' || character == '\ufeff'
 }
 
 // Wrap applies the same control-sequence and control-character containment as
@@ -79,7 +86,7 @@ func wrap(text string, width int, split func(string) string) []string {
 		case '\n':
 			clean.WriteByte('\n')
 		default:
-			if !unicode.IsControl(character) {
+			if !unseen(character) {
 				clean.WriteRune(character)
 			}
 		}

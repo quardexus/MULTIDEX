@@ -307,8 +307,13 @@ func RunWithLoader(options Options, loader Loader) error {
 	}()
 
 	previousLog := log.Writer()
-	capture := &terminalLogWriter{send: program.Send, sink: safeLogSink(previousLog)}
+	capture := &terminalLogWriter{lines: make(chan string, 64), sink: safeLogSink(previousLog)}
 	log.SetOutput(capture)
+	logDone := make(chan struct{})
+	go func() {
+		defer close(logDone)
+		capture.forward(watchCtx, program.Send)
+	}()
 	// Restore global process state even when Bubble Tea exits through an error
 	// or context cancellation. These defers also make future early returns safe.
 	defer log.SetOutput(previousLog)
@@ -327,6 +332,7 @@ func RunWithLoader(options Options, loader Loader) error {
 	lifecycle.Stop()
 	stopResizeWatch()
 	<-resizeDone
+	<-logDone
 	lifecycle.Wait()
 	if finalModel, ok := final.(model); ok {
 		if finalModel.loadError != nil {
@@ -348,11 +354,13 @@ func safeLogSink(previous io.Writer) io.Writer {
 }
 
 type terminalLogWriter struct {
-	mu   sync.Mutex
-	send func(tea.Msg)
-	sink io.Writer
+	mu    sync.Mutex
+	lines chan string
+	sink  io.Writer
 }
 
+// Write never waits for the screen. While a module owns the terminal nobody
+// reads its messages, and everything in the host writes through this log.
 func (writer *terminalLogWriter) Write(p []byte) (int, error) {
 	writer.mu.Lock()
 	defer writer.mu.Unlock()
@@ -360,10 +368,23 @@ func (writer *terminalLogWriter) Write(p []byte) (int, error) {
 		_, _ = writer.sink.Write(p)
 	}
 	for _, line := range strings.Split(strings.TrimSpace(string(p)), "\n") {
-		line = consoletext.Line(line, 500)
-		if line != "" && writer.send != nil {
-			writer.send(hostLogMsg{line: line})
+		if line = consoletext.Line(line, 500); line != "" {
+			select {
+			case writer.lines <- line:
+			default:
+			}
 		}
 	}
 	return len(p), nil
+}
+
+func (writer *terminalLogWriter) forward(ctx context.Context, send func(tea.Msg)) {
+	for {
+		select {
+		case line := <-writer.lines:
+			send(hostLogMsg{line: line})
+		case <-ctx.Done():
+			return
+		}
+	}
 }

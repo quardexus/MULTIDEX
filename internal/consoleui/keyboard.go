@@ -4,10 +4,15 @@
 package consoleui
 
 import (
+	"context"
 	"io"
 	"os"
+	"os/signal"
 	"slices"
 	"strings"
+	"sync/atomic"
+	"syscall"
+	"time"
 	"unicode"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -36,6 +41,39 @@ func commandKey(key tea.KeyMsg) tea.KeyMsg {
 type terminalProgram struct{ tea.ExecCommand }
 
 func (program terminalProgram) SetStdin(io.Reader) { program.ExecCommand.SetStdin(os.Stdin) }
+
+// moduleTerminals counts the programs that own the terminal now.
+var moduleTerminals atomic.Int32
+
+func (program terminalProgram) Run() error {
+	moduleTerminals.Add(1)
+	// The signal of a Ctrl+C may be delivered here after that program has ended.
+	defer time.AfterFunc(time.Second, func() { moduleTerminals.Add(-1) })
+	return program.ExecCommand.Run()
+}
+
+// NotifyContext is signal.NotifyContext for a host with this console. Ctrl+C
+// goes to every program of the terminal: typed for a module that owns it, it
+// must not end the host.
+func NotifyContext(parent context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(parent)
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		for {
+			select {
+			case received := <-signals:
+				if received != os.Interrupt || moduleTerminals.Load() == 0 {
+					cancel()
+					return
+				}
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	return ctx, func() { signal.Stop(signals); cancel() }
+}
 
 // typedText is what a key press or a paste adds to a text.
 func typedText(key tea.KeyMsg) string {

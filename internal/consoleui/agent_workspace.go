@@ -76,9 +76,13 @@ type AgentProviderOption struct {
 
 // BusApprovalItem describes one pending App Bus plan waiting for user consent.
 type BusApprovalItem struct {
-	ID      string `json:"id"`
-	Summary string `json:"summary"`
-	Caller  string `json:"caller,omitempty"`
+	ID          string `json:"id"`
+	Summary     string `json:"summary"`
+	App         string `json:"app"`
+	Tool        string `json:"tool"`
+	Caller      string `json:"caller,omitempty"`
+	Consequence string `json:"consequence,omitempty"`
+	Args        string `json:"args,omitempty"` // as JSON
 }
 
 // AgentCatalogSnapshot summarizes agent providers, active defaults, memory, and

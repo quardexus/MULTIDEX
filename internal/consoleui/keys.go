@@ -17,6 +17,9 @@ import (
 )
 
 func (state model) handleKey(key tea.KeyMsg) (tea.Model, tea.Cmd) { //nolint:gocyclo
+	if key.Type == tea.KeyRunes && len(key.Runes) > 1 {
+		key.Paste = true // a pasted "enter" or "delete" is a word, not a key
+	}
 	if state.phase != phaseReady {
 		if pressed := commandKey(key).String(); pressed == "q" || pressed == "ctrl+c" {
 			return state.quit()
@@ -29,8 +32,15 @@ func (state model) handleKey(key tea.KeyMsg) (tea.Model, tea.Cmd) { //nolint:goc
 	if state.input != nil {
 		return state.handleInputKey(key)
 	}
+	if (state.confirm != nil || state.choice != nil) && state.frame < state.quietUntil {
+		state.quietUntil = state.frame + quietFrames
+		return state, nil
+	}
 	if state.confirm != nil {
 		return state.handleConfirmKey(commandKey(key))
+	}
+	if state.choice != nil {
+		return state.handleChoiceKey(key)
 	}
 	if state.helpOpen {
 		state.helpOpen = false
@@ -91,7 +101,8 @@ func (state model) openScreen(screen int) (tea.Model, tea.Cmd) {
 
 // openTab opens a pane of the selected module and loads what it shows.
 func (state model) openTab(tab int) (tea.Model, tea.Cmd) {
-	state.tab, state.logOffset, state.actions.form = tab, 0, nil
+	state.followLog()
+	state.tab, state.actions.form = tab, nil
 	if tab == tabActions {
 		if current, ok := state.current(); ok && (state.actions.module != current.Name || state.actions.failure != "") {
 			return state, state.loadActions(current.Name)
@@ -114,7 +125,7 @@ func (state model) openModuleConsole(current server.ModuleInfo) (tea.Model, tea.
 		return state, nil
 	}
 	if current.Status != "running" {
-		state.busyModule, state.busyAction = current.Name, "start"
+		state.begin(current.Name, moduleBusy{action: "start"})
 		return state, state.startAndOpenModuleConsole(current.Name)
 	}
 	process, err := state.engine.ModuleConsole(current.Name)
@@ -123,6 +134,28 @@ func (state model) openModuleConsole(current server.ModuleInfo) (tea.Model, tea.
 		return state, nil
 	}
 	return state, tea.Exec(terminalProgram{process}, func(err error) tea.Msg { return consoleExitMsg{err: err} })
+}
+
+// waitFor names what a module is busy with.
+func (state model) waitFor(module string) (tea.Model, tea.Cmd) {
+	state.notice = fmt.Sprintf("%s: %s", state.title(module), state.t(busyLabel(state.busy[module].action)))
+	return state, nil
+}
+
+// followLog shows the end of the log again.
+func (state *model) followLog() {
+	state.follow, state.logOf, state.logHeld, state.logBack = true, "", nil, 0
+}
+
+// holdLog lets the log stand still: a new line does not move what is read.
+func (state *model) holdLog(module string) {
+	if state.logOf == module {
+		return
+	}
+	state.follow, state.logOf, state.logHeld, state.logBack = false, module, []string{}, 0
+	if state.engine != nil {
+		state.logHeld = slices.Clone(state.engine.GetLogs(module))
+	}
 }
 
 func (state model) handleModuleKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -138,7 +171,7 @@ func (state model) handleModuleKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		if state.selected > 0 {
 			state.selected--
-			state.logOffset = 0
+			state.followLog()
 		}
 	case "down", "j":
 		if state.adjustManagementSelection(1) {
@@ -146,7 +179,7 @@ func (state model) handleModuleKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		if state.selected+1 < len(state.visibleModules()) {
 			state.selected++
-			state.logOffset = 0
+			state.followLog()
 		}
 	case "tab", "right", "l":
 		if _, ok := state.current(); ok {
@@ -169,26 +202,36 @@ func (state model) handleModuleKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return state, nil
 	case "c":
-		if current, ok := state.current(); ok && state.busyModule == "" {
+		if current, ok := state.current(); ok {
+			if _, waits := state.busy[current.Name]; waits {
+				return state.waitFor(current.Name)
+			}
 			return state.openModuleConsole(current)
 		}
 	case "enter":
 		if state.tab >= tabConfig {
 			return state.handleModuleManagementEnter()
 		}
-		if current, ok := state.current(); ok && state.busyModule == "" {
+		if current, ok := state.current(); ok {
 			if _, runs := state.actionsWorkspace(); runs && !moduleInteractive(current) {
 				return state.openTab(tabActions)
+			}
+			if _, waits := state.busy[current.Name]; waits {
+				return state.waitFor(current.Name)
 			}
 			return state.openModuleConsole(current)
 		}
 	case "s":
-		if current, ok := state.current(); ok && state.busyModule == "" {
+		if current, ok := state.current(); ok {
+			busy, waits := state.busy[current.Name]
+			if waits && busy.action != "start" {
+				return state.waitFor(current.Name)
+			}
 			action := "start"
-			if current.Status == "running" || current.Status == "starting" {
+			if waits || current.Status == "running" || current.Status == "starting" {
 				action = "stop"
 			}
-			state.busyModule, state.busyAction = current.Name, action
+			state.begin(current.Name, moduleBusy{action: action})
 			engine := state.engine
 			workspace, managed := state.managementWorkspace()
 			return state, state.command(func(ctx context.Context) tea.Msg {
@@ -204,8 +247,11 @@ func (state model) handleModuleKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			})
 		}
 	case "a":
-		if current, ok := state.current(); ok && state.busyModule == "" {
-			state.busyModule, state.busyAction = current.Name, "autostart"
+		if current, ok := state.current(); ok {
+			if _, waits := state.busy[current.Name]; waits {
+				return state.waitFor(current.Name)
+			}
+			state.begin(current.Name, moduleBusy{action: "autostart"})
 			engine := state.engine
 			workspace, managed := state.managementWorkspace()
 			return state, state.command(func(ctx context.Context) tea.Msg {
@@ -219,18 +265,20 @@ func (state model) handleModuleKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			})
 		}
 	case "f":
-		if _, ok := state.current(); ok && state.tab == tabLogs {
-			state.follow = !state.follow
+		if current, ok := state.current(); ok && state.tab == tabLogs {
+			if state.follow {
+				state.holdLog(current.Name)
+			} else {
+				state.followLog()
+			}
 		}
 	case "pgup":
-		if _, ok := state.current(); ok && state.tab == tabLogs {
-			state.follow = false
-			state.logOffset += 5
+		if current, ok := state.current(); ok && state.tab == tabLogs {
+			state.holdLog(current.Name)
+			state.logBack = min(state.logBack+5, max(0, len(state.logHeld)-state.logRoom()))
 		}
 	case "pgdown":
-		if _, ok := state.current(); ok && state.tab == tabLogs {
-			state.logOffset = max(0, state.logOffset-5)
-		}
+		state.logBack = max(0, state.logBack-5)
 	case "e":
 		if state.tab == tabConfig {
 			return state.openModuleConfigEditor()
@@ -239,6 +287,10 @@ func (state model) handleModuleKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return state.openVersionExport()
 		}
 	case "i":
+		if state.installing != "" {
+			state.notice = state.t("Installing %s", state.installing)
+			return state, nil
+		}
 		if state.options.Workspace != nil {
 			state.input = &inputState{kind: inputInstall, title: state.t("Path to a .qbox file")}
 		}
@@ -569,11 +621,7 @@ func (state model) handleSettingsKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "up", "k":
 		state.settingsSelected = max(0, state.settingsSelected-1)
 	case "down", "j":
-		total := len(settingsRows(state.workspace.Host, state.language))
-		if _, ok := state.mcpWorkspace(); ok {
-			total += len(mcpSettingsRows(state.mcpSettings, state.language))
-		}
-		state.settingsSelected = min(max(0, total-1), state.settingsSelected+1)
+		state.settingsSelected = min(max(0, state.settingsCount()-1), state.settingsSelected+1)
 	case "enter", " ":
 		settings := state.workspace.Host
 		rows := settingsRows(settings, state.language)
@@ -603,7 +651,7 @@ func (state model) handleSettingsKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return state, nil
 		}
 		row := rows[clamp(state.settingsSelected, 0, len(rows)-1)]
-		if row.apply == nil {
+		if row.change == nil {
 			if state.language == "ru" {
 				state.language = "en"
 			} else {
@@ -613,53 +661,81 @@ func (state model) handleSettingsKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			state.notice = state.t("Language of the terminal: %s", state.t("English"))
 			return state, nil
 		}
-		row.apply(&settings)
-		state.workspaceLoading = true
-		workspace := state.options.Workspace
-		return state, state.command(func(ctx context.Context) tea.Msg {
-			err := workspace.SaveHostSettings(ctx, settings)
-			return workspaceActionMsg{action: "host-settings", err: err}
-		})
+		patch := row.change(settings)
+		if patch.OnlyLocalhost != nil && !*patch.OnlyLocalhost && !settings.AdminTokenSet {
+			state.confirm = &confirmState{
+				title:  state.t("Allow access from the local network?"),
+				detail: []string{state.t("No password is set: any device on your local network will get full control of Multidex — apps, settings, the agent and the Quardexus account in your profile. Continue only on a network you trust.")},
+				action: "open-network", letter: true,
+			}
+			return state, nil
+		}
+		return state.saveHostSettings(patch)
 	case "r":
 		return state, state.refreshWorkspace()
 	}
 	return state, nil
 }
 
+func (state model) saveHostSettings(patch HostSettingsPatch) (tea.Model, tea.Cmd) {
+	state.workspaceLoading = true
+	workspace := state.options.Workspace
+	return state, state.command(func(ctx context.Context) tea.Msg {
+		err := workspace.SaveHostSettings(ctx, patch)
+		return workspaceActionMsg{action: "host-settings", err: err}
+	})
+}
+
+// settingsCount is the number of lines the selection can stand on.
+func (state model) settingsCount() int {
+	count := len(settingsRows(state.workspace.Host, state.language))
+	if _, ok := state.mcpWorkspace(); ok {
+		count += len(mcpSettingsRows(state.mcpSettings, state.language))
+	}
+	return count
+}
+
 type settingsRow struct {
 	label   string
 	detail  string
 	current string
-	apply   func(*HostSettings)
+	change  func(HostSettings) HostSettingsPatch // nil for the language of this terminal
 }
 
 func settingsRows(host HostSettings, language string) []settingsRow {
 	text := func(english string) string { return terminalText(language, english) }
 	state := func(enabled bool) string { return model{language: language}.onOff(enabled) }
 	policy := model{language: language}.policyLabel(host.BusPolicyMode)
+	opposite := func(enabled bool) *bool { enabled = !enabled; return &enabled }
 	return []settingsRow{
 		{
 			label: text("Start modules with the host"), detail: text("Starts the modules marked for autostart when the host starts."),
-			current: state(host.AutostartModules), apply: func(settings *HostSettings) { settings.AutostartModules = !settings.AutostartModules },
+			current: state(host.AutostartModules), change: func(host HostSettings) HostSettingsPatch {
+				return HostSettingsPatch{AutostartModules: opposite(host.AutostartModules)}
+			},
 		},
 		{
 			label: text("Only localhost"), detail: text("Only programs on this computer can reach the host."),
-			current: state(host.OnlyLocalhost), apply: func(settings *HostSettings) { settings.OnlyLocalhost = !settings.OnlyLocalhost },
+			current: state(host.OnlyLocalhost), change: func(host HostSettings) HostSettingsPatch {
+				return HostSettingsPatch{OnlyLocalhost: opposite(host.OnlyLocalhost)}
+			},
 		},
 		{
 			label: text("What modules may call"), detail: text("How far the functions of one module are open to another."),
-			current: policy, apply: func(settings *HostSettings) {
+			current: policy, change: func(host HostSettings) HostSettingsPatch {
 				modes := []string{"open", "declared", "grants"}
-				settings.BusPolicyMode = modes[(max(0, slices.Index(modes, settings.BusPolicyMode))+1)%len(modes)]
+				return HostSettingsPatch{BusPolicyMode: &modes[(max(0, slices.Index(modes, host.BusPolicyMode))+1)%len(modes)]}
 			},
 		},
 		{
 			label: text("Open the browser"), detail: text("Opens the interface in the default browser when a host without a window starts."),
-			current: state(host.OpenBrowser), apply: func(settings *HostSettings) { settings.OpenBrowser = !settings.OpenBrowser },
+			current: state(host.OpenBrowser), change: func(host HostSettings) HostSettingsPatch {
+				return HostSettingsPatch{OpenBrowser: opposite(host.OpenBrowser)}
+			},
 		},
 		{
 			label: text("Language"), detail: text("Changes this terminal only."),
-			current: text("English"), apply: nil,
+			current: text("English"),
 		},
 	}
 }
@@ -683,13 +759,12 @@ func (state model) handleSharingKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case "l", "r":
 			return state, state.loadRemoteCatalog()
 		case "enter", " ":
+			if state.installing != "" {
+				state.notice = state.t("Installing %s", state.installing)
+				return state, nil
+			}
 			if state.remoteSelected >= 0 && state.remoteSelected < len(state.remotePackages) && !state.remoteLoading {
-				pkg := state.remotePackages[state.remoteSelected]
-				workspace := state.options.Workspace
-				return state, state.command(func(ctx context.Context) tea.Msg {
-					err := workspace.InstallRemotePackage(ctx, pkg, RemoteSourceDecision{})
-					return packageMsg{action: "remote-install", name: pkg.Name, err: err}
-				})
+				return state.installRemote(state.remotePackages[state.remoteSelected], RemoteSourceDecision{})
 			}
 		}
 		return state, nil
@@ -706,13 +781,8 @@ func (state model) handleSharingKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		sharing := state.workspace.Sharing
 		switch state.sharingSelected {
 		case 0:
-			sharing.Enabled = !sharing.Enabled
-			state.workspaceLoading = true
-			workspace := state.options.Workspace
-			return state, state.command(func(ctx context.Context) tea.Msg {
-				err := workspace.SaveSharingSettings(ctx, sharing)
-				return workspaceActionMsg{action: "sharing-settings", err: err}
-			})
+			enabled := !sharing.Enabled
+			return state.saveSharingSettings(SharingSettingsPatch{Enabled: &enabled})
 		case 1:
 			state.input = &inputState{kind: inputStoreURL, title: state.t("Store address"), value: []rune(sharing.DefaultStoreURL)}
 		default:
@@ -734,13 +804,68 @@ func (state model) handleSharingKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return state, nil
 }
 
+func (state model) saveSharingSettings(patch SharingSettingsPatch) (tea.Model, tea.Cmd) {
+	state.workspaceLoading = true
+	workspace := state.options.Workspace
+	return state, state.command(func(ctx context.Context) tea.Msg {
+		err := workspace.SaveSharingSettings(ctx, patch)
+		return workspaceActionMsg{action: "sharing-settings", err: err}
+	})
+}
+
+func (state model) installRemote(pkg RemotePackage, decision RemoteSourceDecision) (tea.Model, tea.Cmd) {
+	workspace := state.options.Workspace
+	return state, state.install("remote-install", pkg.Name, emptyAs(pkg.DisplayName, pkg.Name), "", func(ctx context.Context, target string) error {
+		return workspace.InstallRemotePackage(ctx, pkg, decision, target)
+	})
+}
+
+func (state model) decideApproval(id string, allow bool) tea.Cmd {
+	workspace, ok := state.agentWorkspace()
+	if !ok {
+		return nil
+	}
+	notice := state.t("Refused")
+	if allow {
+		notice = state.t("Allowed")
+	}
+	return state.command(func(ctx context.Context) tea.Msg {
+		return agentActionMsg{notice: notice, err: workspace.DecideBusApproval(ctx, id, allow)}
+	})
+}
+
+func (state model) handleChoiceKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
+	choice := *state.choice
+	if key.String() == "esc" {
+		state.choice = nil
+		return state, nil
+	}
+	if index := strings.Index("123456789", key.String()); len(key.String()) == 1 && index >= 0 && index < len(choice.options) {
+		state.choice = nil
+		return state, state.install(choice.action, choice.name, choice.title, choice.options[index].Target, choice.run)
+	}
+	return state, nil
+}
+
 func (state model) handleConfirmKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	confirm := state.confirm
-	switch key.String() {
+	switch pressed := key.String(); pressed {
+	case "up", "k", "down", "j", "pgup", "pgdown":
+		lines, room := state.confirmDetail()
+		step := scrollStep(pressed)
+		if pressed == "up" || pressed == "k" || pressed == "pgup" {
+			step = -step
+		}
+		moved := *confirm
+		moved.scroll = clamp(moved.scroll+step, 0, max(0, len(lines)-room))
+		state.confirm = &moved
 	case "n", "esc":
 		state.confirm = nil
-		if confirm.action == "module-action" {
+		switch {
+		case confirm.action == "module-action":
 			return state, state.declineAction(confirm.value)
+		case confirm.action == "approval" && pressed == "n":
+			return state, state.decideApproval(confirm.name, false)
 		}
 		return state, nil
 	case "o":
@@ -748,27 +873,36 @@ func (state model) handleConfirmKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return state, nil
 		}
 		state.confirm = nil
-		workspace := state.options.Workspace
-		decision := RemoteSourceDecision{Action: "install_once", Pubkey: confirm.source.Pubkey,
-			Fingerprint: confirm.source.Fingerprint, CandidateSHA256: confirm.source.CandidateSHA256}
-		return state, state.command(func(ctx context.Context) tea.Msg {
-			err := workspace.InstallRemotePackage(ctx, confirm.remote, decision)
-			return packageMsg{action: "remote-install", name: confirm.remote.Name, err: err}
-		})
+		return state.installRemote(confirm.remote, RemoteSourceDecision{Action: "install_once", Pubkey: confirm.source.Pubkey,
+			Fingerprint: confirm.source.Fingerprint, CandidateSHA256: confirm.source.CandidateSHA256})
 	case "y", "enter":
+		if confirm.letter && pressed != "y" {
+			return state, nil
+		}
 		state.confirm = nil
+		switch confirm.action {
+		case "approval":
+			return state, state.decideApproval(confirm.name, true)
+		case "open-network":
+			open := false
+			return state.saveHostSettings(HostSettingsPatch{OnlyLocalhost: &open})
+		case "delete-conversation":
+			agent, ok := state.agentWorkspace()
+			if !ok {
+				return state, nil
+			}
+			return state, state.command(func(ctx context.Context) tea.Msg {
+				return agentDeletedMsg{id: confirm.name, err: agent.DeleteConversation(ctx, confirm.name)}
+			})
+		}
 		if confirm.action == "module-action" {
 			next, command, _ := state.runAction(confirm.value)
 			return next, command
 		}
 		workspace := state.options.Workspace
 		if confirm.action == "remote-trust-install" {
-			decision := RemoteSourceDecision{Action: "trust_and_install", Pubkey: confirm.source.Pubkey,
-				Fingerprint: confirm.source.Fingerprint, CandidateSHA256: confirm.source.CandidateSHA256}
-			return state, state.command(func(ctx context.Context) tea.Msg {
-				err := workspace.InstallRemotePackage(ctx, confirm.remote, decision)
-				return packageMsg{action: "remote-install", name: confirm.remote.Name, err: err}
-			})
+			return state.installRemote(confirm.remote, RemoteSourceDecision{Action: "trust_and_install", Pubkey: confirm.source.Pubkey,
+				Fingerprint: confirm.source.Fingerprint, CandidateSHA256: confirm.source.CandidateSHA256})
 		}
 		if confirm.action == "prune-versions" {
 			cw, ok := state.versionPruneWorkspace()
@@ -802,7 +936,7 @@ func (state model) handleConfirmKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 					return moduleManagementActionMsg{module: confirm.name, action: "version", err: errors.New(state.t("This host does not manage the Library."))}
 				})
 			}
-			state.busyModule, state.busyAction = confirm.name, "version"
+			state.begin(confirm.name, moduleBusy{action: "version"})
 			return state, state.command(func(ctx context.Context) tea.Msg {
 				var err error
 				if aware, ok := workspace.(ChannelVersionActivationWorkspace); ok {
@@ -814,9 +948,8 @@ func (state model) handleConfirmKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			})
 		}
 		if confirm.action == "trust-install" {
-			return state, state.command(func(ctx context.Context) tea.Msg {
-				err := workspace.TrustAndInstallPackage(ctx, confirm.name, confirm.trust)
-				return packageMsg{action: "install", name: confirm.name, err: err}
+			return state, state.install("install", confirm.name, filepath.Base(confirm.name), "", func(ctx context.Context, target string) error {
+				return workspace.TrustAndInstallPackage(ctx, confirm.name, confirm.trust, target)
 			})
 		}
 	}

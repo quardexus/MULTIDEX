@@ -30,6 +30,9 @@ func (state model) View() string { //nolint:gocyclo
 	if state.confirm != nil {
 		return state.confirmView()
 	}
+	if state.choice != nil {
+		return state.choiceView()
+	}
 	header := state.header()
 	footer := state.footer()
 	bodyHeight := max(1, state.height-2)
@@ -121,6 +124,9 @@ func (state model) footer() string {
 		last = " · " + state.t("F1 all keys") + " · " + state.t("Ctrl+C quit")
 	}
 	line := ""
+	if state.installing != "" {
+		line = " · " + state.spin() + " " + state.t("Installing %s", short(state.installing))
+	}
 	for _, item := range state.keyList() {
 		if !item.short {
 			continue
@@ -305,41 +311,51 @@ func moduleInteractive(module server.ModuleInfo) bool {
 }
 
 func (state model) logs(module server.ModuleInfo, width, height int) string {
-	entries := []string{}
-	if state.engine != nil {
+	entries, held := state.logHeld, !state.follow && state.logOf == module.Name
+	if !held && state.engine != nil {
 		entries = state.engine.GetLogs(module.Name)
 	}
 	if len(entries) == 0 {
 		return fill([]string{dim.Render(consoletext.Line(state.t("No log output yet."), width))}, height)
 	}
-	return renderLogs(entries, width, height, state.follow, state.logOffset)
+	if !held {
+		return renderLogs(entries, width, height, 0, running.Render("↓"))
+	}
+	foot := state.t("The log stands still, F follows it")
+	if state.logBack > 0 {
+		foot += " · " + state.t("lines below: %d", state.logBack)
+	}
+	return renderLogs(entries, width, height, state.logBack, dim.Render(consoletext.Line(foot, width)))
 }
 
-func renderLogs(entries []string, width, height int, follow bool, offset int) string {
+// logRoom is how many lines of a log the open pane shows.
+func (state model) logRoom() int {
+	body := max(1, state.height-2)
+	if state.width < 58 || body < 10 {
+		return max(1, body-3)
+	}
+	return max(1, body-5)
+}
+
+// renderLogs shows the lines that end back lines before the last one.
+func renderLogs(entries []string, width, height, back int, foot string) string {
 	if height <= 0 {
 		return ""
 	}
 	contentHeight := height
-	showFollow := follow && height > 1
-	if showFollow {
+	if height > 1 {
 		contentHeight--
 	}
-	start := 0
-	if len(entries) > contentHeight {
-		start = len(entries) - contentHeight
-		if !follow {
-			start = max(0, start-offset)
-		}
-	}
+	end := max(min(len(entries), contentHeight), len(entries)-back)
 	lines := make([]string, 0, height)
-	for index := start; index < len(entries) && len(lines) < contentHeight; index++ {
-		lines = append(lines, consoletext.Line(entries[index], width))
+	for _, entry := range entries[max(0, end-contentHeight):end] {
+		lines = append(lines, consoletext.Line(entry, width))
 	}
 	for len(lines) < contentHeight {
 		lines = append(lines, "")
 	}
-	if showFollow {
-		lines = append(lines, running.Render("↓"))
+	if height > 1 {
+		lines = append(lines, foot)
 	}
 	return fill(lines, height)
 }
@@ -755,7 +771,9 @@ func (state model) remoteSharingLines(width, height int) []string {
 			marker, style = "> ", selected
 		}
 		status := state.t("can be installed")
-		if pkg.Installed {
+		if state.installing != "" && state.installing == emptyAs(pkg.DisplayName, pkg.Name) {
+			status = state.spin() + " " + state.t("being installed")
+		} else if pkg.Installed {
 			status = state.t("installed")
 		}
 		rows = append(rows, style.Render(consoletext.Line(marker+columns(column{emptyAs(pkg.DisplayName, pkg.Name), 26}, column{pkg.Version, 12}, column{status, 0}), width)))
@@ -861,14 +879,57 @@ func renderInputContents(input inputState, width, height int) []string {
 	return physical[start : start+height]
 }
 
-func (state model) confirmView() string {
-	helpText := state.t("Enter/Y yes · N/Esc no")
-	if state.confirm.action == "remote-trust-install" {
-		helpText = state.t("Enter/Y trust and install · O install once · N/Esc no")
+// short keeps a name that somebody else wrote in its place inside a question.
+func short(name string) string { return consoletext.Line(name, 60) }
+
+func (state model) confirmWidth() int { return max(1, min(state.width-4, 76)) }
+
+func (state model) confirmTitle() []string {
+	return firstLines(state.confirm.title, state.confirmWidth(), max(1, state.height/2))
+}
+
+// confirmDetail is the text under a question, and how many lines of it fit.
+func (state model) confirmDetail() (lines []string, room int) {
+	for _, text := range state.confirm.detail {
+		lines = append(lines, consoletext.Words(text, state.confirmWidth())...)
 	}
-	width := max(1, min(state.width-4, 76))
-	lines := styledLines(warning, consoletext.Words(state.confirm.title, width))
-	return centerBlock(append(lines, "", helpText), state.width, state.height)
+	return lines, max(1, state.height-len(state.confirmTitle())-4)
+}
+
+func (state model) confirmView() string {
+	confirm := state.confirm
+	helpText := state.t("Enter/Y yes · N/Esc no")
+	switch {
+	case confirm.action == "remote-trust-install":
+		helpText = state.t("Y trust and install · O install once · N/Esc no")
+	case confirm.action == "approval":
+		helpText = state.t("Y allow · N refuse · Esc later")
+	case confirm.letter:
+		helpText = state.t("Y yes · N/Esc no")
+	}
+	lines := styledLines(warning, state.confirmTitle())
+	if detail, room := state.confirmDetail(); len(detail) > 0 {
+		start := clamp(confirm.scroll, 0, max(0, len(detail)-room))
+		end := min(len(detail), start+room)
+		lines = append(append(lines, ""), detail[start:end]...)
+		if below := len(detail) - end; below > 0 {
+			helpText = state.t("↑↓ lines below: %d", below) + " · " + helpText
+		}
+	}
+	return centerBlock(append(lines, "", fitStyledLine(helpText, state.width)), state.width, state.height)
+}
+
+func (state model) choiceView() string {
+	width := state.confirmWidth()
+	lines := append(styledLines(warning, firstLines(state.t("How should %s run?", short(state.choice.title)), width, 2)), "")
+	for index, option := range state.choice.options {
+		way := state.t("on this computer (%s)", option.Target)
+		if option.Container {
+			way = state.t("in a container (%s)", option.Target)
+		}
+		lines = append(lines, consoletext.Line(fmt.Sprintf("%d  %s", index+1, way), width))
+	}
+	return centerBlock(append(lines, "", state.t("A number chooses · Esc cancels the installation")), state.width, state.height)
 }
 
 func (state model) spin() string { return spinnerFrames[state.frame%len(spinnerFrames)] }

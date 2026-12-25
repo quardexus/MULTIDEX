@@ -59,7 +59,8 @@ func (state model) keyList() []keyHint { //nolint:gocyclo
 		add(false, "Ctrl+G", "mode: agent, plan or chat")
 		add(false, "Ctrl+T", "show or hide the reasoning")
 		add(false, "Ctrl+Y", "Smart Memory on or off")
-		add(false, "Ctrl+A, Ctrl+R", "allow or refuse the waiting action")
+		add(false, "Ctrl+A", "the waiting question or permission")
+		add(false, "Ctrl+R", "reload")
 		add(false, "↑↓, PgUp, PgDn", "scroll the conversation")
 		add(false, "Ctrl+U", "clear the message")
 	case screenProviders:

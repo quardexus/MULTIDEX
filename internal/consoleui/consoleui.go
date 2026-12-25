@@ -10,6 +10,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -132,10 +134,14 @@ type providerMsg struct {
 	err      error
 }
 
+// installRun installs a package; target is empty until the person chose one.
+type installRun func(ctx context.Context, target string) error
+
 type packageMsg struct {
 	action string
 	name   string
 	err    error
+	run    installRun // of an installation, to go on with a chosen target
 }
 
 type inputKind int
@@ -173,6 +179,9 @@ type providerForm struct {
 
 type confirmState struct {
 	title   string
+	detail  []string // stands under the question and is scrolled when it is long
+	scroll  int
+	letter  bool // only Y agrees: Enter may have been meant for the list before
 	action  string
 	name    string
 	trust   PackageTrust
@@ -181,6 +190,23 @@ type confirmState struct {
 	value   string
 	channel string
 	prune   []ModuleVersionRef
+}
+
+// quietFrames is a pause without keys, about 0.7 s.
+const quietFrames = 8
+
+// choiceState asks how a package should run. Only a number answers.
+type choiceState struct {
+	options             []ExecutionOption
+	action, name, title string
+	run                 installRun
+}
+
+// moduleBusy is an action on its way. The host admits a start long before the
+// module works.
+type moduleBusy struct {
+	action   string
+	admitted bool
 }
 
 type model struct {
@@ -195,8 +221,10 @@ type model struct {
 	order     map[string]int
 	selected  int
 	tab       int
-	logOffset int
 	follow    bool
+	logOf     string   // the module whose log stands still
+	logHeld   []string // that log
+	logBack   int      // lines of it below the shown ones
 	screen    int
 	width     int
 	height    int
@@ -206,8 +234,8 @@ type model struct {
 	loadError  error
 	lastError  string
 	notice     string
-	busyModule string
-	busyAction string
+	busy       map[string]moduleBusy
+	installing string // the title of a package
 	quitting   bool
 
 	workspace            WorkspaceSnapshot
@@ -243,6 +271,8 @@ type model struct {
 	input        *inputState
 	providerForm *providerForm
 	confirm      *confirmState
+	choice       *choiceState
+	quietUntil   int // the frame from which a question takes an answer
 }
 
 func (state model) Init() tea.Cmd { return tea.Batch(state.tick(), state.loader.wait()) }
@@ -360,8 +390,12 @@ func (state model) Update(message tea.Msg) (tea.Model, tea.Cmd) { //nolint:gocyc
 		// A successful start/stop handler means the transition was admitted, not
 		// necessarily completed. Keep the busy marker until a later runtime
 		// snapshot reaches running/stopped (or error).
-		if message.err != nil || message.action == "autostart" {
-			state.busyModule, state.busyAction = "", ""
+		if busy := state.busy[message.module]; busy.action == message.action {
+			if message.err != nil || message.action == "autostart" {
+				state.settle(message.module)
+			} else {
+				state.begin(message.module, moduleBusy{action: message.action, admitted: true})
+			}
 		}
 		state.setResult(message.err, state.t(successfulAction(message.action), state.title(message.module)))
 		if state.engine != nil {
@@ -379,8 +413,12 @@ func (state model) Update(message tea.Msg) (tea.Model, tea.Cmd) { //nolint:gocyc
 			state.lastError = message.err.Error()
 			break
 		}
+		chosen := ""
+		if state.workspaceLoaded && state.providerSelected < len(state.workspace.Providers) {
+			chosen = state.workspace.Providers[state.providerSelected].ID
+		}
 		state.workspace, state.workspaceLoaded = message.snapshot, true
-		state.clampWorkspaceSelections()
+		state.clampWorkspaceSelections(chosen)
 		var next []tea.Cmd
 		if message.snapshot.Scanning {
 			next = append(next, state.after(time.Second, func(time.Time) tea.Msg { return workspaceDueMsg{} }))
@@ -396,13 +434,8 @@ func (state model) Update(message tea.Msg) (tea.Model, tea.Cmd) { //nolint:gocyc
 		if message.err != nil {
 			state.lastError = message.err.Error()
 		} else {
-			// The catalogue may come back in another order.
-			provider, modelName, effort := AgentProviderOption{}, state.currentAgentModel(), state.currentAgentEffort()
-			provider, _ = state.currentAgentProvider()
 			state.agent.catalog = message.catalog
-			if !state.agent.routed || !state.followRoute(provider.ID, modelName, effort) {
-				state.settleRoute()
-			}
+			state.settleRoute()
 		}
 	case agentConvsMsg:
 		if message.err != nil {
@@ -410,7 +443,8 @@ func (state model) Update(message tea.Msg) (tea.Model, tea.Cmd) { //nolint:gocyc
 		} else {
 			state.agent.conversations = message.items
 			state.agent.convCursor = clamp(state.agent.convCursor, 0, max(0, len(message.items)-1))
-			if state.agent.active == nil && len(message.items) > 0 {
+			// A turn on its way will show its own new conversation.
+			if state.agent.active == nil && len(message.items) > 0 && !state.agent.streaming {
 				return state, state.loadAgentConversation(message.items[0].ID)
 			}
 		}
@@ -425,14 +459,17 @@ func (state model) Update(message tea.Msg) (tea.Model, tea.Cmd) { //nolint:gocyc
 		}
 	case agentTurnEventMsg:
 		if !message.ok {
-			state.agent.streaming = false
-			state.agent.streamCh = nil
+			state.agent.streaming, state.agent.streamCh, state.agent.streamID = false, nil, ""
 			return state, nil
 		}
-		if message.ev.Conversation.ID != "" {
-			copyDetail := message.ev.Conversation
-			state.agent.active = &copyDetail
-			state.syncPendingQuestion()
+		if id := message.ev.Conversation.ID; id != "" {
+			state.agent.streamID = id
+			// Another conversation may be read meanwhile.
+			if state.agent.active == nil || state.agent.active.ID == id {
+				copyDetail := message.ev.Conversation
+				state.agent.active = &copyDetail
+				state.syncPendingQuestion()
+			}
 		}
 		if message.ev.Err != "" {
 			state.lastError = message.ev.Err
@@ -441,18 +478,29 @@ func (state model) Update(message tea.Msg) (tea.Model, tea.Cmd) { //nolint:gocyc
 			state.agent.composer = inputState{value: []rune(message.ev.unsent)}
 		}
 		if message.ev.Done {
-			state.agent.streaming = false
-			state.agent.streamCh = nil
+			state.agent.streaming, state.agent.streamCh, state.agent.streamID = false, nil, ""
 			return state, state.refreshAgentScreen()
 		}
 		return state, waitAgentStreamCmd(state.agent.streamCh)
+	case agentDeletedMsg:
+		state.setResult(message.err, state.t("Conversation deleted"))
+		if message.err != nil {
+			break
+		}
+		if state.agent.active != nil && state.agent.active.ID == message.id {
+			state.agent.active, state.agent.question, state.agent.route.chosen = nil, nil, false
+		}
+		return state, state.refreshAgentScreen()
 	case agentActionMsg:
 		state.setResult(message.err, message.notice)
 		if message.err == nil {
 			return state, state.refreshAgentScreen()
 		}
 	case moduleConsoleReadyMsg:
-		state.busyModule, state.busyAction = "", ""
+		if state.busy[message.module].action == "stop" {
+			break // stopped while it was starting
+		}
+		state.settle(message.module)
 		if message.err != nil {
 			state.lastError = message.err.Error()
 			break
@@ -502,7 +550,7 @@ func (state model) Update(message tea.Msg) (tea.Model, tea.Cmd) { //nolint:gocyc
 		state.confirm = &confirmState{
 			title: state.t("Delete old versions of %s: %d, %s in all? The active one and the newest in each channel stay.",
 				state.title(message.module), len(message.preview.Delete), formatBytes(message.preview.Size)),
-			action: "prune-versions", name: message.module, prune: message.preview.Delete,
+			action: "prune-versions", name: message.module, prune: message.preview.Delete, letter: true,
 		}
 		state.lastError, state.notice = "", ""
 	case moduleManagementActionMsg:
@@ -515,8 +563,8 @@ func (state model) Update(message tea.Msg) (tea.Model, tea.Cmd) { //nolint:gocyc
 			success = message.detail
 		}
 		state.setResult(message.err, success)
-		if state.busyModule == message.module && (message.err != nil || message.action == "version") {
-			state.busyModule, state.busyAction = "", ""
+		if message.err != nil || message.action == "version" {
+			state.settle(message.module)
 		}
 		if state.engine != nil {
 			state.replaceModules(state.engine.ListModules())
@@ -532,6 +580,18 @@ func (state model) Update(message tea.Msg) (tea.Model, tea.Cmd) { //nolint:gocyc
 			return state, state.refreshWorkspace()
 		}
 	case packageMsg:
+		title := state.installing
+		if message.run != nil {
+			state.installing = ""
+			// An installation takes long: its question may meet typed text.
+			state.quietUntil = state.frame + quietFrames
+		}
+		var ways *ExecutionChoiceRequiredError
+		if errors.As(message.err, &ways) && message.run != nil {
+			state.choice = &choiceState{options: ways.Options, action: message.action, name: message.name, title: title, run: message.run}
+			state.lastError, state.notice = "", ""
+			break
+		}
 		var remoteTrust *RemoteTrustRequiredError
 		if errors.As(message.err, &remoteTrust) {
 			identity := remoteTrust.Trust
@@ -542,9 +602,9 @@ func (state model) Update(message tea.Msg) (tea.Model, tea.Cmd) { //nolint:gocyc
 			unknown := state.t("unknown")
 			state.confirm = &confirmState{
 				title: state.t(question,
-					emptyAs(identity.Name, unknown), identity.Fingerprint,
-					emptyAs(identity.AuthorAccountLabel, emptyAs(plainPublisherName(identity.AuthorName), unknown)), identity.AuthorFingerprint),
-				action: "remote-trust-install", name: message.name,
+					short(emptyAs(identity.Name, unknown)), identity.Fingerprint,
+					short(emptyAs(identity.AuthorAccountLabel, emptyAs(plainPublisherName(identity.AuthorName), unknown))), identity.AuthorFingerprint),
+				action: "remote-trust-install", name: message.name, letter: true,
 				remote: remoteTrust.Package, source: identity,
 			}
 			state.lastError, state.notice = "", ""
@@ -554,8 +614,8 @@ func (state model) Update(message tea.Msg) (tea.Model, tea.Cmd) { //nolint:gocyc
 		if errors.As(message.err, &trustRequired) {
 			identity := trustRequired.Trust
 			state.confirm = &confirmState{
-				title:  state.t("Trust %s (%s) and install?", emptyAs(identity.AccountLabel, emptyAs(plainPublisherName(identity.AuthorName), state.t("this publisher"))), identity.Fingerprint),
-				action: "trust-install", name: message.name, trust: identity,
+				title:  state.t("Trust %s (%s) and install?", short(emptyAs(identity.AccountLabel, emptyAs(plainPublisherName(identity.AuthorName), state.t("this publisher")))), identity.Fingerprint),
+				action: "trust-install", name: message.name, trust: identity, letter: true,
 			}
 			state.lastError, state.notice = "", ""
 			break
@@ -704,48 +764,67 @@ func (state *model) replaceModules(next []server.ModuleInfo) {
 	state.clampSelection()
 }
 
-func (state *model) clearCompletedModuleAction() {
-	if state.busyModule == "" {
+// begin and settle keep the earlier models of the program unchanged.
+func (state *model) begin(module string, busy moduleBusy) {
+	next := maps.Clone(state.busy)
+	if next == nil {
+		next = map[string]moduleBusy{}
+	}
+	next[module] = busy
+	state.busy = next
+}
+
+func (state *model) settle(module string) {
+	if _, waits := state.busy[module]; !waits {
 		return
 	}
-	for _, module := range state.modules {
-		if module.Name != state.busyModule {
+	state.busy = maps.Clone(state.busy)
+	delete(state.busy, module)
+}
+
+func (state *model) clearCompletedModuleAction() {
+	for name, busy := range state.busy {
+		index := slices.IndexFunc(state.modules, func(module server.ModuleInfo) bool { return module.Name == name })
+		if index < 0 { // uninstalled, or its version was replaced
+			state.settle(name)
 			continue
 		}
-		complete := module.Status == "error"
-		switch state.busyAction {
-		case "start":
-			complete = complete || module.Status == "running"
+		status := state.modules[index].Status
+		complete := status == "error"
+		switch busy.action {
+		case "start": // somebody may stop it while it starts
+			complete = complete || status == "running" || busy.admitted && status == "stopped"
 		case "stop":
-			complete = complete || module.Status == "stopped"
+			complete = complete || status == "stopped"
 		case "autostart":
 			complete = true
 		}
 		if complete {
-			state.busyModule, state.busyAction = "", ""
+			state.settle(name)
 		}
-		return
 	}
-	// The alias disappeared after uninstall/version replacement; there is no
-	// transition left to wait for.
-	state.busyModule, state.busyAction = "", ""
 }
 
-func (state *model) clampWorkspaceSelections() {
-	if len(state.workspace.Providers) == 0 {
-		state.providerSelected = 0
-	} else {
-		state.providerSelected = clamp(state.providerSelected, 0, len(state.workspace.Providers)-1)
-		if !state.workspace.Providers[state.providerSelected].Available {
-			for index, provider := range state.workspace.Providers {
-				if provider.Available {
-					state.providerSelected = index
-					break
-				}
-			}
-		}
+// install marks the package as being installed until its answer is here.
+func (state *model) install(action, name, title, target string, run installRun) tea.Cmd {
+	state.installing = title
+	return state.command(func(ctx context.Context) tea.Msg {
+		return packageMsg{action: action, name: name, err: run(ctx, target), run: run}
+	})
+}
+
+// clampWorkspaceSelections stays on the chosen provider; without one it starts
+// on the first that is available.
+func (state *model) clampWorkspaceSelections(chosen string) {
+	providers := state.workspace.Providers
+	index := slices.IndexFunc(providers, func(provider Provider) bool {
+		return chosen == "" && provider.Available || chosen != "" && provider.ID == chosen
+	})
+	if index < 0 {
+		index = state.providerSelected
 	}
-	state.settingsSelected = clamp(state.settingsSelected, 0, max(0, len(settingsRows(state.workspace.Host, state.language))-1))
+	state.providerSelected = clamp(index, 0, max(0, len(providers)-1))
+	state.settingsSelected = clamp(state.settingsSelected, 0, max(0, state.settingsCount()-1))
 	state.sharingSelected = clamp(state.sharingSelected, 0, len(state.workspace.Sharing.Apps)+1)
 }
 

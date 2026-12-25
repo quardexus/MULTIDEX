@@ -52,6 +52,7 @@ func (workspace *consoleWorkspace) Snapshot(ctx context.Context) (consoleui.Work
 		BusPolicyMode:    s.cfg.Bus.PolicyMode,
 		Port:             s.cfg.Port,
 		ExposureWarning:  s.cfg.ExposureIsUnauthenticated(),
+		AdminTokenSet:    strings.TrimSpace(s.cfg.AdminToken) != "",
 	}
 	out.Sharing = consoleui.SharingSettings{
 		Enabled:         s.cfg.SharingEnabled,
@@ -635,74 +636,33 @@ func (workspace *consoleWorkspace) SetAuthorName(ctx context.Context, name strin
 // the graphical frontend. Network rebinding, app-bus policy validation,
 // rollback, and persistence therefore cannot be replaced by frontend-only
 // checks in either UI.
-func (workspace *consoleWorkspace) SaveHostSettings(ctx context.Context, settings consoleui.HostSettings) error {
-	workspace.settingsMu.Lock()
-	defer workspace.settingsMu.Unlock()
-	if err := ctx.Err(); err != nil {
-		return err
+// SaveHostSettings sends only what was changed, as the web page does.
+func (workspace *consoleWorkspace) SaveHostSettings(ctx context.Context, patch consoleui.HostSettingsPatch) error {
+	body := map[string]interface{}{}
+	if patch.AutostartModules != nil {
+		body["autostart_modules"] = *patch.AutostartModules
 	}
-	previous := workspace.hostSettings()
-	policyChanged := strings.TrimSpace(settings.BusPolicyMode) != previous.BusPolicyMode
-	if policyChanged {
-		// The compiled handler validates and applies the bus transition before a
-		// network rebind can happen. This prevents an invalid policy conflict
-		// from leaving only_localhost changed.
-		if err := invokeConsoleHandler(ctx, http.MethodPut, "/api/v1/settings", map[string]interface{}{
-			"bus_policy_mode": settings.BusPolicyMode,
-		}, nil, workspace.server.handlePutSettings); err != nil {
-			return err
-		}
+	if patch.OpenBrowser != nil {
+		body["open_browser"] = *patch.OpenBrowser
 	}
-	if err := ctx.Err(); err != nil {
-		return workspace.rollbackHostSettings(previous, policyChanged, err)
+	if patch.OnlyLocalhost != nil {
+		body["only_localhost"] = *patch.OnlyLocalhost
 	}
-	err := invokeConsoleHandler(ctx, http.MethodPut, "/api/v1/settings", hostSettingsBody(settings), nil, workspace.server.handlePutSettings)
-	if err == nil {
-		return nil
+	if patch.BusPolicyMode != nil {
+		body["bus_policy_mode"] = *patch.BusPolicyMode
 	}
-	return workspace.rollbackHostSettings(previous, policyChanged, err)
+	return invokeConsoleHandler(ctx, http.MethodPut, "/api/v1/settings", body, nil, workspace.server.handlePutSettings)
 }
 
-func (workspace *consoleWorkspace) hostSettings() consoleui.HostSettings {
-	workspace.server.cfgMu.RLock()
-	defer workspace.server.cfgMu.RUnlock()
-	return consoleui.HostSettings{
-		AutostartModules: workspace.server.cfg.AutostartModules,
-		OpenBrowser:      workspace.server.cfg.OpenBrowser,
-		OnlyLocalhost:    workspace.server.cfg.OnlyLocalhost,
-		BusPolicyMode:    workspace.server.cfg.Bus.PolicyMode,
+func (workspace *consoleWorkspace) SaveSharingSettings(ctx context.Context, patch consoleui.SharingSettingsPatch) error {
+	body := map[string]interface{}{}
+	if patch.Enabled != nil {
+		body["enabled"] = *patch.Enabled
 	}
-}
-
-func hostSettingsBody(settings consoleui.HostSettings) map[string]interface{} {
-	return map[string]interface{}{
-		"autostart_modules": settings.AutostartModules,
-		"open_browser":      settings.OpenBrowser,
-		"only_localhost":    settings.OnlyLocalhost,
+	if patch.DefaultStoreURL != nil {
+		body["default_store_url"] = *patch.DefaultStoreURL
 	}
-}
-
-func (workspace *consoleWorkspace) rollbackHostSettings(previous consoleui.HostSettings, policyChanged bool, applyErr error) error {
-	rollbackCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	failures := []error{fmt.Errorf("apply host settings: %w", applyErr)}
-	if err := invokeConsoleHandler(rollbackCtx, http.MethodPut, "/api/v1/settings", hostSettingsBody(previous), nil, workspace.server.handlePutSettings); err != nil {
-		failures = append(failures, fmt.Errorf("rollback host settings: %w", err))
-	}
-	if policyChanged {
-		if err := invokeConsoleHandler(rollbackCtx, http.MethodPut, "/api/v1/settings", map[string]interface{}{
-			"bus_policy_mode": previous.BusPolicyMode,
-		}, nil, workspace.server.handlePutSettings); err != nil {
-			failures = append(failures, fmt.Errorf("rollback bus policy: %w", err))
-		}
-	}
-	return errors.Join(failures...)
-}
-
-func (workspace *consoleWorkspace) SaveSharingSettings(ctx context.Context, settings consoleui.SharingSettings) error {
-	return invokeConsoleHandler(ctx, http.MethodPut, "/api/v1/sharing/settings", map[string]interface{}{
-		"enabled": settings.Enabled, "default_store_url": settings.DefaultStoreURL,
-	}, nil, workspace.server.handlePutSharingSettings)
+	return invokeConsoleHandler(ctx, http.MethodPut, "/api/v1/sharing/settings", body, nil, workspace.server.handlePutSharingSettings)
 }
 
 func (workspace *consoleWorkspace) SetSharedApp(ctx context.Context, name string, shared bool) error {
@@ -756,9 +716,28 @@ func (workspace *consoleWorkspace) LoadRemoteCatalog(ctx context.Context, storeU
 	return packages, nil
 }
 
-func (workspace *consoleWorkspace) InstallRemotePackage(ctx context.Context, pkg consoleui.RemotePackage, decision consoleui.RemoteSourceDecision) error {
+// chooseExecution goes on with the only way that works here, or offers the ways.
+func chooseExecution(options []moduleExecutionOption, install func(target string) error) error {
+	ways, reasons := []consoleui.ExecutionOption{}, []string{}
+	for _, option := range options {
+		if option.Available {
+			ways = append(ways, consoleui.ExecutionOption{Target: option.Target, Container: qdex.ContainerTarget(option.Target)})
+		} else if option.Message != "" {
+			reasons = append(reasons, option.Target+": "+option.Message)
+		}
+	}
+	switch len(ways) {
+	case 0:
+		return fmt.Errorf("the package cannot run on this computer: %s", strings.Join(reasons, "; "))
+	case 1:
+		return install(ways[0].Target)
+	}
+	return &consoleui.ExecutionChoiceRequiredError{Options: ways}
+}
+
+func (workspace *consoleWorkspace) InstallRemotePackage(ctx context.Context, pkg consoleui.RemotePackage, decision consoleui.RemoteSourceDecision, target string) error {
 	payload, err := json.Marshal(map[string]interface{}{
-		"url": pkg.DownloadURL, "sha256": pkg.SHA256,
+		"url": pkg.DownloadURL, "sha256": pkg.SHA256, "target": target,
 		"source_action": decision.Action, "source_pubkey": decision.Pubkey,
 		"source_fingerprint": decision.Fingerprint, "source_candidate_sha256": decision.CandidateSHA256,
 	})
@@ -789,8 +768,15 @@ func (workspace *consoleWorkspace) InstallRemotePackage(ctx context.Context, pkg
 					Label string `json:"label"`
 				} `json:"author_account"`
 			} `json:"candidate"`
+			Execution moduleExecutionView `json:"execution"`
 		}
-		if json.Unmarshal(recorder.Body.Bytes(), &response) == nil && response.Code == "source_trust_required" {
+		decoded := json.Unmarshal(recorder.Body.Bytes(), &response) == nil
+		if decoded && response.Code == "execution_target_required" && target == "" {
+			return chooseExecution(response.Execution.Options, func(chosen string) error {
+				return workspace.InstallRemotePackage(ctx, pkg, decision, chosen)
+			})
+		}
+		if decoded && response.Code == "source_trust_required" {
 			trust := consoleui.RemoteSourceTrust{
 				Name: response.Source.Name, Pubkey: response.Source.Pubkey, Fingerprint: response.Source.Fingerprint,
 				KeyChanged: response.Source.KeyChanged, CandidateSHA256: response.Candidate.SHA256,
@@ -850,13 +836,17 @@ func consoleResponseError(recorder *httptest.ResponseRecorder) error {
 	return fmt.Errorf("%s", response.Error)
 }
 
-func (workspace *consoleWorkspace) InstallPackage(ctx context.Context, path string) error {
+func (workspace *consoleWorkspace) InstallPackage(ctx context.Context, path, target string) error {
 	path, err := validateConsolePackagePath(path)
 	if err != nil {
 		return err
 	}
-	out, err := workspace.server.installDexPackageContext(ctx, path)
+	out, err := workspace.server.installDexPackageExpected(ctx, path, moduleInstallExpectation{executionTarget: target})
 	if err != nil {
+		var choice *executionChoiceRequired
+		if errors.As(err, &choice) && target == "" {
+			return chooseExecution(choice.Execution.Options, func(chosen string) error { return workspace.InstallPackage(ctx, path, chosen) })
+		}
 		var trustErr *authorTrustRequiredError
 		if errors.As(err, &trustErr) {
 			trust := consoleui.PackageTrust{
@@ -874,7 +864,7 @@ func (workspace *consoleWorkspace) InstallPackage(ctx context.Context, path stri
 	return nil
 }
 
-func (workspace *consoleWorkspace) TrustAndInstallPackage(ctx context.Context, path string, approval consoleui.PackageTrust) error {
+func (workspace *consoleWorkspace) TrustAndInstallPackage(ctx context.Context, path string, approval consoleui.PackageTrust, target string) error {
 	path, err := validateConsolePackagePath(path)
 	if err != nil {
 		return err
@@ -905,12 +895,7 @@ func (workspace *consoleWorkspace) TrustAndInstallPackage(ctx context.Context, p
 	if err := workspace.server.authors.add(author); err != nil {
 		return fmt.Errorf("trust package author: %w", err)
 	}
-	out, err := workspace.server.installDexPackageContext(ctx, path)
-	if err != nil {
-		return err
-	}
-	workspace.server.publishInstall(out)
-	return nil
+	return workspace.InstallPackage(ctx, path, target)
 }
 
 func validateConsolePackagePath(path string) (string, error) {

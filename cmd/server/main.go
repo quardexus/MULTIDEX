@@ -12,9 +12,7 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"os/signal"
 	"path/filepath"
-	"syscall"
 
 	"github.com/quardexus/multidex/internal/api"
 	"github.com/quardexus/multidex/internal/config"
@@ -98,7 +96,7 @@ func main() {
 	// the secrets to the new files.
 	go func() { _ = srv.MigrateSecretStorage() }()
 
-	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	ctx, cancel := consoleui.NotifyContext(context.Background())
 	defer cancel()
 	// Startup only checked the private roots. Existing private files are
 	// checked once per policy version, in the background now that the server

@@ -17,13 +17,11 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"github.com/quardexus/multidex/internal/api"
@@ -278,7 +276,7 @@ func run() int {
 		}
 	}
 
-	hostCtx, hostCancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	hostCtx, hostCancel := consoleui.NotifyContext(context.Background())
 	defer hostCancel()
 	var consoleStartup *consoleui.Startup
 	if consoleMode {

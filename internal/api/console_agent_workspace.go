@@ -4,9 +4,11 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"slices"
@@ -14,6 +16,7 @@ import (
 	"time"
 
 	"github.com/quardexus/multidex/internal/agent"
+	"github.com/quardexus/multidex/internal/appbus"
 	"github.com/quardexus/multidex/internal/consoleui"
 	"github.com/quardexus/multidex/internal/inference"
 )
@@ -152,19 +155,26 @@ func (workspace *consoleWorkspace) AgentCatalog(ctx context.Context) (consoleui.
 		}
 	}
 	if s.appBus != nil {
-		for _, plan := range s.appBus.PendingPlans() {
-			summary := plan.Title
-			if summary == "" {
-				summary = fmt.Sprintf("%s.%s", plan.App, plan.Tool)
-			}
-			out.PendingPlans = append(out.PendingPlans, consoleui.BusApprovalItem{
-				ID:      plan.PlanID,
-				Summary: summary,
-				Caller:  plan.Principal,
-			})
-		}
+		out.PendingPlans = consoleApprovals(s.appBus.PendingPlans())
 	}
 	return out, nil
+}
+
+// consoleApprovals lists what still waits for an answer, the oldest first.
+func consoleApprovals(plans []appbus.Plan) []consoleui.BusApprovalItem {
+	slices.SortFunc(plans, func(a, b appbus.Plan) int { return a.ExpiresAt.Compare(b.ExpiresAt) })
+	var waiting []consoleui.BusApprovalItem
+	for _, plan := range plans {
+		if plan.State != "issued" {
+			continue
+		}
+		args, _ := json.MarshalIndent(plan.Args, "", "  ")
+		waiting = append(waiting, consoleui.BusApprovalItem{
+			ID: plan.PlanID, Summary: cmp.Or(plan.Title, plan.App+"."+plan.Tool), App: plan.App, Tool: plan.Tool,
+			Caller: plan.Principal, Consequence: plan.Consequence, Args: string(args),
+		})
+	}
+	return waiting
 }
 
 func (workspace *consoleWorkspace) ListConversations(_ context.Context) ([]consoleui.AgentConversationSummary, error) {

@@ -21,13 +21,15 @@ type Workspace interface {
 	DeleteProvider(context.Context, string) error
 	ControlProvider(context.Context, string, string) error
 	SetAuthorName(context.Context, string) error
-	SaveHostSettings(context.Context, HostSettings) error
-	SaveSharingSettings(context.Context, SharingSettings) error
+	SaveHostSettings(context.Context, HostSettingsPatch) error
+	SaveSharingSettings(context.Context, SharingSettingsPatch) error
 	SetSharedApp(context.Context, string, bool) error
 	LoadRemoteCatalog(context.Context, string) ([]RemotePackage, error)
-	InstallRemotePackage(context.Context, RemotePackage, RemoteSourceDecision) error
-	InstallPackage(context.Context, string) error
-	TrustAndInstallPackage(context.Context, string, PackageTrust) error
+	// The last text of the next three is the chosen way to run, empty at first:
+	// ExecutionChoiceRequiredError then offers the ways.
+	InstallRemotePackage(context.Context, RemotePackage, RemoteSourceDecision, string) error
+	InstallPackage(context.Context, string, string) error
+	TrustAndInstallPackage(context.Context, string, PackageTrust, string) error
 	UninstallModule(context.Context, string) error
 }
 
@@ -125,6 +127,21 @@ func (err *PackageTrustRequiredError) Error() string {
 	return fmt.Sprintf("package author %q (%s) is not trusted", err.Trust.AuthorName, err.Trust.Fingerprint)
 }
 
+// ExecutionChoiceRequiredError is returned for a package that can run on this
+// computer in several ways.
+type ExecutionChoiceRequiredError struct {
+	Options []ExecutionOption
+}
+
+type ExecutionOption struct {
+	Target    string
+	Container bool
+}
+
+func (err *ExecutionChoiceRequiredError) Error() string {
+	return "choose how the package should run"
+}
+
 // PackageTrust binds an approval to the exact verified signing identity shown
 // to the operator. The host must revalidate it against the package before it
 // persists trust or mutates the installed module set.
@@ -167,8 +184,7 @@ type IdentitySettings struct {
 }
 
 // HostSettings is the compiled host configuration shared by graphical and
-// terminal frontends. ExposureWarning is derived by the backend and is never
-// accepted back from a frontend as policy input.
+// terminal frontends. ExposureWarning is derived by the backend.
 type HostSettings struct {
 	AutostartModules bool
 	OpenBrowser      bool
@@ -176,6 +192,21 @@ type HostSettings struct {
 	BusPolicyMode    string
 	Port             int
 	ExposureWarning  bool
+	AdminTokenSet    bool // the network has to present it
+}
+
+// HostSettingsPatch and SharingSettingsPatch name only what the person changed:
+// the rest may have been changed in a window since the screen was read.
+type HostSettingsPatch struct {
+	AutostartModules *bool
+	OpenBrowser      *bool
+	OnlyLocalhost    *bool
+	BusPolicyMode    *string
+}
+
+type SharingSettingsPatch struct {
+	Enabled         *bool
+	DefaultStoreURL *string
 }
 
 // SharingSettings is a snapshot of the shared catalog's publication settings.

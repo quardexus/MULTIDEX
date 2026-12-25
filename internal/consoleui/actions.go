@@ -493,11 +493,14 @@ func (state *model) receiveActionResult(message actionResultMsg) {
 	case message.err != nil:
 		settled.answer = &actionAnswer{failure: message.err.Error()}
 	case message.result.PlanID != "":
-		question := state.t("Run “%s” in %s?", settled.action.Title, state.title(settled.module))
-		if consequence := strings.TrimSpace(message.result.Consequence); consequence != "" {
-			question += " " + consequence
+		question := &confirmState{
+			title:  state.t("Run “%s” in %s?", short(settled.action.Title), short(state.title(settled.module))),
+			action: "module-action", name: settled.module, value: message.result.PlanID, letter: true,
 		}
-		state.confirm = &confirmState{title: question, action: "module-action", name: settled.module, value: message.result.PlanID}
+		if consequence := strings.TrimSpace(message.result.Consequence); consequence != "" {
+			question.detail = []string{consequence}
+		}
+		state.confirm = question
 	default:
 		settled.answer = &actionAnswer{value: message.result.Value, elapsed: formatElapsed(message.result.Elapsed)}
 	}

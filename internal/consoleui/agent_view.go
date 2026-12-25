@@ -35,6 +35,10 @@ type agentActionMsg struct {
 	notice string
 	err    error
 }
+type agentDeletedMsg struct {
+	id  string
+	err error
+}
 type moduleConsoleReadyMsg struct {
 	module string
 	err    error
@@ -59,18 +63,24 @@ type agentState struct {
 	convListOpen  bool
 	convCursor    int
 	active        *AgentConversationDetail
-	providerIdx   int
-	modelIdx      int
-	effortIdx     int
+	route         agentRoute
 	modeIdx       int
 	composer      inputState
 	scroll        int // lines above the end of the conversation
-	routed        bool
 	showReasoning bool
 	streaming     bool
+	streamID      string // the conversation of the running turn, empty until it has one
 	streamCh      chan AgentStreamEvent
 	question      *agentQuestionModal
+	postponed     string // the question left for later
 	loaded        bool
+}
+
+// agentRoute is what the next message is sent with. It names the provider and
+// the model, so nothing takes their place when the catalogue changes.
+type agentRoute struct {
+	provider, name, model, effort string
+	chosen                        bool // by the person or by the open conversation
 }
 
 var agentModes = []string{"agent", "plan", "chat"}
@@ -144,83 +154,90 @@ func waitAgentStreamCmd(ch chan AgentStreamEvent) tea.Cmd {
 	}
 }
 
-func (state model) currentAgentProvider() (AgentProviderOption, bool) {
-	if len(state.agent.catalog.Providers) == 0 {
+// provider finds a provider of the catalogue; false while it is not available.
+func (state model) provider(id string) (AgentProviderOption, bool) {
+	index := slices.IndexFunc(state.agent.catalog.Providers, func(option AgentProviderOption) bool { return option.ID == id })
+	if id == "" || index < 0 {
 		return AgentProviderOption{}, false
 	}
-	idx := clamp(state.agent.providerIdx, 0, len(state.agent.catalog.Providers)-1)
-	return state.agent.catalog.Providers[idx], true
+	return state.agent.catalog.Providers[index], true
 }
 
-func (state model) currentAgentModel() string {
-	prov, ok := state.currentAgentProvider()
-	if !ok || len(prov.Models) == 0 {
-		if state.agent.active != nil {
-			return state.agent.active.Model
-		}
-		return ""
+func (state model) currentAgentProvider() (AgentProviderOption, bool) {
+	return state.provider(state.agent.route.provider)
+}
+
+// routeTo begins with the model of the provider that can hold a conversation.
+func routeTo(option AgentProviderOption, chosen bool) agentRoute {
+	route := agentRoute{provider: option.ID, name: emptyAs(option.Name, option.ID), model: option.DefaultModel, chosen: chosen}
+	if route.model == "" && len(option.Models) > 0 {
+		route.model = option.Models[0]
 	}
-	return prov.Models[clamp(state.agent.modelIdx, 0, len(prov.Models)-1)]
+	return route
 }
 
-// currentAgentEffort is empty while the operator leaves the effort to the model.
-func (state model) currentAgentEffort() string {
-	prov, ok := state.currentAgentProvider()
-	if !ok || state.agent.effortIdx <= 0 || state.agent.effortIdx > len(prov.Efforts) {
-		return ""
+// routeOf goes on with what a conversation was held with, also when its
+// provider is gone: another one is the person's choice.
+func (state model) routeOf(provider, modelName, effort string) agentRoute {
+	option, available := state.provider(provider)
+	if !available {
+		return agentRoute{provider: provider, name: provider, model: modelName, effort: effort, chosen: true}
 	}
-	return prov.Efforts[state.agent.effortIdx-1]
-}
-
-// followRoute takes the provider, model and effort of a conversation, so that
-// it goes on with what it was held with. An unknown provider changes nothing.
-func (state *model) followRoute(provider, modelName, effort string) bool {
-	for index, option := range state.agent.catalog.Providers {
-		if option.ID != provider {
-			continue
-		}
-		state.agent.providerIdx = index
-		state.agent.modelIdx = max(0, slices.Index(option.Models, emptyAs(modelName, option.DefaultModel)))
-		state.agent.effortIdx = slices.Index(option.Efforts, effort) + 1
-		return true
+	route := routeTo(option, true)
+	route.model = emptyAs(modelName, route.model)
+	if slices.Contains(option.Efforts, effort) {
+		route.effort = effort
 	}
-	return false
+	return route
 }
 
-// settleRoute chooses the first route once: that of the open conversation,
-// then of the newest one, then the first provider with a model that can chat.
+// settleRoute chooses the first route: that of the open conversation, then of
+// the newest one whose provider is here, then a provider that can chat.
 func (state *model) settleRoute() {
-	if state.agent.routed || len(state.agent.catalog.Providers) == 0 {
+	if state.agent.route.chosen || len(state.agent.catalog.Providers) == 0 {
 		return
 	}
-	if active := state.agent.active; active != nil && state.followRoute(active.Provider, active.Model, active.Effort) {
-		state.agent.routed = true
+	if active := state.agent.active; active != nil && active.Provider != "" {
+		state.agent.route = state.routeOf(active.Provider, active.Model, active.Effort)
 		return
 	}
 	for _, item := range state.agent.conversations {
-		if state.followRoute(item.Provider, item.Model, item.Effort) {
-			state.agent.routed = true
+		if _, available := state.provider(item.Provider); available {
+			state.agent.route = state.routeOf(item.Provider, item.Model, item.Effort)
 			return
 		}
 	}
 	for _, option := range state.agent.catalog.Providers {
 		if !option.Hidden && (option.DefaultModel != "" || len(option.Models) == 0) {
-			state.followRoute(option.ID, option.DefaultModel, "")
+			state.agent.route = routeTo(option, false)
 			return
 		}
 	}
+}
+
+// after returns the entry behind the given one, and the first behind the last.
+func after(list []string, current string) string {
+	return list[(slices.Index(list, current)+1)%len(list)]
 }
 
 func (state model) currentAgentMode() string {
 	return agentModes[clamp(state.agent.modeIdx, 0, len(agentModes)-1)]
 }
 
-func (state *model) syncPendingQuestion() {
+// waitingQuestion is the first unanswered question of the open conversation.
+func (state model) waitingQuestion() (AgentPendingQuestion, bool) {
 	if state.agent.active == nil || len(state.agent.active.Questions) == 0 {
+		return AgentPendingQuestion{}, false
+	}
+	return state.agent.active.Questions[0], true
+}
+
+func (state *model) syncPendingQuestion() {
+	q, waits := state.waitingQuestion()
+	if !waits || q.QuestionID == state.agent.postponed {
 		state.agent.question = nil
 		return
 	}
-	q := state.agent.active.Questions[0]
 	if state.agent.question != nil && state.agent.question.Record.QuestionID == q.QuestionID {
 		return
 	}
@@ -255,16 +272,13 @@ func (state model) handleAgentKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case "enter":
 			if state.agent.convCursor < len(state.agent.conversations) {
 				id := state.agent.conversations[state.agent.convCursor].ID
-				state.agent.convListOpen, state.agent.routed, state.agent.scroll = false, false, 0
+				state.agent.convListOpen, state.agent.route.chosen, state.agent.scroll = false, false, 0
 				return state, state.loadAgentConversation(id)
 			}
 		case "ctrl+d":
 			if state.agent.convCursor < len(state.agent.conversations) {
-				id := state.agent.conversations[state.agent.convCursor].ID
-				return state, state.command(func(ctx context.Context) tea.Msg {
-					err := aw.DeleteConversation(ctx, id)
-					return agentActionMsg{notice: state.t("Conversation deleted"), err: err}
-				})
+				item := state.agent.conversations[state.agent.convCursor]
+				state.confirm = &confirmState{title: state.t("Delete the conversation “%s” for good?", short(emptyAs(item.Title, item.ID))), action: "delete-conversation", name: item.ID}
 			}
 		}
 		return state, nil
@@ -289,26 +303,23 @@ func (state model) handleAgentKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return agentConvDetailMsg{detail: detail, err: err}
 		})
 	case "ctrl+p":
-		if n := len(state.agent.catalog.Providers); n > 0 {
-			for step := 1; step < n; step++ {
-				if next := state.agent.catalog.Providers[(state.agent.providerIdx+step)%n]; !next.Hidden {
-					state.followRoute(next.ID, next.DefaultModel, "")
-					state.agent.routed = true
-					break
-				}
+		options := state.agent.catalog.Providers
+		at := slices.IndexFunc(options, func(option AgentProviderOption) bool { return option.ID == state.agent.route.provider })
+		for step := 1; step <= len(options); step++ {
+			if next := options[(at+step)%len(options)]; !next.Hidden && next.ID != state.agent.route.provider {
+				state.agent.route = routeTo(next, true)
+				break
 			}
 		}
 		return state, nil
 	case "ctrl+o":
-		if prov, ok := state.currentAgentProvider(); ok && len(prov.Models) > 0 {
-			state.agent.modelIdx = (state.agent.modelIdx + 1) % len(prov.Models)
-			state.agent.routed = true
+		if option, ok := state.currentAgentProvider(); ok && len(option.Models) > 0 {
+			state.agent.route.model, state.agent.route.chosen = after(option.Models, state.agent.route.model), true
 		}
 		return state, nil
 	case "ctrl+e":
-		if prov, ok := state.currentAgentProvider(); ok && len(prov.Efforts) > 0 {
-			state.agent.effortIdx = (state.agent.effortIdx + 1) % (len(prov.Efforts) + 1)
-			state.agent.routed = true
+		if option, ok := state.currentAgentProvider(); ok && len(option.Efforts) > 0 {
+			state.agent.route.effort, state.agent.route.chosen = after(append([]string{""}, option.Efforts...), state.agent.route.effort), true
 		}
 		return state, nil
 	case "ctrl+g":
@@ -327,32 +338,31 @@ func (state model) handleAgentKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return agentActionMsg{notice: state.t("Smart Memory: %s", state.onOff(next))}
 		})
 	case "ctrl+a":
-		if len(state.agent.catalog.PendingPlans) > 0 {
-			planID := state.agent.catalog.PendingPlans[0].ID
-			return state, state.command(func(ctx context.Context) tea.Msg {
-				err := aw.DecideBusApproval(ctx, planID, true)
-				return agentActionMsg{notice: state.t("Allowed"), err: err}
-			})
+		if _, waits := state.waitingQuestion(); waits {
+			state.agent.postponed = ""
+			state.syncPendingQuestion()
+			return state, nil
 		}
+		if len(state.agent.catalog.PendingPlans) > 0 {
+			state.confirm = state.approvalQuestion(state.agent.catalog.PendingPlans[0])
+			return state, nil
+		}
+		state.agent.composer.edit(key)
 		return state, nil
 	case "ctrl+r":
-		if len(state.agent.catalog.PendingPlans) > 0 {
-			planID := state.agent.catalog.PendingPlans[0].ID
-			return state, state.command(func(ctx context.Context) tea.Msg {
-				err := aw.DecideBusApproval(ctx, planID, false)
-				return agentActionMsg{notice: state.t("Refused"), err: err}
-			})
-		}
 		return state, state.refreshAgentScreen()
 	case "ctrl+x":
-		if state.agent.active != nil {
-			convID := state.agent.active.ID
-			return state, state.command(func(ctx context.Context) tea.Msg {
-				err := aw.StopAgentTurn(ctx, convID)
-				return agentActionMsg{notice: state.t("Stopping the turn"), err: err}
-			})
+		id := state.agent.streamID
+		if !state.agent.streaming && state.agent.active != nil {
+			id = state.agent.active.ID
 		}
-		return state, nil
+		if id == "" {
+			return state, nil
+		}
+		return state, state.command(func(ctx context.Context) tea.Msg {
+			err := aw.StopAgentTurn(ctx, id)
+			return agentActionMsg{notice: state.t("Stopping the turn"), err: err}
+		})
 	case "ctrl+j", "alt+enter":
 		state.agent.composer.insert([]rune{'\n'})
 		return state, nil
@@ -366,7 +376,11 @@ func (state model) handleAgentKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			state.setResult(nil, state.t("A turn is running. Ctrl+X stops it."))
 			return state, nil
 		}
-		prov, _ := state.currentAgentProvider()
+		route := state.agent.route
+		if _, available := state.currentAgentProvider(); !available && route.provider != "" {
+			state.lastError = state.t("%s is not available now. Ctrl+P chooses another provider.", route.name)
+			return state, nil
+		}
 		convID := ""
 		if state.agent.active != nil {
 			convID = state.agent.active.ID
@@ -374,21 +388,28 @@ func (state model) handleAgentKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		req := AgentTurnRequest{
 			ConversationID: convID,
 			Text:           text,
-			Provider:       prov.ID,
-			Model:          state.currentAgentModel(),
-			Effort:         state.currentAgentEffort(),
+			Provider:       route.provider,
+			Model:          route.model,
+			Effort:         route.effort,
 			Mode:           state.currentAgentMode(),
 		}
 		state.agent.composer, state.agent.scroll = inputState{}, 0
 		ch := make(chan AgentStreamEvent, 32)
-		state.agent.streamCh = ch
+		state.agent.streamCh, state.agent.streamID = ch, convID
 		state.agent.streaming = true
 		startCmd := state.command(func(ctx context.Context) tea.Msg {
 			defer close(ch)
+			// Nobody reads the events while a module owns the terminal.
+			send := func(event AgentStreamEvent) {
+				select {
+				case ch <- event:
+				case <-ctx.Done():
+				}
+			}
 			if req.ConversationID == "" {
 				created, err := aw.CreateConversation(ctx, "")
 				if err != nil {
-					ch <- AgentStreamEvent{Done: true, Err: err.Error(), unsent: text}
+					send(AgentStreamEvent{Done: true, Err: err.Error(), unsent: text})
 					return nil
 				}
 				req.ConversationID = created.ID
@@ -396,17 +417,14 @@ func (state model) handleAgentKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			started := false
 			err := aw.StartAgentTurn(ctx, req, func(ev AgentStreamEvent) {
 				started = true
-				select {
-				case ch <- ev:
-				case <-ctx.Done():
-				}
+				send(ev)
 			})
 			if err != nil {
 				event := AgentStreamEvent{Done: true, Err: err.Error()}
 				if !started {
 					event.unsent = text
 				}
-				ch <- event
+				send(event)
 			}
 			return nil
 		})
@@ -419,6 +437,40 @@ func (state model) handleAgentKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			state.setResult(nil, state.t("The text is limited to 1 MiB"))
 		}
 		return state, nil
+	}
+}
+
+// approvalQuestion shows who asks for what, down to the exact arguments.
+func (state model) approvalQuestion(plan BusApprovalItem) *confirmState {
+	detail := []string{state.t("Function: %s", plan.App+"."+plan.Tool), state.t("Asked by: %s", emptyAs(plan.Caller, state.t("unknown")))}
+	if plan.Consequence != "" {
+		detail = append(detail, plan.Consequence)
+	}
+	if plan.Args != "" {
+		detail = append(detail, state.t("Arguments: %s", plan.Args))
+	}
+	return &confirmState{title: state.t("Allow “%s”?", short(emptyAs(plan.Summary, plan.ID))), detail: detail, action: "approval", name: plan.ID, letter: true}
+}
+
+func (q *agentQuestionModal) answered(index int) bool {
+	if strings.TrimSpace(q.Other[index]) != "" {
+		return true
+	}
+	for _, chosen := range q.Selected[index] {
+		if chosen {
+			return true
+		}
+	}
+	return false
+}
+
+// open moves to a question and stands on what was chosen there.
+func (q *agentQuestionModal) open(index int) {
+	q.QIdx, q.Cursor = index, 0
+	for option, chosen := range q.Selected[index] {
+		if chosen && !q.Record.Questions[index].MultiSelect {
+			q.Cursor = option
+		}
 	}
 }
 
@@ -445,7 +497,7 @@ func (state model) handleAgentQuestionKey(key tea.KeyMsg, aw AgentWorkspace) (te
 	}
 	switch commandKey(key).String() {
 	case "esc":
-		state.agent.question = nil
+		state.agent.question, state.agent.postponed = nil, q.Record.QuestionID
 		return state, nil
 	case "up", "k":
 		q.Cursor = max(0, q.Cursor-1)
@@ -460,15 +512,20 @@ func (state model) handleAgentQuestionKey(key tea.KeyMsg, aw AgentWorkspace) (te
 	case "o":
 		q.Typing = true
 	case "tab":
-		if q.QIdx < len(q.Record.Questions)-1 {
-			q.QIdx++
-			q.Cursor = 0
-		}
+		q.open((q.QIdx + 1) % len(q.Record.Questions))
 	case "enter":
-		if q.QIdx < len(q.Record.Questions)-1 {
-			q.QIdx++
-			q.Cursor = 0
-			return state, nil
+		if !q.answered(q.QIdx) {
+			if spec.MultiSelect || len(spec.Options) == 0 {
+				state.notice = state.t("Choose with Space, or press O for an answer of your own")
+				return state, nil
+			}
+			q.Selected[q.QIdx] = map[int]bool{q.Cursor: true}
+		}
+		for step := 1; step < len(q.Record.Questions); step++ {
+			if next := (q.QIdx + step) % len(q.Record.Questions); !q.answered(next) {
+				q.open(next)
+				return state, nil
+			}
 		}
 		answers := make(map[string][]string, len(q.Record.Questions))
 		for i, item := range q.Record.Questions {
@@ -491,9 +548,6 @@ func (state model) handleAgentQuestionKey(key tea.KeyMsg, aw AgentWorkspace) (te
 				} else {
 					vals = []string{other}
 				}
-			}
-			if len(vals) == 0 && len(item.Options) > 0 && !item.MultiSelect {
-				vals = []string{item.Options[0].Label}
 			}
 			answers[keyName] = vals
 		}
@@ -529,22 +583,26 @@ func (state model) agentView(width, height int) string {
 	if state.agent.convListOpen {
 		return state.agentConvListView(width, height)
 	}
-	provName := state.t("no provider")
-	if p, ok := state.currentAgentProvider(); ok {
-		provName = emptyAs(p.Name, p.ID)
+	chosen, style := state.agent.route, cyan
+	option, available := state.currentAgentProvider()
+	provider := emptyAs(option.Name, emptyAs(chosen.name, state.t("no provider")))
+	if !available && chosen.provider != "" {
+		provider, style = state.t("%s: not available", chosen.name), warning
 	}
-	route := []string{provName, emptyAs(state.currentAgentModel(), state.t("the provider's own model"))}
-	if effort := state.currentAgentEffort(); effort != "" {
-		route = append(route, effort)
+	route := []string{provider, emptyAs(chosen.model, state.t("the provider's own model"))}
+	if chosen.effort != "" {
+		route = append(route, chosen.effort)
 	}
 	route = append(route, state.t(state.currentAgentMode()))
 	if state.agent.catalog.SmartMemory {
 		route = append(route, "Smart Memory")
 	}
-	lines := []string{cyan.Render(consoletext.Line(strings.Join(route, " · "), innerWidth))}
-	if len(state.agent.catalog.PendingPlans) > 0 {
+	lines := []string{style.Render(consoletext.Line(strings.Join(route, " · "), innerWidth))}
+	if _, waits := state.waitingQuestion(); waits {
+		lines = append(lines, warning.Render(consoletext.Line(state.t("The agent waits for your answer · Ctrl+A opens the question"), innerWidth)))
+	} else if len(state.agent.catalog.PendingPlans) > 0 {
 		plan := state.agent.catalog.PendingPlans[0]
-		lines = append(lines, warning.Render(consoletext.Line(state.t("Asks for permission: %s · Ctrl+A allow · Ctrl+R refuse", emptyAs(plan.Summary, plan.ID)), innerWidth)))
+		lines = append(lines, warning.Render(consoletext.Line(state.t("Asks for permission: %s · Ctrl+A shows it", emptyAs(plan.Summary, plan.ID)), innerWidth)))
 	}
 	lines = append(lines, dim.Render(strings.Repeat("─", innerWidth)))
 
@@ -725,14 +783,14 @@ func mcpSettingsRows(s MCPSettingsSnapshot, language string) []mcpSettingsRow {
 	}
 	return []mcpSettingsRow{
 		{label: text("MCP port, 0 to switch off"), detail: text("Where other programs and agents reach Multidex."), current: fmt.Sprint(s.MCPPort), inputKind: inputMCPPort},
-		group("Read", "Instructions, the list of modules and their state.", s.Read, func(v *bool) MCPSettingsPatch { return MCPSettingsPatch{Read: v} }),
+		group("Read", "Instructions, sources, the list of modules and their state.", s.Read, func(v *bool) MCPSettingsPatch { return MCPSettingsPatch{Read: v} }),
 		group("Build modules", "Private workspaces, sources and builds.", s.Development, func(v *bool) MCPSettingsPatch { return MCPSettingsPatch{Development: v} }),
 		group("Call modules", "The functions that modules declare.", s.AppAPI, func(v *bool) MCPSettingsPatch { return MCPSettingsPatch{AppAPI: v} }),
 		group("See and use windows", "Reads and clicks in the open interface.", s.AppUI, func(v *bool) MCPSettingsPatch { return MCPSettingsPatch{AppUI: v} }),
 		group("Install modules", "Installs and updates modules.", s.Install, func(v *bool) MCPSettingsPatch { return MCPSettingsPatch{Install: v} }),
 		group("Main agent", "Gives tasks to the main agent.", s.MainAgent, func(v *bool) MCPSettingsPatch { return MCPSettingsPatch{MainAgent: v} }),
-		group("Control the host", "Starts, stops and configures modules.", s.HostControl, func(v *bool) MCPSettingsPatch { return MCPSettingsPatch{HostControl: v} }),
-		group("Maintenance", "Settings, updates and stopping Multidex.", s.Maintenance, func(v *bool) MCPSettingsPatch { return MCPSettingsPatch{Maintenance: v} }),
+		group("Control the host", "Settings; starts, stops and configures modules.", s.HostControl, func(v *bool) MCPSettingsPatch { return MCPSettingsPatch{HostControl: v} }),
+		group("Maintenance", "Updates, removing what is not needed and stopping Multidex.", s.Maintenance, func(v *bool) MCPSettingsPatch { return MCPSettingsPatch{Maintenance: v} }),
 		{label: text("Debug port, 0 to switch off"), detail: text("Diagnostics for developers of modules."), current: fmt.Sprint(s.DebugPort), inputKind: inputDebugPort},
 	}
 }

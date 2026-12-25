@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -151,9 +152,8 @@ func (state model) submitInput() (tea.Model, tea.Cmd) { //nolint:gocyclo
 		}
 		state.input = nil
 		workspace := state.options.Workspace
-		return state, state.command(func(ctx context.Context) tea.Msg {
-			err := workspace.InstallPackage(ctx, text)
-			return packageMsg{action: "install", name: text, err: err}
+		return state, state.install("install", text, filepath.Base(text), "", func(ctx context.Context, target string) error {
+			return workspace.InstallPackage(ctx, text, target)
 		})
 	case inputAuthor:
 		state.input = nil
@@ -168,13 +168,7 @@ func (state model) submitInput() (tea.Model, tea.Cmd) { //nolint:gocyclo
 			return state, nil
 		}
 		state.input = nil
-		sharing := state.workspace.Sharing
-		sharing.DefaultStoreURL = text
-		workspace := state.options.Workspace
-		return state, state.command(func(ctx context.Context) tea.Msg {
-			err := workspace.SaveSharingSettings(ctx, sharing)
-			return workspaceActionMsg{action: "sharing-settings", err: err}
-		})
+		return state.saveSharingSettings(SharingSettingsPatch{DefaultStoreURL: &text})
 	case inputModuleSearch:
 		state.moduleFilter = text
 		state.selected = 0

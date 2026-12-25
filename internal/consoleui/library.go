@@ -162,8 +162,8 @@ func (state model) overviewHints(module server.ModuleInfo, summary ModuleSummary
 }
 
 func (state model) statusText(module server.ModuleInfo) (string, lipgloss.Style) {
-	if module.Name == state.busyModule {
-		return state.spin() + " " + state.t(busyLabel(state.busyAction)), warning
+	if busy, waits := state.busy[module.Name]; waits {
+		return state.spin() + " " + state.t(busyLabel(busy.action)), warning
 	}
 	switch module.Status {
 	case "running":
