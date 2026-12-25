@@ -493,6 +493,12 @@ func (r *Registry) recheckCLIVersion(ctx context.Context, agent CLIAgent) string
 			continue
 		}
 		if own = claimed; claimed {
+			// The re-probe seen above may have settled just before the claim.
+			if version, ok, _ := r.binaries.confirmedVersion(r.snapshotCLIAgent(ctx, agent)); ok {
+				r.binaries.release()
+				r.binaries.pending.Done()
+				return version
+			}
 			r.startCLIRedetect(ctx, map[string]cliBinaryRecord{agent.ID: current})
 		}
 		select {
