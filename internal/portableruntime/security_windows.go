@@ -144,25 +144,28 @@ func (p privatePrincipals) rootIsPrivate(descriptor *windows.SECURITY_DESCRIPTOR
 		if isSandboxSID(entry.sid) {
 			continue
 		}
-		slot := -1
+		matched := false
 		for index, sid := range p.required() {
 			if entry.sid.Equals(sid) {
-				slot = index
+				matched = true
+				if entry.flags&windows.INHERITED_ACE != 0 {
+					return false
+				}
+				full := entry.mask&privateFileAllAccess == privateFileAllAccess || entry.mask&windows.GENERIC_ALL != 0
+				if !full {
+					return false
+				}
+				if entry.flags&windows.INHERIT_ONLY_ACE == 0 {
+					effective[index] = true
+				}
+				both := uint8(windows.OBJECT_INHERIT_ACE | windows.CONTAINER_INHERIT_ACE)
+				if entry.flags&both == both && entry.flags&windows.NO_PROPAGATE_INHERIT_ACE == 0 {
+					inherited[index] = true
+				}
 			}
 		}
-		if slot < 0 || entry.flags&windows.INHERITED_ACE != 0 {
+		if !matched {
 			return false
-		}
-		full := entry.mask&privateFileAllAccess == privateFileAllAccess || entry.mask&windows.GENERIC_ALL != 0
-		if !full {
-			return false
-		}
-		if entry.flags&windows.INHERIT_ONLY_ACE == 0 {
-			effective[slot] = true
-		}
-		both := uint8(windows.OBJECT_INHERIT_ACE | windows.CONTAINER_INHERIT_ACE)
-		if entry.flags&both == both && entry.flags&windows.NO_PROPAGATE_INHERIT_ACE == 0 {
-			inherited[slot] = true
 		}
 	}
 	for slot := range effective {

@@ -128,7 +128,7 @@ func VerifyContainerArchive(ctx context.Context, r io.Reader, imageID, target st
 	}
 	configID := "sha256:" + hashes[m.Config]
 	if configID != imageID || seen["index.json"] {
-		if err := verifyOCIImageChain(imageID, configID, target, m.Layers, hashes, sizes, jsonFiles); err != nil {
+		if err := verifyOCIImageChain(ctx, imageID, configID, target, m.Layers, hashes, sizes, jsonFiles); err != nil {
 			return err
 		}
 	}
@@ -181,9 +181,15 @@ func imageBlobPath(digest string) string {
 	}
 	return "blobs/sha256/" + strings.TrimPrefix(digest, "sha256:")
 }
-func verifyOCIImageChain(imageID, configID, target string, layers []string, hashes map[string]string, sizes map[string]int64, jsonFiles map[string][]byte) error {
+const maxOCIManifestVisits = 1024
+
+func verifyOCIImageChain(ctx context.Context, imageID, configID, target string, layers []string, hashes map[string]string, sizes map[string]int64, jsonFiles map[string][]byte) error {
 	var index imageManifest
-	if err := json.Unmarshal(jsonFiles["index.json"], &index); err != nil || index.SchemaVersion != 2 || len(index.Manifests) != 1 || index.Manifests[0].Digest != imageID {
+	if err := json.Unmarshal(jsonFiles["index.json"], &index); err != nil || index.SchemaVersion != 2 || len(index.Manifests) != 1 {
+		return errors.New("OCI image index does not select the immutable image ID")
+	}
+	// Classic Docker store identifies images by config digest; containerd store uses the index manifest digest.
+	if configID != imageID && index.Manifests[0].Digest != imageID {
 		return errors.New("OCI image index does not select the immutable image ID")
 	}
 	for key, value := range index.Manifests[0].Annotations {
@@ -191,12 +197,25 @@ func verifyOCIImageChain(imageID, configID, target string, layers []string, hash
 			return errors.New("OCI image archive contains a mutable name")
 		}
 	}
+	visited := make(map[string]bool)
+	visits := 0
 	var walk func(imageDescriptor, int) (*imageManifest, error)
 	walk = func(d imageDescriptor, depth int) (*imageManifest, error) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		visits++
+		if visits > maxOCIManifestVisits {
+			return nil, errors.New("OCI manifest graph exceeds visit limit")
+		}
 		name := imageBlobPath(d.Digest)
 		if depth > 8 || name == "" || "sha256:"+hashes[name] != d.Digest || sizes[name] != d.Size {
 			return nil, errors.New("OCI descriptor digest/size differs")
 		}
+		if visited[d.Digest] {
+			return nil, nil
+		}
+		visited[d.Digest] = true
 		var node imageManifest
 		if err := json.Unmarshal(jsonFiles[name], &node); err != nil || node.SchemaVersion != 2 {
 			return nil, errors.New("invalid OCI manifest")

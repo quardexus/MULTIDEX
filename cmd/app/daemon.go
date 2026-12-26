@@ -29,10 +29,11 @@ func startDetachedDaemon(moduleArgs []string) (int, string, error) {
 	if err := os.MkdirAll(filepath.Dir(logPath), 0o755); err != nil {
 		return 0, "", fmt.Errorf("prepare daemon log directory: %w", err)
 	}
-	// The child writes through the handle below without any size check. On
-	// Windows a log still held by a running daemon cannot move; it keeps
-	// growing until a later launch rotates it.
-	_ = hostlog.RotateIfFull(logPath)
+	// Rotate only when no daemon holds the installation lock.
+	if probe, lockErr := acquireHostInstance(workDir, false); lockErr == nil {
+		_ = probe.Close()
+		_ = hostlog.RotateIfFull(logPath)
+	}
 	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return 0, "", fmt.Errorf("open daemon log: %w", err)

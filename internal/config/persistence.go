@@ -188,9 +188,8 @@ func openSealedConfig(raw []byte) ([]byte, error) {
 	return securematerial.OpenEnvelope(raw)
 }
 
-// decodeSettings decodes one settings document strictly. A malformed
-// document contributes no field: half a config is not a config, and one of
-// those fields is the admin token.
+// decodeSettings decodes one settings document strictly. A malformed document
+// contributes no field: half a config is not a config.
 func decodeSettings(data []byte, protectedPath string) (*Config, error) {
 	cfg := Default()
 	// Tolerate a UTF-8 BOM: Windows editors and PowerShell 5.1 add one, and

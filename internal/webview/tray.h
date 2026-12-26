@@ -171,9 +171,13 @@ class native_tray final : public tray_base {
     }
     if (self) {
       if (self->taskbar_created && message == self->taskbar_created) {
+        if (self->added) {
+          Shell_NotifyIconW(NIM_DELETE, &self->icon);
+        }
         self->added = false;
-        self->add_icon();
-        self->lost_tray();
+        if (!self->add_icon()) {
+          self->lost_tray();
+        }
         return 0;
       }
       if (message == tray_message) {

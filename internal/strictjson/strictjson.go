@@ -25,6 +25,11 @@ func Check(raw []byte) error {
 	return check(raw, checkDepth, func(key string) string { return key })
 }
 
+// CheckFold refuses JSON in which a key repeats even when differing only in case.
+func CheckFold(raw []byte) error {
+	return check(raw, checkDepth, strings.ToLower)
+}
+
 // Decode reads exactly one value into dst. It refuses unknown fields and keys
 // that repeat, also in another case: encoding/json would let the last one win.
 func Decode(raw []byte, dst any) error {

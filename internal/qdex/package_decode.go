@@ -19,7 +19,7 @@ func DecodePackageManifest(raw []byte) (*ManifestDocument, error) {
 	if len(raw) == 0 || len(raw) > MaxManifestBytes {
 		return nil, errors.New("manifest size is outside limits")
 	}
-	if err := strictjson.Check(raw); err != nil {
+	if err := strictjson.CheckFold(raw); err != nil {
 		return nil, err
 	}
 	var fields map[string]json.RawMessage

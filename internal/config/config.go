@@ -50,14 +50,10 @@ type Config struct {
 	// 127.0.0.1 when OnlyLocalhost is enabled (or on managed test
 	// installations) and 0.0.0.0 otherwise.
 	MCPPort int `json:"mcp_port,omitempty"`
-	// DebugPort opens a diagnostic control port when non-zero (0 = disabled,
-	// the default). It binds 127.0.0.1 when OnlyLocalhost or DebugOnlyLocalhost
-	// is enabled (or this is a managed test installation); otherwise 0.0.0.0. It
-	// exposes full read/write access to the
-	// agent flow — version, host logs, an in-RAM flow trace, live SSE, session
-	// injection and self-update — with NO authentication, so it must only be
-	// enabled on a trusted network for live debugging. It is applied and torn
-	// down hot from settings; while off, the flow trace records nothing.
+	// DebugPort opens a diagnostic control port when non-zero (0 = disabled).
+	// It binds 127.0.0.1 when OnlyLocalhost or DebugOnlyLocalhost is enabled
+	// (or on managed test installations); otherwise 0.0.0.0. It has no
+	// authentication, so use it only on a trusted network.
 	DebugPort int `json:"debug_port,omitempty"`
 	// DebugOnlyLocalhost binds the optional diagnostic listener to 127.0.0.1.
 	// It defaults to false; the global OnlyLocalhost restriction still applies.
