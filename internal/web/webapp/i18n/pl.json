@@ -1360,6 +1360,7 @@
   "plexus.deny": "Nie zezwalaj",
   "plexus.happened": "Nastąpiło",
   "plexus.not_happened": "Nie nastąpiło",
+  "plexus.changed": "Nadawca zmienił je po wykonaniu; tego, co naprawdę zrobiono, tu nie widać.",
   "plexus.tasks_title": "Zadania grupy",
   "plexus.tasks_empty": "Zadanie przetrwa urządzenie, które nad nim pracuje: jeśli zniknie, inne kontynuuje.",
   "plexus.steps": "Kroki",

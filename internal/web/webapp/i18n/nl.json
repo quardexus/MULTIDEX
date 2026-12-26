@@ -1360,6 +1360,7 @@
   "plexus.deny": "Niet toestaan",
   "plexus.happened": "Het is gebeurd",
   "plexus.not_happened": "Niet gebeurd",
+  "plexus.changed": "De afzender heeft hem na de uitvoering gewijzigd; wat er echt is gedaan, is hier niet te zien.",
   "plexus.tasks_title": "Taken van de groep",
   "plexus.tasks_empty": "Een taak overleeft het apparaat dat eraan werkt: verdwijnt het, dan gaat een ander verder.",
   "plexus.steps": "Stappen",

@@ -1360,6 +1360,7 @@
   "plexus.deny": "Jangan izinkan",
   "plexus.happened": "Terjadi",
   "plexus.not_happened": "Tidak terjadi",
+  "plexus.changed": "Pengirim mengubahnya setelah dijalankan; yang sebenarnya dilakukan tidak ditampilkan.",
   "plexus.tasks_title": "Tugas grup",
   "plexus.tasks_empty": "Tugas bertahan lebih lama dari perangkat yang mengerjakannya: jika hilang, yang lain melanjutkan.",
   "plexus.steps": "Langkah",

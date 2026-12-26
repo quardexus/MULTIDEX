@@ -1360,6 +1360,7 @@
   "plexus.deny": "不允许",
   "plexus.happened": "已发生",
   "plexus.not_happened": "未发生",
+  "plexus.changed": "发送方在执行后更改了它；此处不显示实际执行的内容。",
   "plexus.tasks_title": "设备组的任务",
   "plexus.tasks_empty": "如果执行任务的设备消失，另一台设备会继续该任务。",
   "plexus.steps": "进度",

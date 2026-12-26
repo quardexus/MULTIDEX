@@ -1360,6 +1360,7 @@
   "plexus.deny": "İzin verme",
   "plexus.happened": "Gerçekleşti",
   "plexus.not_happened": "Gerçekleşmedi",
+  "plexus.changed": "Gönderen, yerine getirildikten sonra onu değiştirdi; gerçekte ne yapıldığı burada görünmüyor.",
   "plexus.tasks_title": "Grubun görevleri",
   "plexus.tasks_empty": "Görev, üzerinde çalışan cihazdan uzun yaşar: o kaybolursa başkası devam eder.",
   "plexus.steps": "Adımlar",

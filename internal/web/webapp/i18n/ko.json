@@ -1360,6 +1360,7 @@
   "plexus.deny": "허용 안 함",
   "plexus.happened": "실행됨",
   "plexus.not_happened": "실행되지 않음",
+  "plexus.changed": "실행된 뒤 보낸 쪽에서 내용을 바꿨습니다. 실제로 한 일은 여기에 표시되지 않습니다.",
   "plexus.tasks_title": "기기 모음의 작업",
   "plexus.tasks_empty": "작업 중인 기기가 사라지면 다른 기기가 이어서 진행합니다.",
   "plexus.steps": "단계",

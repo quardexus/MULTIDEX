@@ -1360,6 +1360,7 @@
   "plexus.deny": "Non consentire",
   "plexus.happened": "È avvenuto",
   "plexus.not_happened": "Non è avvenuto",
+  "plexus.changed": "Il mittente l’ha modificato dopo l’esecuzione; ciò che è stato fatto davvero non è mostrato.",
   "plexus.tasks_title": "Attività del gruppo",
   "plexus.tasks_empty": "Un'attività sopravvive al dispositivo che ci lavora: se scompare, continua un altro.",
   "plexus.steps": "Passi",

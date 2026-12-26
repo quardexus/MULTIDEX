@@ -1360,6 +1360,7 @@
   "plexus.deny": "Do not allow",
   "plexus.happened": "It happened",
   "plexus.not_happened": "It did not",
+  "plexus.changed": "Its sender changed it after it was carried out; what was really done is not shown.",
   "plexus.tasks_title": "Tasks of the contour",
   "plexus.tasks_empty": "A task outlives the device that works on it: if that one disappears, another goes on.",
   "plexus.steps": "Steps",

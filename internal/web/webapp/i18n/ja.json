@@ -1360,6 +1360,7 @@
   "plexus.deny": "許可しない",
   "plexus.happened": "実行された",
   "plexus.not_happened": "実行されていない",
+  "plexus.changed": "実行後に送信者が内容を変更しました。実際に行われたことはここには表示されません。",
   "plexus.tasks_title": "グループのタスク",
   "plexus.tasks_empty": "作業中のデバイスが消えても、別のデバイスがタスクを続けます。",
   "plexus.steps": "ステップ",

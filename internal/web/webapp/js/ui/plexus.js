@@ -407,7 +407,8 @@ async function manage(d, at, opener) {
 }
 
 function orderMeta(c, i) {
-  return [`${names(c).get(i.by) || '?'} → ${names(c).get(i.owner) || '?'}`, ago(i.receipt?.at || i.at), i.receipt?.error].filter(Boolean).join(' · ');
+  return [`${names(c).get(i.by) || '?'} → ${names(c).get(i.owner) || '?'}`, ago(i.receipt?.at || i.at), i.receipt?.error,
+    i.changed && t('plexus.changed', 'Its sender changed it after it was carried out; what was really done is not shown.')].filter(Boolean).join(' · ');
 }
 
 function orderRow(c, i, at, self) {
@@ -416,7 +417,7 @@ function orderRow(c, i, at, self) {
 }
 
 function decisionRow(c, i, at) {
-  const send = (path, on) => async () => { await post(at(path), { id: i.id, on }); await loadPlexus(); };
+  const send = (path, on) => async () => { await post(at(path), { id: i.id, sum: i.sum, on }); await loadPlexus(); };
   const args = JSON.stringify(i.call?.args || {}, null, 1);
   const what = row([el('span', 'plexus-call', describeCall(i.call)), chip(i.state)], orderMeta(c, i), ...(i.state === 'approval' ? [
     button(t('permissions.allow', 'Allow'), `allow-${i.id}`, send('approve', true), 'success'),

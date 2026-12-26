@@ -1360,6 +1360,7 @@
   "plexus.deny": "Não permitir",
   "plexus.happened": "Aconteceu",
   "plexus.not_happened": "Não aconteceu",
+  "plexus.changed": "O remetente alterou-a depois de executada; o que foi feito de verdade não aparece aqui.",
   "plexus.tasks_title": "Tarefas do grupo",
   "plexus.tasks_empty": "Uma tarefa sobrevive ao dispositivo que trabalha nela: se ele sumir, outro continua.",
   "plexus.steps": "Etapas",

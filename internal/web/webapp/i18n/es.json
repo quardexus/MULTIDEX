@@ -1360,6 +1360,7 @@
   "plexus.deny": "No permitir",
   "plexus.happened": "Ocurrió",
   "plexus.not_happened": "No ocurrió",
+  "plexus.changed": "El remitente la cambió después de ejecutarse; aquí no se ve lo que se hizo en realidad.",
   "plexus.tasks_title": "Tareas del grupo",
   "plexus.tasks_empty": "Una tarea sobrevive al dispositivo que trabaja en ella: si desaparece, otro continúa.",
   "plexus.steps": "Pasos",

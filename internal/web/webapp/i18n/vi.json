@@ -1360,6 +1360,7 @@
   "plexus.deny": "Không cho phép",
   "plexus.happened": "Đã xảy ra",
   "plexus.not_happened": "Không xảy ra",
+  "plexus.changed": "Người gửi đã sửa sau khi lệnh được thực hiện; việc thực sự đã làm không hiện ở đây.",
   "plexus.tasks_title": "Nhiệm vụ của nhóm",
   "plexus.tasks_empty": "Nhiệm vụ tồn tại lâu hơn thiết bị thực hiện nó: nếu thiết bị đó biến mất, thiết bị khác sẽ tiếp tục.",
   "plexus.steps": "Các bước",

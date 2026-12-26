@@ -1360,6 +1360,7 @@
   "plexus.deny": "Ne pas autoriser",
   "plexus.happened": "Cela a eu lieu",
   "plexus.not_happened": "Pas eu lieu",
+  "plexus.changed": "L’expéditeur l’a modifié après son exécution ; ce qui a réellement été fait n’est pas affiché.",
   "plexus.tasks_title": "Tâches du groupe",
   "plexus.tasks_empty": "Une tâche survit à l'appareil qui y travaille : s'il disparaît, un autre continue.",
   "plexus.steps": "Étapes",

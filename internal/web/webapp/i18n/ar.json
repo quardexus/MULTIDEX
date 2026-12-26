@@ -1360,6 +1360,7 @@
   "plexus.deny": "عدم السماح",
   "plexus.happened": "حدث",
   "plexus.not_happened": "لم يحدث",
+  "plexus.changed": "غيّره المرسِل بعد تنفيذه؛ ما نُفّذ فعلاً غير معروض هنا.",
   "plexus.tasks_title": "مهام المجموعة",
   "plexus.tasks_empty": "تبقى المهمة بعد الجهاز الذي يعمل عليها: إذا اختفى، يتابع جهاز آخر.",
   "plexus.steps": "الخطوات",

@@ -1360,6 +1360,7 @@
   "plexus.deny": "Nicht erlauben",
   "plexus.happened": "Es ist geschehen",
   "plexus.not_happened": "Nicht geschehen",
+  "plexus.changed": "Der Absender hat ihn nach der Ausführung geändert; was wirklich getan wurde, wird hier nicht gezeigt.",
   "plexus.tasks_title": "Aufgaben des Verbunds",
   "plexus.tasks_empty": "Eine Aufgabe überlebt das Gerät, das daran arbeitet: Verschwindet es, macht ein anderes weiter.",
   "plexus.steps": "Schritte",
