@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"mime"
 	"net/http"
 	"os"
@@ -135,7 +136,7 @@ func (s *Service) AttachFile(ctx context.Context, sessionID, name, mediaType str
 	// cannot exceed the quota. Unattached uploads count too and remain intact.
 	conv.fileWrites.Lock()
 	defer conv.fileWrites.Unlock()
-	files, err := s.ListFiles(sessionID)
+	files, damaged, err := s.listFiles(sessionID)
 	if err != nil {
 		return Attachment{}, err
 	}
@@ -143,7 +144,12 @@ func (s *Service) AttachFile(ctx context.Context, sessionID, name, mediaType str
 	for _, file := range files {
 		storedBytes += file.Bytes
 	}
-	if len(files) >= MaxSessionAttachments || storedBytes+value.Bytes > MaxSessionAttachmentBytes {
+	for _, id := range damaged {
+		if info, err := os.Lstat(filepath.Join(directory, id, "data")); err == nil {
+			storedBytes += info.Size()
+		}
+	}
+	if len(files)+len(damaged) >= MaxSessionAttachments || storedBytes+value.Bytes > MaxSessionAttachmentBytes {
 		return Attachment{}, &Error{Code: "too_large", Detail: "conversation attachment quota exceeded (128 files or 512 MiB); use a new conversation"}
 	}
 	if _, err := attachmentDirectoryPath(s.store.root, true, sessionID, "attachments"); err != nil {
@@ -217,31 +223,40 @@ func (s *Service) OpenFile(sessionID, id string) (Attachment, io.ReadCloser, err
 }
 
 func (s *Service) ListFiles(sessionID string) ([]Attachment, error) {
+	values, damaged, err := s.listFiles(sessionID)
+	if len(damaged) > 0 {
+		log.Printf("%d attachments of session %q have no readable record and are left out: %s", len(damaged), sessionID, strings.Join(damaged, ", "))
+	}
+	return values, err
+}
+
+func (s *Service) listFiles(sessionID string) (values []Attachment, damaged []string, err error) {
 	directory, err := s.attachmentDirectory(sessionID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if _, err := attachmentDirectoryPath(s.store.root, false, sessionID, "attachments"); err != nil {
 		if os.IsNotExist(err) {
-			return []Attachment{}, nil
+			return []Attachment{}, nil, nil
 		}
-		return nil, err
+		return nil, nil, err
 	}
 	entries, err := os.ReadDir(directory)
 	if os.IsNotExist(err) {
-		return []Attachment{}, nil
+		return []Attachment{}, nil, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	values := []Attachment{}
+	values = []Attachment{}
 	for _, entry := range entries {
 		if !attachmentID.MatchString(entry.Name()) {
 			continue
 		}
 		value, _, err := s.attachment(sessionID, entry.Name())
 		if err != nil {
-			return nil, err
+			damaged = append(damaged, entry.Name())
+			continue
 		}
 		values = append(values, value)
 	}
@@ -251,7 +266,7 @@ func (s *Service) ListFiles(sessionID string) ([]Attachment, error) {
 		}
 		return values[i].CreatedAt.Before(values[j].CreatedAt)
 	})
-	return values, nil
+	return values, damaged, nil
 }
 
 func (s *Service) ReadFile(sessionID, id string, offset, limit int) (FileWindow, error) {

@@ -97,7 +97,6 @@ func (s *Service) deliverNativeSteering(conv *conversation, run *activeTurn, sco
 			Reason: activeTurnEffortLocked, Provider: scope.route.Provider}
 	}
 	var input []inference.Message
-	cleanup := func() {}
 	var prepErr error
 	if len(turn.Steering) >= maxQueuedMessages {
 		prepErr = fmt.Errorf("this turn already accepted 32 follow-up messages")
@@ -108,10 +107,9 @@ func (s *Service) deliverNativeSteering(conv *conversation, run *activeTurn, sco
 			// in the queue/SteeringInput journal and must never be replayed as one.
 			input = append([]inference.Message{plan.Reminder}, input...)
 		}
-		input, cleanup, prepErr = s.materializeAttachmentContext(scope.ctx, conv.meta.ID, executionRoute(turn).Provider, turn.Mode,
+		input, prepErr = s.materializeAttachmentContext(scope.ctx, conv.meta.ID, executionRoute(turn).Provider, turn.Mode,
 			input)
 	}
-	defer cleanup()
 	if prepErr != nil {
 		q.Items[index].State = "failed"
 		q.Items[index].Error, _ = clipUTF8(prepErr.Error(), 1024)

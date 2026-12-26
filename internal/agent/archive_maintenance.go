@@ -11,16 +11,16 @@ import (
 	"io"
 	"log"
 	"os"
+	"path/filepath"
 	"runtime"
 	"time"
 )
 
-// StartMaintenance visits only files predating this archive owner. New calls
-// stay append-only JSONL until a later startup, including calls sealed while
-// this pass is running. One chat at a time, sealed calls are deduplicated into
-// .mdxd containers and existing .mdxz containers are converted too; a call
-// whose records do not decompose keeps the .mdxz path. No inference or
-// conversation state is changed.
+// StartMaintenance visits the files that predate this archive owner; a program
+// that keeps running comes back to its own calls (keepArchivesCompact). One chat
+// at a time, sealed calls are deduplicated into .mdxd containers and existing
+// .mdxz containers are converted too; a call whose records do not decompose
+// keeps the .mdxz path. No inference or conversation state is changed.
 func (a *callArchive) StartMaintenance(parent context.Context, sessions []string, ready <-chan struct{}) {
 	a.mu.Lock()
 	if a.closed || a.maintenanceDone != nil {
@@ -42,26 +42,66 @@ func (a *callArchive) StartMaintenance(parent context.Context, sessions []string
 				return
 			}
 		}
-		var stats archiveMaintenanceStats
-		report := func(err error) {
-			if err != nil && !errors.Is(err, context.Canceled) {
-				stats.failed++
-				if stats.failed <= 3 {
-					log.Printf("Call archive maintenance preserved original: %v", err)
-				}
-			}
-		}
-		for _, session := range sessions {
-			if ctx.Err() != nil {
-				break
-			}
-			a.maintainSession(ctx, session, cutoff, &stats, report)
-		}
-		if stats.converted != 0 || stats.compressed != 0 || stats.kept != 0 || stats.failed != 0 {
-			log.Printf("Call archive maintenance finished: converted=%d compressed=%d kept=%d known=%d preserved_after_error=%d bytes_before=%d bytes_after=%d",
-				stats.converted, stats.compressed, stats.kept, stats.known, stats.failed, stats.before, stats.after)
-		}
+		a.maintain(ctx, sessions, cutoff)
 	}()
+}
+
+func (a *callArchive) maintain(ctx context.Context, sessions []string, cutoff time.Time) {
+	var stats archiveMaintenanceStats
+	report := func(err error) {
+		if err != nil && !errors.Is(err, context.Canceled) {
+			stats.failed++
+			if stats.failed <= 3 {
+				log.Printf("Call archive maintenance preserved original: %v", err)
+			}
+		}
+	}
+	for _, session := range sessions {
+		if ctx.Err() != nil {
+			break
+		}
+		a.maintainSession(ctx, session, cutoff, &stats, report)
+	}
+	if stats.converted != 0 || stats.compressed != 0 || stats.kept != 0 || stats.failed != 0 {
+		log.Printf("Call archive maintenance finished: converted=%d compressed=%d kept=%d known=%d preserved_after_error=%d bytes_before=%d bytes_after=%d",
+			stats.converted, stats.compressed, stats.kept, stats.known, stats.failed, stats.before, stats.after)
+	}
+}
+
+var (
+	archivePassEvery = 6 * time.Hour
+	archivePassAge   = time.Hour // a call that somebody may still be looking at stays as it is
+)
+
+// keepArchivesCompact repeats the pass for the conversations that had calls since
+// the last one: a program that runs for weeks would keep every prompt twice.
+func (s *Service) keepArchivesCompact(ready <-chan struct{}) {
+	if ready != nil {
+		select {
+		case <-ready:
+		case <-s.ctx.Done():
+			return
+		}
+	}
+	for last := s.archive.openedAt; ; {
+		select {
+		case <-s.ctx.Done():
+			return
+		case <-time.After(archivePassEvery):
+		}
+		begun, sessions := time.Now(), []string{}
+		entries, _ := os.ReadDir(s.archive.root)
+		for _, entry := range entries {
+			if !entry.IsDir() || !sessionName.MatchString(entry.Name()) || s.sessionDeleted(entry.Name()) {
+				continue
+			}
+			if calls, err := os.Stat(filepath.Join(s.archive.root, entry.Name(), "calls")); err == nil && calls.ModTime().After(last) {
+				sessions = append(sessions, entry.Name())
+			}
+		}
+		s.archive.maintain(s.ctx, sessions, begun.Add(-archivePassAge))
+		last = begun.Add(-archivePassAge)
+	}
 }
 
 func syncArchiveDirectory(root *os.Root) error {

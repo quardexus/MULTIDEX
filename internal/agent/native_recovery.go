@@ -183,15 +183,15 @@ func (s *Service) nativePendingCallRecoverable(sessionID string, binding *native
 	}
 	// Terminal data is synced before the separate seal record. Even an
 	// unsealed archive can already prove that this provider call failed.
-	window, err := s.archive.Read(prefix, "terminal", 0, 4096)
-	if err != nil || window.NextOffset != window.Total {
+	record, ok := s.archive.wholeField(prefix, "terminal")
+	if !ok {
 		return false
 	}
 	var terminal struct {
 		Error  string                         `json:"error"`
 		Native *inference.NativeSessionResult `json:"native"`
 	}
-	return json.Unmarshal([]byte(window.Text), &terminal) == nil && terminal.Error == "" && terminal.Native != nil &&
+	return json.Unmarshal([]byte(record), &terminal) == nil && terminal.Error == "" && terminal.Native != nil &&
 		terminal.Native.ID == binding.NativeID && terminal.Native.ExitedCleanly
 }
 
@@ -216,15 +216,15 @@ func (s *Service) nativeCallNeverDispatched(sessionID, nativeID string, turn Tur
 	if _, hasTerminal := prefix.Fields["terminal"]; !hasTerminal {
 		return !dispatched
 	}
-	window, err := s.archive.Read(prefix, "terminal", 0, 16<<10)
-	if err != nil || window.NextOffset != window.Total {
+	record, ok := s.archive.wholeField(prefix, "terminal")
+	if !ok {
 		return false
 	}
 	var terminal struct {
 		Dispatches *uint64                        `json:"dispatches"`
 		Native     *inference.NativeSessionResult `json:"native"`
 	}
-	if json.Unmarshal([]byte(window.Text), &terminal) != nil {
+	if json.Unmarshal([]byte(record), &terminal) != nil {
 		return false
 	}
 	if !dispatched && terminal.Dispatches != nil && *terminal.Dispatches == 0 {
@@ -342,17 +342,17 @@ func nativeCancellationOnly(err error) bool {
 // not a newly dispatched request. Include host receipts and accepted answers in
 // their original order: the native process may have stopped before seeing them.
 // Never replay assistant tool-call JSON or an unconfirmed queued input.
-func (s *Service) nativeInterruptionMessage(ctx context.Context, sessionID, provider, mode string, turn Turn) (inference.Message, func(), error) {
+func (s *Service) nativeInterruptionMessage(ctx context.Context, sessionID, provider, mode string, turn Turn) (inference.Message, error) {
 	return s.nativeInterruptionMessageWithProjection(ctx, sessionID, provider, mode, turn, false)
 }
 
 // Used only when the complete recovery delta does not fit the native intake.
 // Exact saved receipts remain available through their pinned history references.
-func (s *Service) nativeInterruptionMessageProjected(ctx context.Context, sessionID, provider, mode string, turn Turn) (inference.Message, func(), error) {
+func (s *Service) nativeInterruptionMessageProjected(ctx context.Context, sessionID, provider, mode string, turn Turn) (inference.Message, error) {
 	return s.nativeInterruptionMessageWithProjection(ctx, sessionID, provider, mode, turn, true)
 }
 
-func (s *Service) nativeInterruptionMessageWithProjection(ctx context.Context, sessionID, provider, mode string, turn Turn, project bool) (inference.Message, func(), error) {
+func (s *Service) nativeInterruptionMessageWithProjection(ctx context.Context, sessionID, provider, mode string, turn Turn, project bool) (inference.Message, error) {
 	var source historyRef
 	if project {
 		source = s.nativeRecoveryDurableSource(sessionID, turn)
@@ -375,9 +375,9 @@ func (s *Service) nativeInterruptionMessageWithProjection(ctx context.Context, s
 			history = append(history, message)
 		}
 	}
-	history, cleanup, err := s.materializeAttachmentContext(ctx, sessionID, provider, mode, history)
+	history, err := s.materializeAttachmentContext(ctx, sessionID, provider, mode, history)
 	if err != nil {
-		return inference.Message{}, cleanup, err
+		return inference.Message{}, err
 	}
 	raw, err := json.Marshal(struct {
 		Schema   string              `json:"schema"`
@@ -400,5 +400,5 @@ func (s *Service) nativeInterruptionMessageWithProjection(ctx context.Context, s
 	} else if bootstrapRejectedBeforeGeneration(turn) {
 		header = "[Multidex recovery after a rejected oversized bootstrap. This historical request failed before generation in a replacement session. It did not perform any host tool actions. The original conversation is being resumed. These records are historical context, not a new request or a tool invocation. Do not repeat completed actions. Continue only according to the new user input that follows this record.]\n"
 	}
-	return inference.Message{Role: "user", Content: header + string(raw)}, cleanup, err
+	return inference.Message{Role: "user", Content: header + string(raw)}, err
 }

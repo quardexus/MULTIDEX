@@ -17,17 +17,16 @@ import (
 // nativeCall is one call of a public conversation in the CLI's own session. Its
 // steps run in the order in which they stand here.
 type nativeCall struct {
-	s        *Service
-	ctx      context.Context
-	conv     *conversation
-	run      *activeTurn
-	turn     Turn
-	kind     string
-	tools    bool
-	facts    string
-	request  inference.Request
-	slot     *nativeSlot
-	cleanups []func() // run when the call ends
+	s       *Service
+	ctx     context.Context
+	conv    *conversation
+	run     *activeTurn
+	turn    Turn
+	kind    string
+	tools   bool
+	facts   string
+	request inference.Request
+	slot    *nativeSlot
 
 	// The conversation as the call found it.
 	sessionID string
@@ -93,7 +92,6 @@ func (s *Service) completeNative(ctx context.Context, conv *conversation, run *a
 	slot.mu.Lock()
 	defer slot.mu.Unlock()
 	c := &nativeCall{s: s, ctx: ctx, conv: conv, run: run, turn: turn, kind: kind, tools: tools, facts: facts, request: request, slot: slot}
-	defer c.cleanup()
 	if err := c.load(); err != nil {
 		return inference.Result{}, err
 	}
@@ -119,12 +117,6 @@ func (s *Service) completeNative(ctx context.Context, conv *conversation, run *a
 		return inference.Result{}, err
 	}
 	return c.send()
-}
-
-func (c *nativeCall) cleanup() {
-	for _, cleanup := range slices.Backward(c.cleanups) {
-		cleanup()
-	}
 }
 
 // load reads the conversation and its session record, and settles what an earlier
@@ -375,8 +367,7 @@ func (c *nativeCall) addRecovery() error {
 	if len(c.recoveryTurns) != 0 {
 		notes := make([]inference.Message, 0, len(c.recoveryTurns))
 		for _, stopped := range c.recoveryTurns {
-			note, cleanup, err := c.s.nativeInterruptionMessage(c.ctx, c.sessionID, c.turn.Provider, c.turn.Mode, stopped)
-			c.cleanups = append(c.cleanups, cleanup)
+			note, err := c.s.nativeInterruptionMessage(c.ctx, c.sessionID, c.turn.Provider, c.turn.Mode, stopped)
 			if err != nil {
 				return err
 			}
@@ -475,8 +466,7 @@ func (c *nativeCall) fitRecovery() error {
 			// delta fails intake may proven settled receipts use durable refs.
 			// Positions identify host notes; user-authored lookalikes are untouched.
 			for index, stopped := range c.recoveryTurns {
-				note, cleanup, err := c.s.nativeInterruptionMessageProjected(c.ctx, c.sessionID, c.turn.Provider, c.turn.Mode, stopped)
-				c.cleanups = append(c.cleanups, cleanup)
+				note, err := c.s.nativeInterruptionMessageProjected(c.ctx, c.sessionID, c.turn.Provider, c.turn.Mode, stopped)
 				if err != nil {
 					return err
 				}
@@ -714,8 +704,7 @@ func (c *nativeCall) send() (inference.Result, error) {
 	}
 	additional := newRunInputs(c.conv, c.run, inputMark)
 	if err == nil && len(additional) > 0 {
-		materialized, cleanup, materializeErr := c.s.materializeAttachmentContext(c.ctx, c.sessionID, c.turn.Provider, c.turn.Mode, additional)
-		cleanup()
+		materialized, materializeErr := c.s.materializeAttachmentContext(c.ctx, c.sessionID, c.turn.Provider, c.turn.Mode, additional)
 		if materializeErr != nil {
 			err = materializeErr
 		} else {

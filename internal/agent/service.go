@@ -139,6 +139,9 @@ type Service struct {
 	behind                  sync.WaitGroup // files that only speed up the next start
 	purgeLocks              sync.Map       // root ID -> *sync.Mutex, independent from admission
 	purgeRunning            sync.WaitGroup
+
+	attachmentCopies sync.Map       // path -> attachmentCopyStamp of the copies this process wrote
+	compacting       sync.WaitGroup // keepArchivesCompact
 }
 
 func New(deps Deps) (*Service, error) {
@@ -309,6 +312,7 @@ func New(deps Deps) (*Service, error) {
 		}
 	}
 	s.archive.StartMaintenance(s.ctx, archiveSessions, deps.ArchiveMaintenanceReady)
+	s.compacting.Go(func() { s.keepArchivesCompact(deps.ArchiveMaintenanceReady) })
 	s.startSessionDeletionMaintenance(deps.ArchiveMaintenanceReady)
 	return s, nil
 }
@@ -502,6 +506,9 @@ func (s *Service) loadPrepared(conv *conversation) {
 	}
 	if err == nil {
 		s.persistHistoryBehind(conv)
+	}
+	if legacy == nil && conv.meta.Internal == nil {
+		s.behind.Go(func() { s.removeAbandonedCopies(id) })
 	}
 }
 
@@ -1241,13 +1248,10 @@ func (s *Service) generateAttempt(ctx context.Context, conv *conversation, run *
 		system += nativeQuestionSystemRules(nativeKind)
 		system += nativeCollaborationSystemRules(nativeKind)
 	}
-	var attachmentCleanup func()
-	var attachmentErr error
-	messages, attachmentCleanup, attachmentErr = s.materializeAttachmentContext(ctx, sessionID, turn.Provider, turn.Mode, messages)
+	messages, attachmentErr := s.materializeAttachmentContext(ctx, sessionID, turn.Provider, turn.Mode, messages)
 	if attachmentErr != nil {
 		return inference.Result{}, attachmentErr
 	}
-	defer attachmentCleanup()
 	// Input rules are part of the stable native root, even before the first
 	// attachment. Adding a file must append data, not rotate the native session.
 	if !internalWorker && nativeAttachmentProvider(turn.Provider) {
@@ -1682,6 +1686,7 @@ func (s *Service) Close() {
 	s.earlier.worker.Wait()
 	s.ahead.worker.Wait()
 	s.behind.Wait()
+	s.compacting.Wait()
 	s.purgeRunning.Wait()
 	if s.deletionMaintenanceDone != nil {
 		<-s.deletionMaintenanceDone

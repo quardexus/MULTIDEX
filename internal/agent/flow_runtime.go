@@ -97,6 +97,9 @@ func (s *Service) resolveNewSessionFlow(requested *FlowRef) (string, string, *Fl
 	if err != nil {
 		return "", "", nil, err
 	}
+	if s.deps.ToolMode == "" && pin.Profile.Mode != "" {
+		return s.deps.System, "", nil, nil // the host has no tools now: a plain conversation
+	}
 	if !supportedFlowMode(s.deps.ToolMode, pin.Profile.Mode) {
 		return "", "", nil, &Error{Code: "invalid", Detail: "flow profile requires an unavailable tool surface"}
 	}

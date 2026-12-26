@@ -271,9 +271,10 @@ The prompt is no longer disguised as a user-message preamble. The dispatch
 archive records its actual bytes before process start and the temporary file
 is removed after the process finishes.
 
-On first use after upgrade, only the exact untouched release default `core@1`
-in `tools/2` migrates once to `core@2` in `tools/8`. Edited profiles remain as
-saved. Existing conversations keep their embedded profile, mode and exact
+On first use after upgrade, the built-in profile `core@1` that nobody has edited
+moves once to `core@2` with the tools of the running release. Edited profiles
+remain as saved. While the host has no tools (`bus.enabled` is false), new
+conversations are plain ones and the saved profile stays. Existing conversations keep their embedded profile, mode and exact
 prompt; older tool modes need a new conversation or explicit profile update to
 gain the `tools/8` surface. Existing `tools/8` conversations receive a short live
 host notice about immutable drafts, precise simultaneous replacements and current

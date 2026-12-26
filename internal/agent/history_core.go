@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -459,12 +460,23 @@ func (s *Service) searchHistoryView(id string, scope HistoryScope, query, cursor
 			return out, &Error{Code: "invalid", Detail: "history cursor differs from requested scope"}
 		}
 	}
+	passOver := func(call string) {
+		if !slices.Contains(out.Unreadable, call) && len(out.Unreadable) < 8 {
+			out.Unreadable = append(out.Unreadable, call)
+		}
+		cursor.Index++
+		cursor.Ref, cursor.Archive = "", ""
+	}
 	for cursor.Index < len(candidates) && out.ScannedBytes < historyScanBytes && len(out.Matches) < limit {
 		candidate := candidates[cursor.Index]
 		if candidate.archive {
 			candidate, prefix, present, hydrateErr := s.hydrateHistoryArchive(candidate, cursor.Ref)
+			if hydrateErr != nil && cursorValue != "" && cursor.Ref != "" && errorCode(hydrateErr) == "invalid" {
+				return out, hydrateErr // the cursor does not fit its source
+			}
 			if hydrateErr != nil {
-				return out, hydrateErr
+				passOver(candidate.ref.Call)
+				continue
 			}
 			if !present {
 				cursor.Index++
@@ -482,6 +494,10 @@ func (s *Service) searchHistoryView(id string, scope HistoryScope, query, cursor
 			}
 			before := cursor
 			found, searchErr := s.archive.Search(prefix, candidate.ref.Field, query, cursor.Archive, 1, remaining)
+			if searchErr != nil && cursor.Archive == "" {
+				passOver(candidate.ref.Call)
+				continue
+			}
 			if searchErr != nil {
 				return out, historyError(searchErr)
 			}

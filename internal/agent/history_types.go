@@ -39,4 +39,6 @@ type HistorySearch struct {
 	NextCursor   string         `json:"next_cursor,omitempty"`
 	Complete     bool           `json:"complete"`
 	ScannedBytes int64          `json:"scanned_bytes"`
+	// Unreadable names calls whose archives could not be read and were passed over.
+	Unreadable []string `json:"unreadable_calls,omitempty"`
 }
