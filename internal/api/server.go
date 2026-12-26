@@ -989,7 +989,7 @@ func (s *Server) runStartupVerification(autostart bool) {
 			release()
 			continue
 		}
-		_ = s.validateManagedModulePayload(entry.Name())
+		_ = s.checkManagedModulePayload(entry.Name(), installer.VerifyInstalledIdentityBehind)
 		release()
 		verified++
 	}
@@ -1057,6 +1057,10 @@ func (s *Server) startupVerifyRunning() bool {
 // native process. Unsigned standalone commands retain their existing behavior,
 // while a managed package cannot silently run modified supplier payload bytes.
 func (s *Server) validateManagedModulePayload(name string) error {
+	return s.checkManagedModulePayload(name, installer.VerifyInstalledIdentity)
+}
+
+func (s *Server) checkManagedModulePayload(name string, verify func(string) (installer.SigResult, error)) error {
 	pendingRemoval, err := protectedModuleRemovalPending(s.securityDir, name)
 	if err != nil {
 		return fmt.Errorf("verify pending uninstall state for %s before launch: %w", name, err)
@@ -1103,7 +1107,7 @@ func (s *Server) validateManagedModulePayload(name string) error {
 	if !info.IsDir() {
 		return fmt.Errorf("module %s managed package is not a directory", name)
 	}
-	identity, err := installer.VerifyInstalledIdentity(installDir)
+	identity, err := verify(installDir)
 	if err != nil {
 		if s.appRegistry != nil {
 			s.appRegistry.SetSigned(name, false)

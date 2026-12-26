@@ -315,6 +315,18 @@ func verifySignatureArchiveCapturingManifest(r *zip.Reader, carrier, manifest *[
 // live files are ignored. Every path named by the signed payload map must,
 // however, still be a regular file with exactly the supplier-signed digest.
 func VerifyInstalledIdentity(installDir string) (SigResult, error) {
+	return verifyInstalledIdentity(installDir, verifyReaders())
+}
+
+// VerifyInstalledIdentityBehind is for a check nobody waits for: with all
+// readers at work, everything else on the disk took four times as long.
+func VerifyInstalledIdentityBehind(installDir string) (SigResult, error) {
+	return verifyInstalledIdentity(installDir, 2)
+}
+
+func verifyReaders() int { return min(runtime.GOMAXPROCS(0), 8) }
+
+func verifyInstalledIdentity(installDir string, readers int) (SigResult, error) {
 	rootInfo, err := os.Lstat(installDir)
 	if err != nil {
 		return SigResult{}, fmt.Errorf("inspect installed package root: %w", err)
@@ -327,10 +339,14 @@ func VerifyInstalledIdentity(installDir string) (SigResult, error) {
 		return SigResult{}, fmt.Errorf("open installed package root: %w", err)
 	}
 	defer root.Close()
-	return verifyInstalledIdentityRoot(root, filepath.Base(filepath.Clean(installDir)))
+	return verifyInstalledFiles(root, filepath.Base(filepath.Clean(installDir)), readers)
 }
 
 func verifyInstalledIdentityRoot(root *os.Root, expectedAlias string) (SigResult, error) {
+	return verifyInstalledFiles(root, expectedAlias, verifyReaders())
+}
+
+func verifyInstalledFiles(root *os.Root, expectedAlias string, workers int) (SigResult, error) {
 	raw, err := readRootRegularFileBounded(root, SignatureName, maxSignatureBytes)
 	if err != nil {
 		return SigResult{}, fmt.Errorf("read installed signature: %w", err)
@@ -419,13 +435,6 @@ func verifyInstalledIdentityRoot(root *os.Root, expectedAlias string) (SigResult
 		}
 	}
 
-	workers := runtime.GOMAXPROCS(0)
-	if workers < 1 {
-		workers = 1
-	}
-	if workers > 8 {
-		workers = 8
-	}
 	if len(names) <= 4 || workers == 1 {
 		for i := range names {
 			verifyOne(i)
