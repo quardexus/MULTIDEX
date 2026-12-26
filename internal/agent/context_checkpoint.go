@@ -26,6 +26,7 @@ const (
 	maxContextSummaryBytes     = 16 << 10
 	maxContextProtectedBytes   = 16 << 10
 	maxContextProtectedSpans   = 8
+	checkpointRecoveryAgain    = time.Minute
 )
 
 type OptimizationSpan struct {
@@ -847,6 +848,14 @@ func validateContextSummary(raw string, allowed []string) (string, error) {
 	return string(canonical), nil
 }
 
+// contextPlanAdvances: a plan that lost all its new inputs still has something new.
+func contextPlanAdvances(plan *contextPlan, base *contextCheckpointRecord) bool {
+	if base == nil {
+		return plan.ThroughTurn > 0
+	}
+	return plan.ThroughTurn > base.View.ThroughTurn || len(plan.CompactedSteps) > len(base.View.CompactedSteps) || len(plan.NewInputRefs) > 0
+}
+
 func contextBaseMatches(parent *conversation, plan *contextPlan) bool {
 	if parent.checkpoint == nil {
 		return plan.BaseID == "" && plan.BaseSHA256 == ""
@@ -979,11 +988,6 @@ func (s *Service) OptimizeContext(ctx context.Context, scope CallScope, prepared
 		failed.Reason = err.Error()
 		return failed, err
 	}
-	summary = ensureInputSummaryCites(summary, plan.NewInputRefs, plan.AllowedRefs)
-	if !inputSummaryCites(summary, plan.NewInputRefs) {
-		failed.Reason = "summary_omitted_application_input"
-		return failed, &Error{Code: "invalid_summary", Detail: failed.Reason}
-	}
 	parent, err := s.lookup(scope.SessionID)
 	if err != nil {
 		return failed, err
@@ -1003,6 +1007,13 @@ func (s *Service) OptimizeContext(ctx context.Context, scope CallScope, prepared
 		jobCopy := cloneWorkerView(job)
 		return ContextOptimizationView{RequestID: plan.Request.RequestID, State: "activated", Replayed: true, Durable: true,
 			ParentSessionID: scope.SessionID, ParentTurnID: scope.TurnID, ParentStepID: scope.StepID, Job: &jobCopy, Checkpoint: &view}, nil
+	}
+	if cited := withCitedInputs(plan, summary); cited != plan {
+		if plan = cited; !contextPlanAdvances(plan, parent.checkpoint) {
+			parent.mu.Unlock()
+			failed.Reason = "summary_omitted_application_input"
+			return failed, &Error{Code: "invalid_summary", Detail: failed.Reason}
+		}
 	}
 	if err := ctx.Err(); err != nil || !contextOwnerReadyLocked(parent, plan) {
 		parent.mu.Unlock()
@@ -1199,21 +1210,22 @@ func (s *Service) restoreContextCheckpoints() {
 	}
 }
 
-// recoverContextCheckpoint keeps a failed proof inside its own conversation.
+// recoverContextCheckpoint: a checkpoint only shortens the model input. One that
+// cannot be proven is left aside and the whole history is used; a failed read is
+// tried again later.
 func (s *Service) recoverContextCheckpoint(parent *conversation) {
 	err := s.restoreContextCheckpoint(parent)
 	parent.mu.Lock()
 	defer parent.mu.Unlock()
-	parent.checkpointRecoveryPending = false
-	if err != nil && parent.storageError == "" {
-		parent.checkpointError = "context checkpoint recovery: " + err.Error()
-		parent.storageError = parent.checkpointError
+	parent.checkpointRecoveryPending = isUnread(err) || errorCode(err) == "storage"
+	parent.checkpointRecoveryAt = time.Now().Add(checkpointRecoveryAgain)
+	if err != nil {
+		log.Printf("Context checkpoint of session %q is inactive; retaining original history: %v", parent.meta.ID, err)
 	}
 }
 
-// turnsUnavailableLocked ignores an invalid checkpoint: the turns themselves were read and saved.
-func (conv *conversation) turnsUnavailableLocked() bool {
-	return conv.storageError != "" && conv.storageError != conv.checkpointError
+func (conv *conversation) checkpointRecoveryDueLocked() bool {
+	return conv.checkpointRecoveryPending && !time.Now().Before(conv.checkpointRecoveryAt)
 }
 
 // Opening or admitting one owner proves its frozen checkpoint before it can
@@ -1226,17 +1238,17 @@ func (s *Service) ensureConversationRecovery(id string) {
 		return
 	}
 	parent.mu.Lock()
-	pending := parent.checkpointRecoveryPending
+	due := parent.checkpointRecoveryDueLocked()
 	parent.mu.Unlock()
-	if !pending {
+	if !due {
 		return
 	}
 	parent.checkpointRecoveryMu.Lock()
 	defer parent.checkpointRecoveryMu.Unlock()
 	parent.mu.Lock()
-	pending = parent.checkpointRecoveryPending
+	due = parent.checkpointRecoveryDueLocked()
 	parent.mu.Unlock()
-	if !pending {
+	if !due {
 		return
 	}
 	s.load(parent)
@@ -1251,9 +1263,9 @@ func (s *Service) ensureConversationRecovery(id string) {
 
 func (s *Service) restoreContextCheckpoint(parent *conversation) error {
 	parent.mu.Lock()
-	id, internal, mode, storageErr := parent.meta.ID, systemWorker(parent.meta), parent.meta.Mode, parent.storageError
+	id, internal, mode, storageErr, newer := parent.meta.ID, systemWorker(parent.meta), parent.meta.Mode, parent.storageError, parent.checkpoint != nil
 	parent.mu.Unlock()
-	if internal || storageErr != "" {
+	if internal || storageErr != "" || newer {
 		return nil
 	}
 	record, err := s.store.loadContextCheckpoint(id)
@@ -1276,7 +1288,7 @@ func (s *Service) restoreContextCheckpoint(parent *conversation) error {
 	if journalErr != nil {
 		return journalErr
 	}
-	if record != nil && journal.checkpointInvalidated(record.View.ID) {
+	if journal.checkpointInvalidated(record.View.ID) || pinsChangedRecord(turns, journal, record.View.Protected) {
 		// It summarized a record the agent later changed in its working history.
 		log.Printf("Context checkpoint %q in session %q is inactive because the working history changed; retaining original history", record.View.ID, id)
 		return nil
@@ -1293,8 +1305,11 @@ func (s *Service) restoreContextCheckpoint(parent *conversation) error {
 	var inputBase *contextCheckpointRecord
 	if record.View.BaseID != "" {
 		base, baseErr := s.store.loadContextCandidate(id, record.View.BaseID)
-		if baseErr != nil || base.View.SHA256 != record.View.BaseSHA256 || !compactedCoverageAdvances(base.View, record.View) {
-			return fmt.Errorf("context checkpoint %q base is unavailable", record.View.ID)
+		if baseErr != nil {
+			return fmt.Errorf("context checkpoint %q base is unavailable: %w", record.View.ID, baseErr)
+		}
+		if base.View.SHA256 != record.View.BaseSHA256 || !compactedCoverageAdvances(base.View, record.View) {
+			return fmt.Errorf("context checkpoint %q base differs", record.View.ID)
 		}
 		inputBase = base
 	}
@@ -1367,8 +1382,8 @@ func (s *Service) restoreContextCheckpoint(parent *conversation) error {
 		summary, summaryErr = validateContextSummary(record.View.Summary, allowedRefs)
 	} else {
 		summary, summaryErr = validateAliasedContextSummary(job.Result.Output, allowedRefs, record.RefAliases)
-		if summaryErr == nil {
-			summary = ensureInputSummaryCites(summary, requiredInputRefs, allowedRefs)
+		if summaryErr == nil && summary != record.View.Summary {
+			summary = withAddedCitations(summary, requiredInputRefs, allowedRefs)
 		}
 	}
 	if summaryErr != nil || summary != record.View.Summary || hashString(summary) != record.View.SummarySHA256 {
@@ -1392,8 +1407,11 @@ func (s *Service) restoreContextCheckpoint(parent *conversation) error {
 			return fmt.Errorf("context checkpoint %q source differs", record.View.ID)
 		}
 		window, readErr := s.ReadHistory(id, HistoryScope{ThroughTurn: ref.Through}, source.Ref, 0, 1)
-		if readErr != nil || window.Source.Ref != source.Ref {
-			return fmt.Errorf("context checkpoint %q source is unavailable", record.View.ID)
+		if readErr != nil {
+			return fmt.Errorf("context checkpoint %q source is unavailable: %w", record.View.ID, readErr)
+		}
+		if window.Source.Ref != source.Ref {
+			return fmt.Errorf("context checkpoint %q source differs", record.View.ID)
 		}
 	}
 	for _, span := range record.View.Protected {
@@ -1401,7 +1419,10 @@ func (s *Service) restoreContextCheckpoint(parent *conversation) error {
 			return fmt.Errorf("context checkpoint %q protected span bounds differ", record.View.ID)
 		}
 		window, readErr := s.ReadHistory(id, span.Scope, span.Source.Ref, span.Offset, int(span.NextOffset-span.Offset))
-		if readErr != nil || window.Text != span.Text || window.Source != span.Source || window.Offset != span.Offset || window.NextOffset != span.NextOffset || window.Total != span.Total {
+		if readErr != nil {
+			return fmt.Errorf("context checkpoint %q protected span is unavailable: %w", record.View.ID, readErr)
+		}
+		if window.Text != span.Text || window.Source != span.Source || window.Offset != span.Offset || window.NextOffset != span.NextOffset || window.Total != span.Total {
 			return fmt.Errorf("context checkpoint %q protected span differs", record.View.ID)
 		}
 	}

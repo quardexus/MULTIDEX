@@ -98,8 +98,7 @@ func historicalStepReplayed(turn Turn, step ToolStep, coverage []ContextCompacte
 // checkpointReplaysTurn reports whether a prior turn follows the checkpoint
 // whole, with its replayed steps, instead of being represented by it.
 func checkpointReplaysTurn(view ContextCheckpointView, previous Turn) bool {
-	archivedOld := view.ThroughTurn > 12 && previous.Number+8 <= view.ThroughTurn
-	return !archivedOld && (previous.Number > view.ThroughTurn || exactTurnInList(view.ExactTurns, previous.Number))
+	return !archivedTurn(view, previous) && (previous.Number > view.ThroughTurn || exactTurnInList(view.ExactTurns, previous.Number))
 }
 
 // placed, if any, receives where the parts of the turn went.
@@ -206,9 +205,9 @@ func attachEditTargetContext(working WorkingContext, target *EditTarget) Working
 }
 
 // assembleWorkingContextWithCheckpoint applies only a host-validated durable
-// checkpoint. All original user messages remain individual messages, exact
-// protected turns remain in their original roles, and the current tool-loop
-// suffix is rebuilt from its durable steps.
+// checkpoint. User messages remain individual messages, exact protected turns
+// remain in their original roles, and the current tool-loop suffix is rebuilt
+// from its durable steps. The oldest turns are outlined (context_archived_turn.go).
 func assembleWorkingContextWithCheckpoint(turns []Turn, current Turn, checkpoint *contextCheckpointRecord) (assembled WorkingContext) {
 	defer func() { assembled = attachTaskInstructions(assembled, taskInstructionsFor(turns, current)) }()
 	context := WorkingContext{Assembly: ContextAssembly{Strategy: "full/1"}}
@@ -240,31 +239,17 @@ func assembleWorkingContextWithCheckpoint(turns []Turn, current Turn, checkpoint
 			messages = append(messages, checkpointEvidenceMessage(checkpoint.View.ID, span))
 		}
 	}
-	// Covered successful output/tool pairs are replaced by the checkpoint. Exact
+	// Covered output and tool pairs are replaced by the checkpoint. Exact
 	// exceptions and the newer suffix remain whole after it.
 	for _, previous := range turns {
-		archivedOld := checkpoint.View.ThroughTurn > 12 && previous.Number+8 <= checkpoint.View.ThroughTurn
-		if archivedOld && previous.State != "completed" && compactedInputPresent(checkpoint.View.CompactedInputs, previous.Number) && len(orderedCheckpointInputs(previous)) == 0 {
-			continue
-		}
-		if checkpointReplaysTurn(checkpoint.View, previous) {
+		switch {
+		case archivedTurn(checkpoint.View, previous):
+			messages = appendArchivedTurn(messages, previous, current, checkpoint)
+		case checkpointReplaysTurn(checkpoint.View, previous):
 			messages = appendCheckpointExactTurnInput(messages, previous, checkpoint.View.CompactedSteps, checkpointInputMessage(previous, current, checkpoint), &context.placed)
-		} else {
-			inputMsg := checkpointInputMessage(previous, current, checkpoint)
-			if archivedOld && previous.Number > 1 && previous.FinishedAt != nil && len(previous.Attachments) == 0 && !contextInputProtected(previous, checkpoint.View.Protected) && len(inputMsg.Content) > 2048 {
-				inputMsg.Content = compactedInputMarker(compactedInputIdentity(previous))
-			}
-			messages = append(messages, inputMsg)
-			for _, input := range orderedCheckpointInputs(previous) {
-				if input.steering != nil {
-					messages = append(messages, turnUserMessage(Turn{Text: input.steering.Text, Attachments: input.steering.Attachments}))
-				} else {
-					messages = append(messages, questionContextMessage(*input.question))
-				}
-			}
-			if archivedOld && previous.State == "completed" && previous.Output != "" && len(previous.Output) <= 2048 {
-				messages = append(messages, inference.Message{Role: "assistant", Content: previous.Output})
-			}
+		default:
+			messages = append(messages, checkpointInputMessage(previous, current, checkpoint))
+			messages = appendCheckpointInputs(messages, orderedCheckpointInputs(previous))
 		}
 	}
 	// Preserve the exact last durable plan instead of relying on a summary's

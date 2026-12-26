@@ -227,7 +227,7 @@ func steerSupportedLocked(conv *conversation) bool {
 		(ownAgentTurn(conv.turns[len(conv.turns)-1]) || conv.active.nativeSteering != nil && conv.active.nativeSteering.handle != nil)
 }
 
-func (s *Service) messageQueueSession(id string, cancel bool) (*conversation, error) {
+func (s *Service) messageQueueSession(id string) (*conversation, error) {
 	conv, err := s.lookup(id)
 	if err != nil {
 		return nil, err
@@ -239,14 +239,14 @@ func (s *Service) messageQueueSession(id string, cancel bool) (*conversation, er
 	if conv.legacy != nil || conv.meta.Internal != nil {
 		return nil, &Error{Code: "read_only", Detail: "queued messages require a regular writable conversation"}
 	}
-	if conv.turnsUnavailableLocked() || !cancel && conv.storageError != "" {
+	if conv.storageError != "" {
 		return nil, &Error{Code: "storage", Detail: conv.storageError}
 	}
 	return conv, nil
 }
 
 func (s *Service) QueuedMessages(id string) (QueueView, error) {
-	conv, err := s.messageQueueSession(id, false)
+	conv, err := s.messageQueueSession(id)
 	if err != nil {
 		return QueueView{}, err
 	}
@@ -261,7 +261,7 @@ func (s *Service) QueueMessage(id string, request SendRequest) (QueueItem, error
 		return QueueItem{}, err
 	}
 	request.Fallback = cloneFallback(request.Fallback)
-	conv, err := s.messageQueueSession(id, false)
+	conv, err := s.messageQueueSession(id)
 	if err != nil {
 		return QueueItem{}, err
 	}
@@ -414,7 +414,7 @@ func (s *Service) SteerQueuedMessage(id, requestID string) (QueueItem, error) {
 }
 
 func (s *Service) changeQueuedMessage(id, requestID string, steer bool) (QueueItem, error) {
-	conv, err := s.messageQueueSession(id, !steer)
+	conv, err := s.messageQueueSession(id)
 	if err != nil {
 		return QueueItem{}, err
 	}

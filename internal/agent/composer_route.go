@@ -5,6 +5,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -81,8 +82,13 @@ func (s *Service) loadComposerRouteLocked(conv *conversation) {
 	if err == nil && (record.Schema != composerRouteSchema || record.Revision == 0 || record.Revision > 9007199254740991 || record.UpdatedAt.IsZero() || !validComposerRoute(record.ComposerRoute)) {
 		err = fmt.Errorf("invalid saved composer route")
 	}
+	if isUnread(err) {
+		conv.composerRouteLoaded, conv.composerRouteError = false, err.Error() // read again the next time
+		return
+	}
+	conv.composerRouteError = ""
 	if err != nil {
-		conv.composerRouteError = err.Error()
+		log.Printf("The saved model choice of session %q is damaged and left out: %v", conv.meta.ID, err)
 		return
 	}
 	conv.composerRoute = cloneComposerRoute(&record.ComposerRoute)
@@ -139,7 +145,7 @@ func (s *Service) SetComposerRoute(ctx context.Context, id string, update Compos
 		return ComposerRoute{}, &Error{Code: "storage", Detail: detail}
 	}
 	s.loadComposerRouteLocked(conv)
-	if conv.composerRouteError != "" {
+	if !conv.composerRouteLoaded {
 		detail := conv.composerRouteError
 		conv.mu.Unlock()
 		return ComposerRoute{}, &Error{Code: "storage", Detail: detail}
@@ -171,7 +177,7 @@ func (s *Service) SetComposerRoute(ctx context.Context, id string, update Compos
 		conv.mu.Unlock()
 		return current, &Error{Code: "storage", Detail: err.Error()}
 	}
-	conv.composerRoute = cloneComposerRoute(&next)
+	conv.composerRoute, conv.composerRouteError = cloneComposerRoute(&next), ""
 	revision := conv.revision
 	conv.mu.Unlock()
 	if s.deps.Publish != nil {

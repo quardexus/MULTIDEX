@@ -166,8 +166,23 @@ func readJSONBytes(path string) ([]byte, error) {
 	}
 	return securematerial.ReadBounded(path, maxFileBytes)
 }
+
+// unreadError: the file is there but could not be read, so its content is
+// unknown. It says nothing about damage and may pass.
+type unreadError struct{ error }
+
+func (e unreadError) Unwrap() error { return e.error }
+
+func isUnread(err error) bool {
+	var unread unreadError
+	return errors.As(err, &unread)
+}
+
 func readJSON(path string, out any) error {
 	raw, err := readJSONBytes(path)
+	if err != nil && !os.IsNotExist(err) {
+		return unreadError{err}
+	}
 	if err != nil {
 		return err
 	}

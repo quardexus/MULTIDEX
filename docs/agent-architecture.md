@@ -453,8 +453,13 @@ compression instructions.
 The original user messages, current turn, uncertain effects, file references
 and latest durable plan remain exact. Summaries replace eligible older tool and
 assistant evidence; the journal remains available through history/result reads.
-See [automatic context](../internal/agent/context_automatic.go) and
-[working context](../internal/agent/working_context.go).
+Once a checkpoint covers more than twelve turns, the turns eight or more before
+its border are outlined: long texts keep their beginning, calls that no summary
+covers are named, and each omission names the history reference that holds it.
+A checkpoint that cannot be proven after a restart is left aside and the whole
+history is used. See [automatic context](../internal/agent/context_automatic.go),
+[working context](../internal/agent/working_context.go) and
+[outlined turns](../internal/agent/context_archived_turn.go).
 
 `workers.start` defaults to a full task agent with a durable child conversation,
 the parent's pinned flow and application tools. It receives only the explicit

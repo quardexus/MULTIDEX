@@ -112,6 +112,8 @@ func (s *Service) workingHistoryLocked(conv *conversation) (*workingHistoryJourn
 				journal = &saved
 			case err == nil:
 				conv.workingError = "working history journal belongs to another chat or schema"
+			case isUnread(err):
+				return nil, &Error{Code: "storage", Detail: "read working history: " + err.Error()} // read again the next time
 			case !os.IsNotExist(err):
 				conv.workingError = "read working history: " + err.Error()
 			}
@@ -652,6 +654,22 @@ func readWorkingHistory(view workingView, value string, offset int64, limit int)
 	}
 }
 
+// pinsChangedRecord: a checkpoint keeps the exact text of a record that the agent
+// changed or removed, or of a read that copied it.
+func pinsChangedRecord(turns []Turn, journal *workingHistoryJournal, spans []ContextProtectedSpan) bool {
+	if len(spans) == 0 || len(journal.Records) == 0 {
+		return false
+	}
+	removed := workingRemovals(turns, journal)
+	for _, span := range spans {
+		key := historySourceWorkingKey(turns, span.Source)
+		if _, changed := journal.Records[key]; key != "" && (changed || removed[key]) {
+			return true
+		}
+	}
+	return false
+}
+
 type workingHistoryChange struct {
 	RequestID        string `json:"request_id"`
 	Ref              string `json:"ref"`
@@ -732,7 +750,8 @@ func (s *Service) changeWorkingHistory(scope CallScope, kind string, change work
 	checkpoint := conv.checkpoint
 	conv.mu.Unlock()
 	invalidated := ""
-	if checkpoint != nil && record.turn <= checkpoint.View.ThroughTurn && !journal.checkpointInvalidated(checkpoint.View.ID) {
+	if checkpoint != nil && !journal.checkpointInvalidated(checkpoint.View.ID) &&
+		(record.turn <= checkpoint.View.ThroughTurn || pinsChangedRecord(view.turns, journal, checkpoint.View.Protected)) {
 		journal.Checkpoints = append(journal.Checkpoints, checkpoint.View.ID)
 		invalidated = checkpoint.View.ID
 	}
