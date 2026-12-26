@@ -44,8 +44,7 @@ var localState struct {
 
 const localStateFresh = 3 * time.Second
 
-// A closed port is given up soon. A program that took the connection gets
-// longer: on a busy computer a running Ollama needs a second for its list.
+// A closed port is given up soon; on a busy computer a running Ollama needs a second for its list.
 const localAnswerTimeout = 3 * time.Second
 
 var localServerClient = &http.Client{
@@ -92,9 +91,7 @@ func ProbeLocalServers(ctx context.Context) []LocalServer {
 	return slices.Clone(localState.found)
 }
 
-// LocalServersFound returns the last known state at once, nil before the first
-// one. When it is no longer fresh a new check starts, and complete is false
-// until its answers are in.
+// LocalServersFound returns the last known state at once; complete is false while a new check runs.
 func LocalServersFound() (servers []LocalServer, complete bool) {
 	localState.Lock()
 	defer localState.Unlock()

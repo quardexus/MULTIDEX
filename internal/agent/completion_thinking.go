@@ -28,8 +28,7 @@ const (
 	thinkingSchema    = "mdx-agent-thinking/1"
 )
 
-// callThinking keeps what is known: a finished call never changes. A small file
-// beside the calls holds it, so that opening a conversation reads no archive.
+// callThinking keeps the headings of finished calls, also in a small file beside them.
 type callThinking struct {
 	mu       sync.Mutex
 	known    map[string]*sessionThinking
@@ -149,8 +148,7 @@ func (a *callArchive) saveThinking(root *os.Root, session string) {
 	}
 }
 
-// keepThinking saves behind the caller what a finished turn has told. A file
-// without a call also tells: there is nothing more to learn.
+// keepThinking saves behind the caller; always also saves an empty file: nothing is left to learn.
 func (a *callArchive) keepThinking(session string, always bool) {
 	c := &a.thinking
 	c.mu.Lock()
@@ -210,8 +208,7 @@ func (c *callThinking) stop() {
 	c.mu.Unlock()
 }
 
-// readThinking checks and lists the directory once: for every single call that
-// costs more than the reading.
+// readThinking lists the directory once: per call that costs more than the reading.
 func (a *callArchive) readThinking(session string, calls []string) {
 	fence := a.sessionMaintenanceLock(session) // no compaction and no deletion meanwhile
 	fence.Lock()
@@ -299,8 +296,7 @@ func (f *thinkingFolder) pack(number uint32) (*os.File, error) {
 	return pack, err
 }
 
-// read looks only at the end of an archive, where the terminal record of a
-// sealed call is.
+// read looks only at the end of an archive: the terminal record is there.
 func (f *thinkingFolder) read(name string) *CallThinking {
 	file, err := f.open(name)
 	if err != nil {
@@ -428,9 +424,7 @@ func (s *Service) learnThinking(session string, calls map[string]bool) <-chan st
 	return s.archive.thinking.learn(s.archive, session, unread)
 }
 
-// Thinking tells which finished calls of a snapshot have a thinking part, so
-// that the page can draw it together with the conversation. It waits for no
-// archive: a call missing in the answer has to be asked for itself.
+// Thinking tells at once which finished calls have a thinking part; a missing one is asked for itself.
 func (s *Service) Thinking(snapshot Snapshot) map[string]CallThinking {
 	calls := finishedCalls(snapshot)
 	s.learnThinking(snapshot.ID, calls)

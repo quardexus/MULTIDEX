@@ -48,9 +48,7 @@ type savedFile struct {
 	modified time.Time
 }
 
-// inspect reads a saved package with its recorded checksum once and again only
-// after one of the two files changed: a library of several hundred versions is
-// listed every few seconds. ok is false for a package without a checksum.
+// inspect reads a package with its recorded checksum again only after a change; ok is false without a checksum.
 func (s *Store) inspect(name, path string, info os.FileInfo, beside []os.DirEntry) (found inspectedArchive, ok bool, err error) {
 	at := slices.IndexFunc(beside, func(entry os.DirEntry) bool { return entry.Name() == filepath.Base(path)+".sha256" })
 	if at < 0 {

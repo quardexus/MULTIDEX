@@ -15,8 +15,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// replaceWait is how long another program, an antivirus above all, may read
-// the file: Windows refuses to replace it meanwhile.
+// replaceWait: Windows refuses to replace a file while another program, such as an antivirus, reads it.
 var replaceWait = 2 * time.Second
 
 func replace(from, to string) error {

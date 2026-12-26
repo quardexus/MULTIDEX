@@ -51,8 +51,7 @@ func Line(text string, width int) string {
 	return ansi.Truncate(result, width, "…")
 }
 
-// unseen reports a character that shows nothing itself but could reorder or
-// disguise the text around it, such as the fingerprint behind a name.
+// unseen reports a character that shows nothing but could reorder or disguise the text around it.
 func unseen(character rune) bool {
 	return unicode.IsControl(character) || unicode.Is(unicode.Bidi_Control, character) ||
 		character == '\u200b' || character == '\u2060' || character == '\ufeff'

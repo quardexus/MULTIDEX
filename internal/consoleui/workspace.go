@@ -25,8 +25,7 @@ type Workspace interface {
 	SaveSharingSettings(context.Context, SharingSettingsPatch) error
 	SetSharedApp(context.Context, string, bool) error
 	LoadRemoteCatalog(context.Context, string) ([]RemotePackage, error)
-	// The last text of the next three is the chosen way to run, empty at first:
-	// ExecutionChoiceRequiredError then offers the ways.
+	// The last text of the next three is the chosen way to run; empty asks with ExecutionChoiceRequiredError.
 	InstallRemotePackage(context.Context, RemotePackage, RemoteSourceDecision, string) error
 	InstallPackage(context.Context, string, string) error
 	TrustAndInstallPackage(context.Context, string, PackageTrust, string) error
@@ -127,8 +126,7 @@ func (err *PackageTrustRequiredError) Error() string {
 	return fmt.Sprintf("package author %q (%s) is not trusted", err.Trust.AuthorName, err.Trust.Fingerprint)
 }
 
-// ExecutionChoiceRequiredError is returned for a package that can run on this
-// computer in several ways.
+// ExecutionChoiceRequiredError: the package can run on this computer in several ways.
 type ExecutionChoiceRequiredError struct {
 	Options []ExecutionOption
 }
@@ -195,8 +193,7 @@ type HostSettings struct {
 	AdminTokenSet    bool // the network has to present it
 }
 
-// HostSettingsPatch and SharingSettingsPatch name only what the person changed:
-// the rest may have been changed in a window since the screen was read.
+// HostSettingsPatch and SharingSettingsPatch name only what was changed here: a window may have changed the rest.
 type HostSettingsPatch struct {
 	AutostartModules *bool
 	OpenBrowser      *bool

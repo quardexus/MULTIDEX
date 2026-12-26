@@ -175,9 +175,7 @@ func (s *diskStore) historyEndpoint(meta sessionMeta, name string) (Turn, error)
 	return turn, nil
 }
 
-// persistHistory runs only after a full load or durable terminal result, with
-// the write gate held and without conversation.mu: the list of all conversations
-// and whoever opens this one need that lock. Streaming never rewrites it.
+// persistHistory needs the write gate, but not conversation.mu: the list and every opening wait for that.
 func (s *Service) persistHistory(conv *conversation) {
 	conv.mu.Lock()
 	if conv.legacy != nil || conv.meta.Internal != nil || !conv.loaded || conv.storageError != "" || len(conv.turns) == 0 || conv.revision != conv.durable {

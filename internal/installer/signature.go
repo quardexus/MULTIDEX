@@ -318,8 +318,7 @@ func VerifyInstalledIdentity(installDir string) (SigResult, error) {
 	return verifyInstalledIdentity(installDir, verifyReaders())
 }
 
-// VerifyInstalledIdentityBehind is for a check nobody waits for: with all
-// readers at work, everything else on the disk took four times as long.
+// VerifyInstalledIdentityBehind is for a check nobody waits for: more readers hold up the whole disk.
 func VerifyInstalledIdentityBehind(installDir string) (SigResult, error) {
 	return verifyInstalledIdentity(installDir, 2)
 }
@@ -512,8 +511,7 @@ func verifyInstalledFiles(root *os.Root, expectedAlias string, workers int) (Sig
 	return res, nil
 }
 
-// signedFolders opens each folder of a package once for a whole check. Through
-// the root every file would open all folders of its path again and again.
+// signedFolders opens each folder of a package once: through the root every file would open its whole path.
 type signedFolders struct {
 	mu     sync.Mutex
 	opened map[string]*os.Root

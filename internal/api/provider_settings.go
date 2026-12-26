@@ -174,12 +174,8 @@ func (s *Server) handleAgentState(w http.ResponseWriter, r *http.Request) {
 
 	identity := s.publisherIdentity()
 
-	// The saved providers must not wait for the local servers and agents:
-	// "scanning" says that those are still being looked for, "checking" that
-	// what is known about them is being renewed. Opening the provider settings
-	// looks again for the agents absent so far (?rescan=1). Only the explicit
-	// environment refresh waits for a full re-probe with versions (?refresh=1),
-	// which also settles the versions managed turns are judged by.
+	// The saved providers wait for no search: the answer says "scanning" or "checking" instead.
+	// ?rescan=1 looks again for absent agents, only ?refresh=1 waits for a full re-probe.
 	if r.URL.Query().Get("rescan") == "1" {
 		inference.LookAgainForCLIAgents()
 	}

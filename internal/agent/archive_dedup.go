@@ -274,8 +274,7 @@ type dedupArchive struct {
 	closed   bool
 }
 
-// parseDedupArchive validates the container read from file (which the caller
-// still owns). Its packs are not open yet.
+// parseDedupArchive validates the container in file, which the caller still owns; its packs are not open yet.
 func parseDedupArchive(file *os.File) (*dedupArchive, error) {
 	info, err := file.Stat()
 	if err != nil || !info.Mode().IsRegular() || info.Size() < archiveDedupHeaderBytes+archiveDedupFooterBytes {

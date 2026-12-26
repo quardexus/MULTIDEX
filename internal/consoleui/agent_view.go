@@ -76,8 +76,7 @@ type agentState struct {
 	loaded        bool
 }
 
-// agentRoute is what the next message is sent with. It names the provider and
-// the model, so nothing takes their place when the catalogue changes.
+// agentRoute is what the next message is sent with, by name: the catalogue may change.
 type agentRoute struct {
 	provider, name, model, effort string
 	chosen                        bool // by the person or by the open conversation
@@ -176,8 +175,7 @@ func routeTo(option AgentProviderOption, chosen bool) agentRoute {
 	return route
 }
 
-// routeOf goes on with what a conversation was held with, also when its
-// provider is gone: another one is the person's choice.
+// routeOf keeps the route of a conversation even when its provider is gone: another one is the person's choice.
 func (state model) routeOf(provider, modelName, effort string) agentRoute {
 	option, available := state.provider(provider)
 	if !available {
@@ -191,8 +189,7 @@ func (state model) routeOf(provider, modelName, effort string) agentRoute {
 	return route
 }
 
-// settleRoute chooses the first route: that of the open conversation, then of
-// the newest one whose provider is here, then a provider that can chat.
+// settleRoute takes the route of the open conversation, then of the newest usable one, then a provider that can chat.
 func (state *model) settleRoute() {
 	if state.agent.route.chosen || len(state.agent.catalog.Providers) == 0 {
 		return

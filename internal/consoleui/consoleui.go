@@ -202,8 +202,7 @@ type choiceState struct {
 	run                 installRun
 }
 
-// moduleBusy is an action on its way. The host admits a start long before the
-// module works.
+// moduleBusy is an action on its way: the host admits a start long before the module works.
 type moduleBusy struct {
 	action   string
 	admitted bool
@@ -813,8 +812,7 @@ func (state *model) install(action, name, title, target string, run installRun) 
 	})
 }
 
-// clampWorkspaceSelections stays on the chosen provider; without one it starts
-// on the first that is available.
+// clampWorkspaceSelections stays on the chosen provider, or starts on the first available one.
 func (state *model) clampWorkspaceSelections(chosen string) {
 	providers := state.workspace.Providers
 	index := slices.IndexFunc(providers, func(provider Provider) bool {

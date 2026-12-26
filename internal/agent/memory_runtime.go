@@ -121,9 +121,7 @@ func memoryOperationTerminal(state string) bool {
 	}
 }
 
-// initializeLocked reads every saved operation. The page asks for the memory
-// of each opened conversation, so a start that fails after a long read is not
-// repeated for every question.
+// initializeLocked reads every saved operation; a long read that failed is not repeated for every question.
 func (r *memoryRuntime) initializeLocked() error {
 	if r.initialized {
 		return nil

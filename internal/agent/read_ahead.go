@@ -16,16 +16,13 @@ const (
 	readAheadReaders = 2               // more of them hold up everything else on the disk
 )
 
-// Shown prepares behind the caller the conversations of a list: one of them is
-// opened next.
+// Shown prepares behind the caller the conversations of a list: one of them is opened next.
 func (s *Service) Shown(ids []string) {
 	s.ahead.add(ids[:min(len(ids), readAheadFirst)], func(id string) { s.readAhead(id, readAheadReaders) })
 	s.earlier.add(ids, s.learnEarlierThinking)
 }
 
-// readAhead reads what the first opening of a conversation needs, and forgets
-// it. A file that was not read lately takes some twenty milliseconds, and an
-// opening asks for ten of them one after another.
+// readAhead reads and forgets the files that an opening asks for one by one, some 20 ms each when cold.
 func (s *Service) readAhead(id string, readers int) {
 	conv := s.peek(id)
 	if conv == nil {

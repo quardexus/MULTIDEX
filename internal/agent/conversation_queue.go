@@ -8,8 +8,7 @@ import (
 	"time"
 )
 
-// conversationQueue is work behind the callers, one conversation after another.
-// What a list showed last is wanted first.
+// conversationQueue is work behind the callers, one conversation at a time, the last listed first.
 type conversationQueue struct {
 	again   time.Duration // zero: every conversation once
 	mu      sync.Mutex

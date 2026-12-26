@@ -52,9 +52,7 @@ func (program terminalProgram) Run() error {
 	return program.ExecCommand.Run()
 }
 
-// NotifyContext is signal.NotifyContext for a host with this console. Ctrl+C
-// goes to every program of the terminal: typed for a module that owns it, it
-// must not end the host.
+// NotifyContext is signal.NotifyContext, but Ctrl+C typed for a module that owns the terminal does not end the host.
 func NotifyContext(parent context.Context) (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancel(parent)
 	signals := make(chan os.Signal, 1)

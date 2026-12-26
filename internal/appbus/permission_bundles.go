@@ -91,8 +91,7 @@ func (b *Bus) permissionView(fn func(*Registry, map[string]bool, PermissionIdent
 
 func (b *Bus) PermissionBundles() []PermissionBundle { return b.permissionBundles(true) }
 
-// PendingBundles are the same bundles without revisions: a list only counts
-// their items, and a revision covers every contract an application may call.
+// PendingBundles are the same bundles without revisions: a list only counts their items.
 func (b *Bus) PendingBundles() []PermissionBundle { return b.permissionBundles(false) }
 
 func (b *Bus) permissionBundles(revisions bool) []PermissionBundle {

@@ -186,9 +186,7 @@ func cliDetection() map[string]CLIAgent {
 
 const cliLookFresh = 3 * time.Second
 
-// LookAgainForCLIAgents searches for the agents that were absent last time, so
-// that a CLI installed mid-run appears. Nobody waits for it: listing the
-// folders of PATH takes seconds while the disk is busy.
+// LookAgainForCLIAgents searches behind the caller for agents absent last time: one may have been installed since.
 func LookAgainForCLIAgents() {
 	cliDetectMu.Lock()
 	defer cliDetectMu.Unlock()

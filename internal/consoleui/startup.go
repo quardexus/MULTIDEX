@@ -359,8 +359,7 @@ type terminalLogWriter struct {
 	sink  io.Writer
 }
 
-// Write never waits for the screen. While a module owns the terminal nobody
-// reads its messages, and everything in the host writes through this log.
+// Write never waits for the screen: while a module owns the terminal nobody reads it.
 func (writer *terminalLogWriter) Write(p []byte) (int, error) {
 	writer.mu.Lock()
 	defer writer.mu.Unlock()

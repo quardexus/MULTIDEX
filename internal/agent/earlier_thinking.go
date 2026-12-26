@@ -5,8 +5,7 @@ package agent
 
 import "os"
 
-// learnEarlierThinking reads what the headings of an earlier version need: it
-// kept nothing beside the conversation. Once it is there, this costs nothing.
+// learnEarlierThinking reads once what an earlier version did not keep for the headings.
 func (s *Service) learnEarlierThinking(id string) {
 	if _, err := os.Lstat(s.archive.thinkingFile(id)); err == nil {
 		return

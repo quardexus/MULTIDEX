@@ -1630,8 +1630,7 @@ func (s *Server) handleRevokeAppFrameCapability(w http.ResponseWriter, r *http.R
 	jsonOK(w, map[string]interface{}{"ok": true, "revoked": revoked})
 }
 
-// installedRevision is the binding of a module as long as its signature file
-// stays the same: an update puts a new file there.
+// installedRevision is the binding of a module; it holds while its signature file stays the same.
 type installedRevision struct {
 	size     int64
 	modified time.Time

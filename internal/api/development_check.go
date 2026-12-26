@@ -26,9 +26,7 @@ var (
 	developmentCheckPatience = 500 * time.Millisecond
 )
 
-// developmentCheck looks for saved MCP requests that cannot be opened here.
-// There are thousands of files and the system opens each one, so the state of
-// the protected files waits for it only shortly.
+// developmentCheck looks for saved MCP requests that cannot be opened here: thousands of files, so nobody waits long.
 type developmentCheck struct {
 	mu      sync.Mutex
 	opened  map[string]developmentRecordState // readable ones, not opened again until they change
@@ -41,9 +39,7 @@ type developmentRecordState struct {
 	modified time.Time
 }
 
-// lockedDevelopmentRecords counts the saved MCP development operations whose
-// continuation tokens cannot be opened here (bounded). What a longer check
-// finds comes with the next answer; secret_status_changed announces it.
+// lockedDevelopmentRecords counts them; what a longer check finds is announced by secret_status_changed.
 func (s *Server) lockedDevelopmentRecords() securematerial.LockedSecrets {
 	c := &s.developmentCheck
 	for late := time.After(developmentCheckPatience); ; {

@@ -200,8 +200,7 @@ func (steering *claudeNativeSteering) observe(line []byte) error {
 				}
 			}
 			if failure == nil {
-				// Claude takes an input in between two steps and answers it with
-				// the running one: the only result names the first of them.
+				// Claude answers an input taken between two steps with the running answer; its result names only the first.
 				for index+1 < len(steering.inputs) && steering.inputs[index+1].acknowledged {
 					index++
 				}
