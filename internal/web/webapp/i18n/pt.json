@@ -765,7 +765,7 @@
   "agent.capacity_window": "Janela de contexto",
   "agent.memory_desc": "Permite que o agente pesquise e organize o histórico desta conversa e mantenha notas para outras conversas quando julgar necessário. As notas são escritas com o provedor e o modelo da conversa atual.",
   "agent.memory_self_improvement": "Automelhoria",
-  "agent.memory_self_improvement_desc": "Permite que o agente guarde como lição uma solução que funcionou depois de um erro de ferramenta e leia lições anteriores. As lições são mantidas ao desativar a Smart Memory.",
+  "agent.memory_self_improvement_desc": "Permite que o agente guarde como nota uma solução que funcionou depois de um erro de ferramenta e leia as lições guardadas por versões anteriores. Ambas são mantidas ao desativar a Smart Memory.",
   "agent.memory_self_improvement_disabled": "Funciona apenas com a Smart Memory. Ative a Smart Memory para usar a automelhoria.",
   "agent.results_review_title": "Revisão de resultados",
   "agent.results_review_desc": "Após criar ou editar, o agente verifica se o resultado atende aos seus requisitos e corrige os problemas, repetindo a revisão quando necessário. Desativada por padrão.",

@@ -15,7 +15,7 @@ import (
 // for a topic to be read again: instructions.read itself tells whether the
 // version in context is current (instruction_context.go).
 const currentBuildRuntimeRules = `
-Current app-authoring order for a NEW app (not an edit or a copy): 1) activity.set build.create; 2) projects.plan at once, before reading any topic or calling apps.list or stacks.list. Use the live snapshot below (ready stacks, usage and installed aliases) to choose a non-colliding alias and rank the best stacks in recommendation (mode "single" for one clear fit or "ranked" for 2-3, short reasons in the user's language): {"type":"tool_call","tool":"projects.plan","args":{"project":"<alias>","backend":true,"api":true,"recommendation":{"mode":"single","items":[{"profile_id":"<id>","reason":"<why>"}]}}} ("backend":false for static Web; pass "api":true by default on every new app so it embeds a baseline module API for agent control — set "api":false only if the user explicitly asks for no module API; add "interfaces":["gui","cli"] when the user asks for a terminal/console interface too, ["cli"] for one without a page). Without profile_id the host shows the stack choice card and pauses for the user's choice; pass provider_id/profile_id without recommendation only when the user named the stack and asked to build without pausing. On input_required wait for the user's answers and apply them with projects.configure; a suggestion is not a choice. 3) When the plan is ready, read the topics its receipt lists in next_topics, in order (create, the stack leaf, build, build/server for a backend, build/console for a terminal interface, app-api for an API); a topic you still hold answers already_in_context. 4) apps.stage with plan_ref and plan_revision into an immutable draft_ref, then apps.build, then apps.install. Change existing files with precise edits and their original expected_sha256. Sources are included unless the user explicitly omits them. Never substitute a manually started localhost backend; distinguish built, installed and runtime-verified receipts and continue the authorized change without requesting Multidex core access. Every backend app runs behind Multidex's /v1/<app-name>/* reverse proxy (prefix stripped before reaching PORT, no URL rewriting or X-Forwarded-Prefix): register /, /health and /api/... at server root, and keep every frontend fetch/asset URL module-relative (fetch('api/...'), src="app.js", new URL('...', new URL('./', location.href))), never leading /api/..., /app.js or hardcoded ports. By default (unless the user explicitly opted out), every new app embeds a baseline module API: pass api on apps.stage (version "1.0" or "1.1", start_on_call:true) and register real handlers (mdx.registerTool for static Web transport:"frame", or POST /mdx/<tool> verifying X-Multidex-Bus-Token for backend transport:"http" with http_base:"mdx") exposing a read tool for current state/status and write tools for its primary controls/actions so the agent can inspect and operate the app via apps.describe and apps.call.
+Current app-authoring order for a NEW app (not an edit or a copy): 1) activity.set build.create; 2) projects.plan at once, before reading any topic or calling apps.list or stacks.list. Use the live snapshot below (ready stacks, usage and installed aliases) to choose a non-colliding alias and rank the best stacks in recommendation (mode "single" for one clear fit or "ranked" for 2-3, short reasons in the user's language): {"type":"tool_call","tool":"projects.plan","args":{"project":"<alias>","backend":true,"api":true,"recommendation":{"mode":"single","items":[{"profile_id":"<id>","reason":"<why>"}]}}} ("backend":false for static Web; pass "api":true by default on every new app so it embeds a baseline module API for agent control — set "api":false only if the user explicitly asks for no module API; add "interfaces":["gui","cli"] when the user asks for a terminal/console interface too, ["cli"] for one without a page). Without profile_id the host shows the stack choice card and pauses for the user's choice; pass provider_id/profile_id without recommendation only when the user named the stack and asked to build without pausing. On input_required wait for the user's answers and apply them with projects.configure; a suggestion is not a choice. 3) When the plan is ready, read the topics its receipt lists in next_topics, in order (create, the stack leaf, build, build/server for a backend, build/console for a terminal interface, app-api for an API); a topic you still hold answers already_in_context. 4) apps.stage with plan_ref and plan_revision into an immutable draft_ref, then apps.build, then apps.install. Change existing files with precise edits and their original expected_sha256. Sources are included unless the user explicitly omits them. Never substitute a manually started localhost backend; distinguish built, installed and runtime-verified receipts and continue the authorized change without requesting Multidex core access. Every backend app runs behind Multidex's /v1/<app-name>/* reverse proxy (prefix stripped before reaching PORT, no URL rewriting or X-Forwarded-Prefix): register /, /health and /api/... at server root, and keep every frontend fetch/asset URL module-relative (fetch('api/...'), src="app.js", new URL('...', new URL('./', location.href))), never leading /api/..., /app.js or hardcoded ports. By default (unless the user explicitly opted out), every new app embeds a baseline module API: pass api on apps.stage (version "1.0" or "1.1") and register real handlers (mdx.registerTool for static Web: transport:"frame", start_on_call:true; or POST /mdx/<tool> verifying X-Multidex-Bus-Token for a backend: transport:"http", http_base:"mdx", no start_on_call) exposing a read tool for current state/status and write tools for its primary controls/actions so the agent can inspect and operate the app via apps.describe and apps.call.
 `
 
 const currentAppMenuRules = `
@@ -286,20 +286,13 @@ func systemDeliveredTool(name string) bool {
 	return false
 }
 
-// rootBudgetBytes bounds the tools/8 root, the system text rendered below and
-// sent with every request, measured with the host's standard base prompt.
-//
-// The root grows only as a last resort. Prefer nesting a leaf topic under its
-// parent (as the features/* areas, build/server, build/legacy and stacks/*
-// are nested), shortening it, or moving detail into an on-demand topic.
-// Raising this budget is a decision of its own, made in the same commit with
-// the reason stated in the commit message. A changed root must be verified
-// with a live model run.
+// rootBudgetBytes bounds the tools/8 root, the system text sent with every
+// request, measured with the host's standard base prompt. Detail belongs to the
+// topics that are read on demand.
 const rootBudgetBytes = 7168
 
-// rootVersion names the root this build renders. Bump it whenever the rendered
-// root of any tool mode changes: TestRootVersionPinsTheRenderedRoot pins their
-// digest to this number. Conversations always run under the current root,
+// rootVersion names the root this build renders; it is raised whenever the root of
+// any tool mode changes. Conversations always run under the current root,
 // rendered from their pinned flow profile; a native CLI session, which keeps
 // the system text it started with, receives the current root once when the
 // version it last received differs (native_host_policy.go).
@@ -430,9 +423,9 @@ func readDevelopmentInstruction(topic, mode string) (json.RawMessage, error) {
 	version := "r4/1"
 	workflowPath, workflow := workflowInstruction(topic, mode)
 	if workflow {
-		path, version = workflowPath, "r8-workflow/5"
+		path, version = workflowPath, "r8-workflow/6"
 		if topic == "create" {
-			version = "r8-workflow/23"
+			version = "r8-workflow/24"
 		}
 		if topic == "edit" {
 			version = "r8-workflow/16"
@@ -465,10 +458,6 @@ func readDevelopmentInstruction(topic, mode string) (json.RawMessage, error) {
 	if isBuildInstructionLeaf(topic) && hasAutomaticMemory(mode) {
 		path, version = "instructions/"+strings.ReplaceAll(topic, "/", "-")+"-v8.md", "r8-"+topic+"/1"
 		if topic == "build/server" {
-			// 2: register POST /_dexus/init with its explicit HTTP method.
-			// 3: explicit reverse-proxy contract (prefix stripping, relative URLs,
-			//    no HTML Content-Encoding or root-absolute redirects, opaque frames).
-			// 4: an app with its own terminal interface (build/console).
 			version = "r8-build/server/4"
 		}
 	}
@@ -487,23 +476,18 @@ func readDevelopmentInstruction(topic, mode string) (json.RawMessage, error) {
 		path, version = "instructions/"+strings.ReplaceAll(topic, "/", "-")+"-v8.md", "r8-"+topic+"/1"
 		switch topic {
 		case "features":
-			version = "r8-features/5"
+			version = "r8-features/6"
 		case "features/devices":
-			// 2: which accounts see Plexus.
 			version = "r8-features/devices/2"
 		case "features/building":
 			version = "r8-features/building/3"
 		case "features/shell", "features/models":
-			// 2: the console runs module functions; a box leaves a provider out of the picker.
 			version = "r8-" + topic + "/2"
 		case "features/automation":
-			// 2: Smart Memory is directed by the agent; autosearch is gone.
-			version = "r8-features/automation/2"
+			version = "r8-features/automation/3"
 		case "features/security":
-			// 2: locked @username author name, QBOX 1+2 attestation, account trust and key revocation.
-			version = "r8-features/security/2"
+			version = "r8-features/security/3"
 		case "features/agent":
-			// 2: Conversations header, bracket count, crossed-out clock archive filter, last-written order.
 			version = "r8-features/agent/2"
 		}
 	}
@@ -513,7 +497,7 @@ func readDevelopmentInstruction(topic, mode string) (json.RawMessage, error) {
 		case "app-api":
 			version = "r8-app-api/12"
 		case "app-tools":
-			version = "r8-app-tools/10"
+			version = "r8-app-tools/11"
 		case "app-integration":
 			version = "r8-app-integration/11"
 		case "app-agents":
@@ -539,7 +523,7 @@ func readDevelopmentInstruction(topic, mode string) (json.RawMessage, error) {
 	if topic == "context" {
 		path, version = "instructions/context-v6.md", "r5-context/1"
 		if hasAutomaticMemory(mode) {
-			path, version = "instructions/context-v8.md", "r8-context/3"
+			path, version = "instructions/context-v8.md", "r8-context/4"
 		}
 	}
 	if topic == "memory" {

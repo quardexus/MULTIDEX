@@ -765,7 +765,7 @@
   "agent.capacity_window": "Kontextfenster",
   "agent.memory_desc": "Ermöglicht dem Agenten, den Verlauf dieses Gesprächs zu durchsuchen und aufzuräumen sowie Notizen für andere Gespräche anzulegen, wenn er es für nötig hält. Notizen werden mit dem Anbieter und dem Modell des aktuellen Gesprächs erstellt.",
   "agent.memory_self_improvement": "Selbstverbesserung",
-  "agent.memory_self_improvement_desc": "Ermöglicht dem Agenten, eine Lösung, die nach einem Werkzeugfehler funktioniert hat, als Lektion zu speichern und frühere Lektionen zu lesen. Lektionen bleiben erhalten, wenn Smart Memory ausgeschaltet wird.",
+  "agent.memory_self_improvement_desc": "Ermöglicht dem Agenten, eine Lösung, die nach einem Werkzeugfehler funktioniert hat, als Notiz zu speichern und Lektionen früherer Versionen zu lesen. Beides bleibt erhalten, wenn Smart Memory ausgeschaltet wird.",
   "agent.memory_self_improvement_disabled": "Funktioniert nur mit Smart Memory. Aktivieren Sie Smart Memory, um die Selbstverbesserung zu nutzen.",
   "agent.results_review_title": "Ergebnisprüfung",
   "agent.results_review_desc": "Nach dem Erstellen oder Bearbeiten prüft der Agent das Ergebnis anhand Ihrer Anforderungen und behebt mögliche Probleme. Bei Bedarf wiederholt er die Prüfung. Standardmäßig deaktiviert.",

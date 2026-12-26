@@ -765,7 +765,7 @@
   "agent.capacity_window": "コンテキストウィンドウ",
   "agent.memory_desc": "エージェントが必要と判断したときに、この会話の履歴を検索・整理し、他の会話のためにノートを残せるようにします。ノートは現在の会話のプロバイダーとモデルで作成されます。",
   "agent.memory_self_improvement": "自動向上",
-  "agent.memory_self_improvement_desc": "ツールのエラー後にうまくいった解決策をエージェントがノウハウとして保存し、以前のノウハウを読めるようにします。Smart Memoryをオフにしてもノウハウは保持されます。",
+  "agent.memory_self_improvement_desc": "ツールのエラー後にうまくいった解決策をエージェントがメモとして保存し、以前のバージョンで保存されたノウハウを読めるようにします。Smart Memoryをオフにしても、どちらも保持されます。",
   "agent.memory_self_improvement_disabled": "Smart Memoryがオンのときだけ機能します。自動向上を使うにはSmart Memoryをオンにしてください。",
   "agent.results_review_title": "結果の確認",
   "agent.results_review_desc": "作成または編集後、エージェントは結果が要件を満たしているかを確認し、問題を修正します。必要に応じて確認を繰り返します。既定ではオフです。",

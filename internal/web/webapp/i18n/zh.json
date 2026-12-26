@@ -765,7 +765,7 @@
   "agent.capacity_window": "上下文窗口",
   "agent.memory_desc": "让智能体在认为需要时搜索和整理此对话的历史，并为其他对话记下笔记。笔记由当前对话的提供商和模型生成。",
   "agent.memory_self_improvement": "自我改进",
-  "agent.memory_self_improvement_desc": "让智能体将工具出错后有效的解决方法保存为经验，并读取之前的经验。关闭 Smart Memory 后经验仍会保留。",
+  "agent.memory_self_improvement_desc": "让智能体将工具出错后有效的解决方法保存为笔记，并读取早期版本保存的经验。关闭 Smart Memory 后两者仍会保留。",
   "agent.memory_self_improvement_disabled": "仅与 Smart Memory 一起使用。请开启 Smart Memory 以使用自我改进。",
   "agent.results_review_title": "检查结果",
   "agent.results_review_desc": "创建或编辑后，智能体会根据您的要求检查结果并修复问题，必要时重复检查。默认关闭。",

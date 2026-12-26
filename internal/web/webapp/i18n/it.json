@@ -765,7 +765,7 @@
   "agent.capacity_window": "Finestra di contesto",
   "agent.memory_desc": "Consente all’agente di cercare nella cronologia di questa conversazione e riordinarla, nonché di prendere note per altre conversazioni quando lo ritiene necessario. Le note vengono scritte con il provider e il modello della conversazione attuale.",
   "agent.memory_self_improvement": "Auto-miglioramento",
-  "agent.memory_self_improvement_desc": "Consente all’agente di salvare come lezione una soluzione che ha funzionato dopo l’errore di uno strumento e di leggere le lezioni precedenti. Le lezioni restano salvate quando Smart Memory viene disattivata.",
+  "agent.memory_self_improvement_desc": "Consente all’agente di salvare come nota una soluzione che ha funzionato dopo l’errore di uno strumento e di leggere le lezioni salvate dalle versioni precedenti. Entrambe restano salvate quando Smart Memory viene disattivata.",
   "agent.memory_self_improvement_disabled": "Funziona solo con Smart Memory. Attiva Smart Memory per usare l'auto-miglioramento.",
   "agent.results_review_title": "Verifica del risultato",
   "agent.results_review_desc": "Dopo la creazione o la modifica, l’agente verifica che il risultato soddisfi i tuoi requisiti e corregge eventuali problemi, ripetendo la verifica quando necessario. Disattivata per impostazione predefinita.",

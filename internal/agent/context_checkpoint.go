@@ -360,7 +360,7 @@ func normalizeOptimizationRequest(request OptimizationRequest) (OptimizationRequ
 	if !legacyIDPattern.MatchString(request.RequestID) || !ok || strings.TrimSpace(route) == "" ||
 		(kind != "api" && kind != "builtin" && kind != "local" && kind != "device") || !utf8.ValidString(request.Provider) || len(request.Provider) > 256 ||
 		!utf8.ValidString(request.Model) || len(request.Model) > 256 || len(request.Preserve) > maxContextProtectedSpans {
-		return OptimizationRequest{}, &Error{Code: "invalid", Detail: "context optimization requires a bounded request and api, builtin or local provider"}
+		return OptimizationRequest{}, &Error{Code: "invalid", Detail: "context optimization requires a bounded request and an api, builtin, local or device provider"}
 	}
 	for index := range request.Preserve {
 		span := &request.Preserve[index]

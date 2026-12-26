@@ -765,7 +765,7 @@
   "agent.capacity_window": "Okno kontekstu",
   "agent.memory_desc": "Pozwala agentowi przeszukiwać i porządkować historię tej rozmowy oraz prowadzić notatki dla innych rozmów, gdy uzna to za potrzebne. Notatki są tworzone przy użyciu dostawcy i modelu bieżącej rozmowy.",
   "agent.memory_self_improvement": "Samodoskonalenie",
-  "agent.memory_self_improvement_desc": "Pozwala agentowi zapisać jako lekcję rozwiązanie, które zadziałało po błędzie narzędzia, i czytać wcześniejsze lekcje. Lekcje zostają zachowane po wyłączeniu Smart Memory.",
+  "agent.memory_self_improvement_desc": "Pozwala agentowi zapisać jako notatkę rozwiązanie, które zadziałało po błędzie narzędzia, i czytać lekcje zapisane przez wcześniejsze wersje. Jedne i drugie zostają zachowane po wyłączeniu Smart Memory.",
   "agent.memory_self_improvement_disabled": "Działa tylko razem ze Smart Memory. Włącz Smart Memory, aby korzystać z samodoskonalenia.",
   "agent.results_review_title": "Sprawdzanie wyniku",
   "agent.results_review_desc": "Po utworzeniu lub edycji agent sprawdza wynik pod kątem Twoich wymagań i poprawia błędy, w razie potrzeby powtarzając sprawdzanie. Domyślnie wyłączone.",

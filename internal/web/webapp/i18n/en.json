@@ -769,7 +769,7 @@
   "agent.capacity_window": "Context window",
   "agent.memory_desc": "Lets the agent search and tidy this conversation's history and keep notes for other conversations when it decides they are needed. Notes are written with the provider and model of the current conversation.",
   "agent.memory_self_improvement": "Self-improvement",
-  "agent.memory_self_improvement_desc": "Lets the agent keep a tool fix that worked after an error as a lesson and read earlier lessons. Lessons are kept when Smart Memory is turned off.",
+  "agent.memory_self_improvement_desc": "Lets the agent keep a tool fix that worked after an error as a note and read lessons saved by earlier versions. Both are kept when Smart Memory is turned off.",
   "agent.memory_self_improvement_disabled": "Works only with Smart Memory. Turn on Smart Memory to use self-improvement.",
   "agent.results_review_title": "Results review",
   "agent.results_review_desc": "After building or editing, the agent checks the result against your requirements and fixes any issues, repeating the review when needed. Off by default.",

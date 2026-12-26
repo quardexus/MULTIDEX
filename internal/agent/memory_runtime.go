@@ -5,6 +5,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"log"
 	"sort"
 	"strings"
 	"sync"
@@ -26,6 +27,7 @@ type memoryRuntime struct {
 	ownerStores           map[AgentOwner]*MemoryStore
 	disk                  *memoryRuntimeStore
 	operations            map[string]memoryOperationRecord
+	damaged               []damagedOperation
 	done                  map[string]chan struct{}
 	closed                bool
 	operationsRetainedAt  time.Time
@@ -147,7 +149,7 @@ func (r *memoryRuntime) startLocked() error {
 	if err != nil {
 		return err
 	}
-	records, err := r.disk.scanOperations()
+	records, damaged, err := r.disk.scanOperations()
 	if err != nil {
 		return err
 	}
@@ -159,25 +161,24 @@ func (r *memoryRuntime) startLocked() error {
 		if r.sessionDeleted != nil && r.sessionDeleted(record.View.SessionID) {
 			continue
 		}
-		if _, exists := operations[record.View.ID]; exists {
-			return fmt.Errorf("duplicated memory operation identity")
-		}
 		requestKey := memoryOperationRequestKey(record.View)
-		if previous := requestKeys[requestKey]; previous != "" && previous != record.View.ID {
-			return fmt.Errorf("duplicated memory operation request identity")
+		if previous := requestKeys[requestKey]; previous != "" {
+			log.Printf("Memory operation %s is left out: %s has the same request", record.View.ID, previous)
+			damaged = append(damaged, damagedOperation{id: record.View.ID, session: record.View.SessionID})
+			continue
 		}
 		requestKeys[requestKey] = record.View.ID
 		if !memoryOperationTerminal(record.View.State) {
 			if record.View.State == "committing" && record.Prepared != nil {
+				var receipt MemoryCommitReceipt
+				var found bool
 				ownedStore, resolveErr := r.storeForSessionLocked(record.View.SessionID)
-				if resolveErr != nil {
-					return resolveErr
+				if resolveErr == nil {
+					receipt, found, resolveErr = ownedStore.ResolveCommit(record.Prepared.Commit)
 				}
-				receipt, found, resolveErr := ownedStore.ResolveCommit(record.Prepared.Commit)
 				if resolveErr != nil {
-					return resolveErr
-				}
-				if found {
+					record.View.State, record.View.Error, record.View.FinishedAt = "interrupted", "it is unknown whether the memory commit was published before the process restart: "+resolveErr.Error(), &now
+				} else if found {
 					record.View.State, record.View.Commit, record.View.Recall, record.View.FinishedAt = "completed", &receipt, cloneMemoryRecall(record.Prepared.Recall), &now
 				} else {
 					record.View.State, record.View.Error, record.View.FinishedAt = "interrupted", "memory commit has no published receipt after process restart; no provider call or commit was replayed", &now
@@ -197,7 +198,7 @@ func (r *memoryRuntime) startLocked() error {
 		done[record.View.ID] = channel
 	}
 	r.retainOperations(operations, done, now)
-	r.store, r.epoch, r.operations, r.done = store, control.Epoch, operations, done
+	r.store, r.epoch, r.operations, r.damaged, r.done = store, control.Epoch, operations, damaged, done
 	r.initialized = true
 	return nil
 }

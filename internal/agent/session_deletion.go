@@ -190,6 +190,7 @@ func (s *Service) deleteSessionLogical(id string) (SessionDeletion, error) {
 		}
 		s.ensureWorkerLedgers(owners...)
 	}
+	saved, savedErr := s.readSavedOperations()
 	defer s.lockForDeletion()()
 	result := SessionDeletion{SessionID: id, Deleted: true}
 	if s.isClosed() {
@@ -268,8 +269,11 @@ func (s *Service) deleteSessionLogical(id string) (SessionDeletion, error) {
 	if err := s.validateSessionPurge(record, settled); err != nil {
 		return SessionDeletion{}, &Error{Code: "storage", Detail: fmt.Sprintf("verify conversation data for deletion: %v", err)}
 	}
-	if err := s.prepareSessionPurge(&record); err != nil {
-		return SessionDeletion{}, &Error{Code: "storage", Detail: fmt.Sprintf("verify conversation data for deletion: %v", err)}
+	if savedErr == nil || s.memory.initialized {
+		savedErr = s.prepareSessionPurge(&record, s.memory.savedLocked(saved), false)
+	}
+	if savedErr != nil {
+		return SessionDeletion{}, &Error{Code: "storage", Detail: fmt.Sprintf("verify conversation data for deletion: %v", savedErr)}
 	}
 	for _, sessionID := range ids {
 		s.closeNativeRuntime(sessionID, "")

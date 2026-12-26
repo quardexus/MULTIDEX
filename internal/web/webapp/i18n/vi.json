@@ -765,7 +765,7 @@
   "agent.capacity_window": "Cửa sổ ngữ cảnh",
   "agent.memory_desc": "Cho phép tác nhân tìm kiếm và sắp xếp gọn lịch sử của cuộc trò chuyện này, đồng thời lưu ghi chú cho các cuộc trò chuyện khác khi thấy cần thiết. Ghi chú được viết bằng nhà cung cấp và mô hình của cuộc trò chuyện hiện tại.",
   "agent.memory_self_improvement": "Tự cải thiện",
-  "agent.memory_self_improvement_desc": "Cho phép tác nhân lưu thành bài học cách sửa đã hiệu quả sau khi công cụ gặp lỗi và đọc các bài học trước đó. Các bài học vẫn được giữ khi tắt Smart Memory.",
+  "agent.memory_self_improvement_desc": "Cho phép tác nhân lưu thành ghi chú cách sửa đã hiệu quả sau khi công cụ gặp lỗi và đọc các bài học do phiên bản trước lưu. Cả hai vẫn được giữ khi tắt Smart Memory.",
   "agent.memory_self_improvement_disabled": "Chỉ hoạt động cùng Smart Memory. Hãy bật Smart Memory để dùng tự cải thiện.",
   "agent.results_review_title": "Kiểm tra kết quả",
   "agent.results_review_desc": "Sau khi tạo hoặc chỉnh sửa, tác nhân đối chiếu kết quả với yêu cầu của bạn và khắc phục các vấn đề, lặp lại việc kiểm tra khi cần. Mặc định tắt.",

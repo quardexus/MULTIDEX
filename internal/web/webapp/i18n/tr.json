@@ -765,7 +765,7 @@
   "agent.capacity_window": "Bağlam penceresi",
   "agent.memory_desc": "Ajanın gerekli gördüğünde bu sohbetin geçmişinde arama yapmasına, geçmişi düzenlemesine ve diğer sohbetler için not tutmasına olanak tanır. Notlar mevcut sohbetin sağlayıcısı ve modeliyle yazılır.",
   "agent.memory_self_improvement": "Kendini geliştirme",
-  "agent.memory_self_improvement_desc": "Ajanın bir araç hatasından sonra işe yarayan çözümü ders olarak kaydetmesine ve önceki dersleri okumasına olanak tanır. Smart Memory kapatıldığında dersler korunur.",
+  "agent.memory_self_improvement_desc": "Ajanın bir araç hatasından sonra işe yarayan çözümü not olarak kaydetmesine ve önceki sürümlerin kaydettiği dersleri okumasına olanak tanır. Smart Memory kapatıldığında ikisi de korunur.",
   "agent.memory_self_improvement_disabled": "Yalnızca Smart Memory ile çalışır. Kendini geliştirmeyi kullanmak için Smart Memory'yi açın.",
   "agent.results_review_title": "Sonuçları gözden geçir",
   "agent.results_review_desc": "Oluşturma veya düzenleme sonrasında ajan sonucu gereksinimlerinize göre kontrol eder ve sorunları giderir; gerektiğinde kontrolü tekrarlar. Varsayılan olarak kapalıdır.",

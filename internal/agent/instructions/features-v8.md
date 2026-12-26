@@ -29,4 +29,4 @@ Use this topic to answer questions about Multidex itself: what it can do, where 
 
 ## Not available today
 
-A manual update check, automatic app updates, a beta/nightly channel choice, screens for peer pairing or trusted sources, deleting Smart Memory notes, importing CLI sessions from the AI panel, a --port launch flag, and in production builds any feature that depends on the signed-in account.
+A manual update check, automatic app updates, a beta/nightly channel choice, screens for peer pairing or trusted sources, deleting Smart Memory notes, importing CLI sessions from the AI panel, and a --port launch flag.

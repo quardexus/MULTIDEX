@@ -505,19 +505,22 @@ func (s *Service) planMemoryRegroup(ctx context.Context, store *MemoryStore, gen
 	return plan, memoryRegroupFailure{}
 }
 
-// memoryRegroupRouteFor returns the memory route of the dialog that used
-// memory last, when its provider supports memory workers.
+// memoryRegroupRouteFor returns the route of the conversation that wrote the latest
+// notes: regrouping shows them to no other provider.
 func memoryRegroupRouteFor(state memoryState) memoryRegroupRoute {
-	var best MemoryDialogState
-	for id, dialog := range state.Dialogs {
-		if id == memoryRegroupDialog || dialog.Route.Provider == "" || !supportedMemoryProvider(dialog.Route.Provider) {
-			continue
-		}
-		if dialog.UpdatedAt.After(best.UpdatedAt) || dialog.UpdatedAt.Equal(best.UpdatedAt) && dialog.ID > best.ID {
-			best = dialog
+	var best string
+	var latest uint64
+	for key, request := range state.Requests {
+		dialog, _, _ := strings.Cut(key, "\n")
+		if len(request.Notes) > 0 && dialog != memoryRegroupDialog && (request.GlobalRevision > latest || request.GlobalRevision == latest && dialog > best) {
+			best, latest = dialog, request.GlobalRevision
 		}
 	}
-	return memoryRegroupRoute{provider: best.Route.Provider, model: best.Route.Model}
+	route := state.Dialogs[best].Route
+	if !supportedMemoryProvider(route.Provider) {
+		return memoryRegroupRoute{}
+	}
+	return memoryRegroupRoute{provider: route.Provider, model: route.Model}
 }
 
 // validateMemoryRegroup checks a grouping against the folder: at most

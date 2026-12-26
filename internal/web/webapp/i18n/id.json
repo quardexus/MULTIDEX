@@ -765,7 +765,7 @@
   "agent.capacity_window": "Jendela konteks",
   "agent.memory_desc": "Memungkinkan agen mencari dan merapikan riwayat percakapan ini serta menyimpan catatan untuk percakapan lain bila agen menganggapnya perlu. Catatan ditulis menggunakan penyedia dan model percakapan saat ini.",
   "agent.memory_self_improvement": "Peningkatan diri",
-  "agent.memory_self_improvement_desc": "Memungkinkan agen menyimpan solusi yang berhasil setelah galat pada alat sebagai pelajaran dan membaca pelajaran sebelumnya. Pelajaran tetap tersimpan saat Smart Memory dimatikan.",
+  "agent.memory_self_improvement_desc": "Memungkinkan agen menyimpan solusi yang berhasil setelah galat pada alat sebagai catatan dan membaca pelajaran yang disimpan versi sebelumnya. Keduanya tetap tersimpan saat Smart Memory dimatikan.",
   "agent.memory_self_improvement_disabled": "Hanya berfungsi dengan Smart Memory. Aktifkan Smart Memory untuk memakai peningkatan diri.",
   "agent.results_review_title": "Pemeriksaan hasil",
   "agent.results_review_desc": "Setelah membuat atau mengedit, agen memeriksa hasil berdasarkan kebutuhan Anda dan memperbaiki masalah yang ditemukan, lalu mengulangi pemeriksaan jika perlu. Nonaktif secara bawaan.",

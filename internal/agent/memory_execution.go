@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -783,6 +784,21 @@ func memoryFirstNoteRequested(record memoryOperationRecord) bool {
 	return requested
 }
 
+// rememberPhrases are the ways to ask for a note, by language: the words before a
+// fact, and a statement about oneself that ends with a request to remember it.
+var rememberPhrases = []struct{ before, about, after, negations []string }{
+	{ // English
+		before: []string{"remember:", "remember that ", "remember this fact:", "remember this preference:", "remember this durable fact:", "remember this durable preference:"},
+		about:  []string{"my name is ", "call me ", "i prefer "},
+		after:  []string{"remember that", "remember this", "remember it", "remember"}, negations: []string{" not", "n't", "n’t", " never"},
+	},
+	{ // Russian
+		before: []string{"запомни:", "запомни, что ", "запомни что ", "запомни, "},
+		about:  []string{"меня зовут ", "называй меня ", "я предпочитаю "},
+		after:  []string{"запомни"}, negations: []string{" не"},
+	},
+}
+
 func memoryFirstNoteRange(record memoryOperationRecord) (int, int, bool) {
 	if !memoryFirstNoteRecord(record) || len(record.Context) > 0 || record.Source == nil || record.Source.Offset != 0 ||
 		record.Source.Source.Kind != "turn_user" || !record.Source.Source.Sealed || record.Source.Source.Completeness != "exact" {
@@ -790,29 +806,34 @@ func memoryFirstNoteRange(record memoryOperationRecord) (int, int, bool) {
 	}
 	text := strings.ToLower(record.Source.Text)
 	end := utf8.RuneCountInString(text)
-	prefixOffset := 0
-	if strings.HasPrefix(text, "please ") {
-		text, prefixOffset = text[len("please "):], len("please ")
-	}
-	for _, prefix := range []string{"remember:", "remember that ", "remember this fact:", "remember this preference:", "remember this durable fact:", "remember this durable preference:",
-		"запомни:", "запомни, что ", "запомни что ", "запомни, "} {
-		if strings.HasPrefix(text, prefix) {
-			return prefixOffset + utf8.RuneCountInString(prefix), end, true
+	request, polite := strings.CutPrefix(text, "please ")
+	offset := len(text) - len(request)
+	for _, phrases := range rememberPhrases {
+		for _, prefix := range phrases.before {
+			if strings.HasPrefix(request, prefix) {
+				return offset + utf8.RuneCountInString(prefix), end, true
+			}
 		}
 	}
-	// Recognize the reported direct name/preference form with a trailing
-	// imperative only in a complete, single-line user statement. Quoted text,
-	// indentation, negation and arbitrary trailing mentions are not commands.
-	if prefixOffset == 0 && record.Source.NextOffset == record.Source.Total && !strings.ContainsAny(text, "\r\n") &&
-		(strings.HasPrefix(text, "меня зовут ") || strings.HasPrefix(text, "называй меня ") || strings.HasPrefix(text, "я предпочитаю ")) {
-		for _, suffix := range []string{", запомни.", ", запомни!", ", запомни", " запомни.", " запомни!", " запомни"} {
-			if strings.HasSuffix(text, suffix) {
-				fact := strings.TrimSuffix(text, suffix)
-				if strings.HasSuffix(fact, " не") {
-					return 0, 0, false
-				}
-				return 0, utf8.RuneCountInString(fact), true
+	// The request at the end counts only in a complete, single-line statement.
+	// Quoted text, indentation, negation and trailing mentions are not commands.
+	if polite || record.Source.NextOffset != record.Source.Total || strings.ContainsAny(text, "\r\n") {
+		return 0, 0, false
+	}
+	said := strings.TrimSuffix(strings.TrimSuffix(text, "."), "!")
+	for _, phrases := range rememberPhrases {
+		if !slices.ContainsFunc(phrases.about, func(prefix string) bool { return strings.HasPrefix(said, prefix) }) {
+			continue
+		}
+		for _, words := range phrases.after {
+			fact, asked := strings.CutSuffix(said, " "+words)
+			if !asked {
+				continue
 			}
+			if slices.ContainsFunc(phrases.negations, func(no string) bool { return strings.HasSuffix(fact, no) }) {
+				return 0, 0, false
+			}
+			return 0, utf8.RuneCountInString(strings.TrimSuffix(fact, ",")), true
 		}
 	}
 	return 0, 0, false

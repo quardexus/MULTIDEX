@@ -765,7 +765,7 @@
   "agent.capacity_window": "Ventana de contexto",
   "agent.memory_desc": "Permite al agente buscar en el historial de esta conversación y ordenarlo, así como guardar notas para otras conversaciones cuando lo considere necesario. Las notas se escriben con el proveedor y el modelo de la conversación actual.",
   "agent.memory_self_improvement": "Automejora",
-  "agent.memory_self_improvement_desc": "Permite al agente guardar como lección una solución que funcionó tras un error de una herramienta y leer lecciones anteriores. Las lecciones se conservan al desactivar Smart Memory.",
+  "agent.memory_self_improvement_desc": "Permite al agente guardar como nota una solución que funcionó tras un error de una herramienta y leer las lecciones guardadas por versiones anteriores. Ambas se conservan al desactivar Smart Memory.",
   "agent.memory_self_improvement_disabled": "Solo funciona con Smart Memory. Activa Smart Memory para usar la automejora.",
   "agent.results_review_title": "Revisión de resultados",
   "agent.results_review_desc": "Después de crear o editar, el agente comprueba que el resultado cumpla tus requisitos y corrige los problemas, repitiendo la revisión cuando sea necesario. Desactivado de forma predeterminada.",

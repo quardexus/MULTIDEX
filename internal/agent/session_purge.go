@@ -5,8 +5,10 @@ package agent
 import (
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -183,26 +185,52 @@ func (s *diskStore) removePurgePath(base, relative string) error {
 	return securematerial.SyncDirectory(base)
 }
 
-// New deletions fence admissions and memory; resumed deletions are already
-// tombstoned, so none of their operations can start or be restored. Other
-// owners commit operation files atomically. An unavailable read defers cleanup.
-// Read operations even when memory has never been opened this process.
-// It never initializes/replays memory work just to delete its owner.
-func (s *Service) prepareSessionPurge(record *sessionDeletionRecord) error {
+// savedOperations are the memory operations on disk, damaged ones included.
+type savedOperations struct {
+	records []memoryOperationRecord
+	damaged []damagedOperation
+}
+
+// readSavedOperations reads them for a new deletion unless memory already holds
+// them; it never starts memory just to delete a conversation. An operation begins
+// only with memory started, so none is missed between this and the deletion's gate.
+func (s *Service) readSavedOperations() (saved savedOperations, err error) {
+	s.memory.mu.Lock()
+	started := s.memory.initialized
+	s.memory.mu.Unlock()
+	if !started {
+		saved.records, saved.damaged, err = s.memory.disk.scanOperations()
+	}
+	return saved, err
+}
+
+// savedLocked prefers what memory holds to what was read from the disk before.
+func (r *memoryRuntime) savedLocked(saved savedOperations) savedOperations {
+	if r.initialized {
+		saved = savedOperations{records: slices.Collect(maps.Values(r.operations)), damaged: r.damaged}
+	}
+	return saved
+}
+
+// prepareSessionPurge is called with the memory lock for a new deletion. What a
+// resumed one was doing has ended with an earlier run of Multidex.
+func (s *Service) prepareSessionPurge(record *sessionDeletionRecord, saved savedOperations, resumed bool) error {
 	targets := map[string]bool{}
 	for _, id := range record.Sessions {
 		targets[id] = true
 	}
-	operations, err := s.memory.disk.scanOperations()
-	if err != nil {
-		return err
-	}
 	purge := &sessionPurgeRecord{Operations: []string{}}
-	for _, operation := range operations {
+	for _, damaged := range saved.damaged {
+		// Text of the deleted conversation may be in a file nobody can read.
+		if damaged.session == "" || targets[damaged.session] {
+			purge.Operations = append(purge.Operations, damaged.id)
+		}
+	}
+	for _, operation := range saved.records {
 		if !targets[operation.View.SessionID] {
 			continue
 		}
-		if !memoryOperationTerminal(operation.View.State) || !operation.View.Durable {
+		if !resumed && (!memoryOperationTerminal(operation.View.State) || !operation.View.Durable) {
 			return fmt.Errorf("memory operation %s has an unfinished or unknown outcome", operation.View.ID)
 		}
 		purge.Operations = append(purge.Operations, operation.View.ID)
@@ -481,7 +509,12 @@ func (s *Service) prepareResumedSessionPurge(id string) error {
 			if err := s.validateSessionPurge(record, ended); err != nil {
 				return err
 			}
-			if err := s.prepareSessionPurge(&record); err != nil {
+			// Memory itself leaves out the operations of deleted conversations.
+			var saved savedOperations
+			if saved.records, saved.damaged, err = s.memory.disk.scanOperations(); err != nil {
+				return err
+			}
+			if err := s.prepareSessionPurge(&record, saved, true); err != nil {
 				return err
 			}
 		} else if err := s.prepareSessionMemoryDialogs(&record); err != nil {

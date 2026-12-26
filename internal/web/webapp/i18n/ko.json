@@ -765,7 +765,7 @@
   "agent.capacity_window": "컨텍스트 창",
   "agent.memory_desc": "에이전트가 필요할 때 이 대화의 기록을 검색하고 정리하며 다른 대화를 위한 메모를 저장할 수 있게 합니다. 메모는 현재 대화의 제공업체와 모델로 작성됩니다.",
   "agent.memory_self_improvement": "자기 개선",
-  "agent.memory_self_improvement_desc": "도구 오류 후에 효과가 있는 해결책을 에이전트가 노하우로 저장하고 이전 노하우를 읽을 수 있게 합니다. Smart Memory를 꺼도 노하우는 유지됩니다.",
+  "agent.memory_self_improvement_desc": "도구 오류 후에 효과가 있는 해결책을 에이전트가 메모로 저장하고 이전 버전에서 저장한 노하우를 읽을 수 있게 합니다. Smart Memory를 꺼도 둘 다 유지됩니다.",
   "agent.memory_self_improvement_disabled": "Smart Memory가 켜져 있을 때만 작동합니다. 자기 개선을 사용하려면 Smart Memory를 켜세요.",
   "agent.results_review_title": "결과 검토",
   "agent.results_review_desc": "생성 또는 편집 후 에이전트가 결과를 요구 사항과 비교하고 문제를 수정하며, 필요한 경우 검토를 반복합니다. 기본적으로 꺼져 있습니다.",

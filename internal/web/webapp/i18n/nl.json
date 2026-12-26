@@ -765,7 +765,7 @@
   "agent.capacity_window": "Contextvenster",
   "agent.memory_desc": "Laat de agent de geschiedenis van dit gesprek doorzoeken en opruimen, en notities bijhouden voor andere gesprekken wanneer hij dat nodig vindt. Notities worden geschreven met de provider en het model van het huidige gesprek.",
   "agent.memory_self_improvement": "Zelfverbetering",
-  "agent.memory_self_improvement_desc": "Laat de agent een oplossing die na een fout van een tool werkte, als les bewaren en eerdere lessen lezen. Lessen blijven bewaard als Smart Memory wordt uitgeschakeld.",
+  "agent.memory_self_improvement_desc": "Laat de agent een oplossing die na een fout van een tool werkte, als notitie bewaren en lessen van eerdere versies lezen. Beide blijven bewaard als Smart Memory wordt uitgeschakeld.",
   "agent.memory_self_improvement_disabled": "Werkt alleen met Smart Memory. Schakel Smart Memory in om zelfverbetering te gebruiken.",
   "agent.results_review_title": "Resultaat controleren",
   "agent.results_review_desc": "Na het maken of bewerken controleert de agent of het resultaat aan uw eisen voldoet en lost eventuele problemen op. De controle wordt zo nodig herhaald. Standaard uitgeschakeld.",
