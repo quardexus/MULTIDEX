@@ -1089,10 +1089,6 @@ func singleAppStorageDirectoryName(name string) string {
 	return cleaned
 }
 
-func reserveHTTPListener(host string, start, end int) (net.Listener, int, error) {
-	return reserveHTTPListenerContext(context.Background(), host, start, end)
-}
-
 func reserveHTTPListenerContext(ctx context.Context, host string, start, end int) (net.Listener, int, error) {
 	ports := make([]int, 0, max(end-start+1, 1))
 	if start == 0 && end == 0 {

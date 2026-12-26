@@ -121,17 +121,6 @@ type MemoryStore struct {
 	notesRead atomic.Int64
 }
 
-func NewMemoryStore(directory string) (*MemoryStore, error) {
-	if directory == "" {
-		return nil, fmt.Errorf("memory directory is required")
-	}
-	absolute, err := filepath.Abs(directory)
-	if err != nil {
-		return nil, err
-	}
-	return newMemoryStoreRoot(filepath.Join(absolute, "smart-memory-v1"))
-}
-
 func newMemoryStoreRoot(directory string) (*MemoryStore, error) {
 	root, err := filepath.Abs(directory)
 	if err != nil {

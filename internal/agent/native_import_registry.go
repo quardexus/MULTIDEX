@@ -314,12 +314,6 @@ func (s *Service) DiscoverNativeSessions(ctx context.Context, owner AgentOwner, 
 	return result, nil
 }
 
-// AssignNativeSource is a host operation selecting an external source for an
-// existing app owner. The app cannot choose a different owner in an import.
-func (s *Service) AssignNativeSource(ctx context.Context, sourceID string, owner AgentOwner) (NativeSourceView, error) {
-	return s.AssignNativeSourceWorkspace(ctx, sourceID, owner, "")
-}
-
 // AssignNativeSourceWorkspace allows the trusted host to supply a workspace
 // when a metadata-only provider catalog cannot report it.
 func (s *Service) AssignNativeSourceWorkspace(ctx context.Context, sourceID string, owner AgentOwner, cwd string) (NativeSourceView, error) {

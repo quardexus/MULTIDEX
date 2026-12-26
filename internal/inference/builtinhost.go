@@ -676,15 +676,8 @@ func (h *BuiltinHost) passEngineStartGate() error {
 	return nil
 }
 
-// NewBuiltinHost prepares (but does not start) a host for the given engine
-// dist directory. It fails when the directory does not look like a built
-// engine (worker bundle + wasm present).
-func NewBuiltinHost(engineDir string) (*BuiltinHost, error) {
-	return NewBuiltinHostFS(os.DirFS(engineDir), engineDir)
-}
-
-// NewBuiltinHostFS is NewBuiltinHost over any engine dist filesystem (a disk
-// directory or the dist embedded into the release binary).
+// NewBuiltinHostFS prepares, but does not start, a host for an engine: a dist on
+// disk or the one embedded into the release binary.
 func NewBuiltinHostFS(fsys fs.FS, src string) (*BuiltinHost, error) {
 	worker, err := findEngineWorkerFS(fsys, src)
 	if err != nil {
@@ -1525,13 +1518,6 @@ func (h *BuiltinHost) failPendingEpoch(epoch uint64, err error) {
 	}
 }
 
-// sendAbort never silently loses Stop just because the browser command queue
-// is momentarily full. The common path stays non-blocking; the fallback waits
-// in its own goroutine until the SSE consumer catches up.
-func (h *BuiltinHost) sendAbort(targetRequestID, suffix string) {
-	h.sendAbortEpoch(targetRequestID, suffix, h.engineEpoch.Load())
-}
-
 func (h *BuiltinHost) sendAbortEpoch(targetRequestID, suffix string, epoch uint64) {
 	payload, _ := json.Marshal(map[string]interface{}{
 		"type": "request", "requestId": targetRequestID + suffix,
@@ -2072,18 +2058,6 @@ func isHostedDownloadNetworkMessage(message string) bool {
 		}
 	}
 	return false
-}
-
-// requestRetryBusy is Request for mutable operations: the worker serializes
-// them, and short ENGINE_BUSY windows are normal right after a Stop (the
-// aborted generation is settling its current native poll) or an unload.
-// Instead of surfacing a scary transient error, wait a beat and retry until
-// the window passes.
-// Self-heal: a busy error naming an operation NOBODY awaits anymore is a
-// zombie — its abort got lost or its wllama promise wedged mid-poll — so it
-// gets re-aborted directly; otherwise the worker would stay busy forever.
-func (h *BuiltinHost) requestRetryBusy(ctx context.Context, patience time.Duration, method string, params map[string]interface{}, onEvent func(map[string]interface{})) (json.RawMessage, error) {
-	return h.requestRetryBusyForEpoch(ctx, patience, h.engineEpoch.Load(), method, params, onEvent)
 }
 
 func (h *BuiltinHost) clockNow() time.Time {

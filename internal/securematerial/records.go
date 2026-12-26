@@ -44,12 +44,6 @@ func ReadRecord(path string, maxBytes int64) ([]byte, error) {
 	return raw, nil
 }
 
-// IsSealedRecord reports whether the file content is a sealed envelope.
-func IsSealedRecord(raw []byte) bool {
-	_, ok := sealedEnvelope(raw)
-	return ok
-}
-
 // sealedEnvelope recognises exactly {"version":1,"protected":"<scheme>:..."}
 // with a known scheme; no plain record has that shape.
 func sealedEnvelope(raw []byte) (string, bool) {

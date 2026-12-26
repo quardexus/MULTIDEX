@@ -172,15 +172,6 @@ func nativeAttachmentProvider(provider string) bool {
 	return nativeKindFor(provider) != "" || provider == "cli:cursor"
 }
 
-func hasMessageAttachments(messages []inference.Message) bool {
-	for _, message := range messages {
-		if len(message.Attachments) != 0 {
-			return true
-		}
-	}
-	return false
-}
-
 // Native readers often select the document decoder by extension. Preserve a
 // bounded plain extension; image bytes determine their own canonical extension.
 func attachmentCopyName(value Attachment) string {

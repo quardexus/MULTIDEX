@@ -16,7 +16,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/quardexus/multidex/internal/qdex"
 	"io"
 	"log"
 	"mime"
@@ -41,6 +40,7 @@ import (
 	"github.com/quardexus/multidex/internal/inference"
 	"github.com/quardexus/multidex/internal/installer"
 	"github.com/quardexus/multidex/internal/qboxstore"
+	"github.com/quardexus/multidex/internal/qdex"
 	"github.com/quardexus/multidex/internal/securematerial"
 	"github.com/quardexus/multidex/internal/stackmanager"
 )
@@ -554,10 +554,6 @@ func (s *Server) enforcePackageFromApprovedSource(path, expectedSHA256 string, e
 		return actual, revErr
 	}
 	return actual, nil
-}
-
-func (s *Server) installDexPackageContext(ctx context.Context, path string) (installOutcome, error) {
-	return s.installDexPackageExpected(ctx, path, moduleInstallExpectation{})
 }
 
 func (s *Server) installDexPackageExpected(ctx context.Context, path string, expectation moduleInstallExpectation) (installOutcome, error) {
@@ -2785,12 +2781,19 @@ func (s *Server) handleUninstallModule(w http.ResponseWriter, r *http.Request) {
 			jsonOK(w, map[string]string{"message": "uninstalled"})
 			return
 		}
-		_, err = os.Lstat(filepath.Join(s.installedAppsDir(), name))
-		if deleteData || errors.Is(err, os.ErrNotExist) {
+		if deleteData {
 			// A stale registry is not authority to erase retained data. Only a
 			// live registration (with its lifecycle lease) or an existing durable
 			// uninstall intent can authorize the destructive choice.
 			jsonErr(w, "module is not registered", http.StatusNotFound)
+			return
+		}
+		if _, err := os.Lstat(filepath.Join(s.installedAppsDir(), name)); errors.Is(err, os.ErrNotExist) {
+			if _, removed := s.moduleLineages.entry(name); removed {
+				jsonOK(w, map[string]string{"message": "uninstalled"}) // a repeated request
+			} else {
+				jsonErr(w, "module is not registered", http.StatusNotFound)
+			}
 			return
 		}
 	}

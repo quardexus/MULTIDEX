@@ -79,12 +79,6 @@ func (w WorkingContext) prepend(message inference.Message) WorkingContext {
 	return w
 }
 
-// full/1 preserves the existing history byte-for-byte. This seam records how
-// input was selected; it does not estimate tokens, compact, or insert reasoning.
-func assembleWorkingContext(turns []Turn, current string) WorkingContext {
-	return assembleWorkingContextWithCheckpoint(turns, Turn{Text: current}, nil)
-}
-
 func appendHistoricalTurn(messages []inference.Message, turn Turn) []inference.Message {
 	return appendHistoricalTurnCoverage(messages, turn, nil)
 }
@@ -154,14 +148,6 @@ func appendCurrentTurn(messages []inference.Message, turn Turn) []inference.Mess
 		messages = appendSteeringAt(messages, turn, index+1)
 	}
 	return messages
-}
-
-func appendCheckpointExactTurn(messages []inference.Message, turn Turn) []inference.Message {
-	return appendCheckpointExactTurnCoverage(messages, turn, nil)
-}
-
-func appendCheckpointExactTurnCoverage(messages []inference.Message, turn Turn, coverage []ContextCompactedStep) []inference.Message {
-	return appendCheckpointExactTurnInput(messages, turn, coverage, turnUserMessage(turn), nil)
 }
 
 func appendCheckpointExactTurnInput(messages []inference.Message, turn Turn, coverage []ContextCompactedStep, input inference.Message, placed *[]placedMessage) []inference.Message {

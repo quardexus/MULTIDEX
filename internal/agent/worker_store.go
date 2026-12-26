@@ -58,8 +58,6 @@ type workerJournal struct {
 
 func (s *diskStore) workerRoot() string { return filepath.Join(s.root, "worker-jobs") }
 
-func (s *diskStore) saveWorker(record workerRecord) error { return s.saveWorkerRecord(record, false) }
-
 // saveWorkerRecord commits one job record; callers usually hold workers.mu.
 // marked says this process already created the job's marker, so an unfinished
 // state needs no marker IO and a terminal one removes it. A marker this

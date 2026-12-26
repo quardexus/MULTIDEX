@@ -157,9 +157,8 @@ Legacy `runtime.go_build` belongs to v1 and must be replaced by the new build
 provenance on v2 rebuilds.
 
 For v1, static `index` with no command/executable is portable subject to its
-declared OS restrictions. An OS-only executable map does not prove architecture.
-`SelectPackageArchiveTarget` can establish native CPU from PE/ELF/Mach-O bytes;
-unknown script/native dependencies are not silently declared cross-platform.
+declared OS restrictions. An OS-only executable map does not prove architecture,
+and unknown script/native dependencies are not silently declared cross-platform.
 Legacy installation entrypoints preserve their existing v1 behavior.
 
 Installation validates the signed snapshot, target and runtime preparation

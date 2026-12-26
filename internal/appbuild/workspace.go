@@ -139,11 +139,6 @@ func (w *Workspace) removeIncomplete(a Artifact) error {
 	return errors.Join(refErr, w.removeReservation(a.Ref))
 }
 
-func (w *Workspace) save(ctx context.Context, a Artifact) error {
-	_, err := w.saveStatus(ctx, a)
-	return err
-}
-
 // A visible write is not necessarily durable when a final directory sync failed.
 // Keep recovery trees in that case, even though publication itself succeeded.
 func (w *Workspace) saveStatus(ctx context.Context, a Artifact) (bool, error) {

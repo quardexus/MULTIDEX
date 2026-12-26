@@ -69,17 +69,6 @@ var knownCLIAgents = func() []agentkit.Definition {
 	return filtered
 }()
 
-// underEnv remains as a small compatibility helper for callers and tests that
-// construct host-local fallback paths. The production catalog itself lives in
-// agentkit and uses PathCandidate so it stays portable across operating systems.
-func underEnv(env string, parts ...string) []string {
-	base := os.Getenv(env)
-	if base == "" {
-		return nil
-	}
-	return []string{filepath.Join(append([]string{base}, parts...)...)}
-}
-
 var (
 	cliDetectMu    sync.Mutex
 	cliDetectKnown map[string]CLIAgent
@@ -1431,15 +1420,6 @@ func forEachStreamLine(r io.Reader, limit int, fn func(line []byte, oversized bo
 // cliStreamLineLimit is the largest NDJSON line a CLI parser retains.
 const cliStreamLineLimit = 4 << 20
 
-// streamClaudeEvents consumes Claude Code's stream-json protocol. Text deltas
-// are forwarded immediately; hidden thinking deltas advance the throughput
-// estimator without exposing chain-of-thought text. The final result is kept
-// authoritative because a tool-using Claude turn can contain several partial
-// assistant messages before its actual answer.
-func streamClaudeEvents(r io.Reader, onDelta func(string)) (string, error) {
-	return streamClaudeEventsProgress(r, onDelta, nil)
-}
-
 // claudeResult is the decisive part of a Claude Code result frame. Errors
 // stays raw so an unexpected shape can never make the result frame itself
 // undecodable.
@@ -1500,22 +1480,6 @@ func cliVocabularyName(value string) string {
 		}
 	}
 	return value
-}
-
-// streamClaudeEventsProgress also maps Claude's own context compaction
-// (system/status "compacting", re-sent as a 30 s keep-alive) to the
-// compacting phase until its status clears, its compact_boundary arrives, or
-// the next model stream starts.
-func streamClaudeEventsProgress(r io.Reader, onDelta func(string), compaction *compactionProgress) (string, error) {
-	return streamClaudeEventsWatched(r, onDelta, compaction, nil)
-}
-
-// streamClaudeEventsWatched also hands every JSON frame to watch before
-// reading it (a native session's identity check); a watch error ends the
-// stream and becomes the turn's only outcome, with no reply.
-func streamClaudeEventsWatched(r io.Reader, onDelta func(string), compaction *compactionProgress, watch func([]byte) error) (string, error) {
-	reply, _, err := streamClaudeEventsUsage(r, onDelta, compaction, watch)
-	return reply, err
 }
 
 // streamClaudeEventsUsage also reports the usage of the last main-thread model
@@ -1672,26 +1636,6 @@ func claudeContextWindow(models map[string]struct {
 	return nil
 }
 
-// streamCodexEvents consumes one `codex exec --json` turn. Codex 0.153.3
-// omits message phase from this wire format and selects its last completed
-// agent_message as the final answer. Buffer text until terminal certainty so
-// commentary never becomes part of the answer or a Multidex tool envelope.
-func streamCodexEvents(r io.Reader, onDelta func(string)) (text, threadID string, err error) {
-	text, threadID, _, err = streamCodexEventsDetail(r, onDelta)
-	return text, threadID, err
-}
-
-// streamCodexEventsDetail also returns Codex's last top-level error event.
-// Codex uses that event for transient retry notices ("Reconnecting... 2/5")
-// as well as for real failures, so it never decides the turn by itself:
-// turn.failed fails it, turn.completed with a completed agent_message
-// succeeds, and the notice only explains a stream that ended without either
-// (or, through execCLI, a non-zero exit without stderr).
-func streamCodexEventsDetail(r io.Reader, onDelta func(string)) (text, threadID, notice string, err error) {
-	turn, err := streamCodexTurn(r, onDelta, nil)
-	return turn.text, turn.threadID, turn.notice, err
-}
-
 // codexTurn is one parsed `codex exec --json` turn: the final answer (the
 // latest partial one on failure), its thread, the last error notice and the
 // per-turn usage from turn.completed.
@@ -1826,23 +1770,6 @@ func codexCompletionUsage(raw json.RawMessage) *CompletionUsage {
 		return nil
 	}
 	return usage
-}
-
-// streamAgyEvents consumes Antigravity's documented NDJSON output. Only
-// agent_response text deltas are user-visible; init, tool, checkpoint, and
-// user-input events remain protocol metadata. The terminal response is the
-// authoritative reply because a tool-using turn may contain several response
-// steps before it finishes.
-func streamAgyEvents(r io.Reader, onDelta func(string)) (string, error) {
-	return streamAgyEventsProgress(r, onDelta, nil)
-}
-
-// streamAgyEventsProgress keeps the lenient ordinary-path semantics above
-// and additionally reports AGY's own context compaction as the compacting
-// phase while a checkpoint step is ACTIVE; a finished checkpoint (DONE or
-// ERROR), any other step, the result or the stream end clears it.
-func streamAgyEventsProgress(r io.Reader, onDelta func(string), compaction *compactionProgress) (string, error) {
-	return streamAgyEventsWatched(r, onDelta, compaction, nil)
 }
 
 // streamAgyEventsWatched also hands every JSON event to watch before reading
@@ -2105,11 +2032,6 @@ func newUUID() string {
 	b[6] = (b[6] & 0x0f) | 0x40
 	b[8] = (b[8] & 0x3f) | 0x80
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
-}
-
-// ParseCodexEventsForTest exposes the codex NDJSON parser to the test suite.
-func ParseCodexEventsForTest(out []byte) (text, threadID string, err error) {
-	return streamCodexEvents(bytes.NewReader(out), nil)
 }
 
 func runeBoundaryBefore(s string, index int) int {

@@ -69,10 +69,6 @@ func splitNativeCall(text string) (spoken, call string) {
 	return strings.TrimSpace(text[:max(at, 0)]), text[at+1:]
 }
 
-func parseToolReply(reply string) (*ToolRequest, error) {
-	return parseToolReplyForMode(reply, toolsMode)
-}
-
 func parseToolReplyForMode(reply, mode string) (*ToolRequest, error) {
 	text := strings.TrimSpace(reply)
 	fenced := false

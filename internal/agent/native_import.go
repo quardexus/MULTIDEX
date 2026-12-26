@@ -43,10 +43,6 @@ func (s *Service) restoreNativeImport(conv *conversation) {
 	conv.nativeImport = &record
 }
 
-func (s *Service) ImportNativeSession(ctx context.Context, owner AgentOwner, input NativeImportRequest) (InstanceView, error) {
-	return s.ImportNativeSessionAuthorized(ctx, owner, input, nil)
-}
-
 // allowed is checked again at admission after provider metadata I/O, so a
 // revoked application credential cannot publish a new import or ownership.
 func (s *Service) ImportNativeSessionAuthorized(ctx context.Context, owner AgentOwner, input NativeImportRequest, allowed func() bool) (InstanceView, error) {

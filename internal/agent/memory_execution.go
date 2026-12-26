@@ -457,15 +457,6 @@ func (s *Service) startMemoryOperation(ctx context.Context, scope CallScope, req
 	return cloneMemoryOperation(view), nil
 }
 
-func treeHasNoNotes(tree MemoryTreePage) bool {
-	for _, entry := range tree.Entries {
-		if entry.Source != nil {
-			return false
-		}
-	}
-	return true
-}
-
 func (s *Service) memoryOperationRecord(id string) (memoryOperationRecord, error) {
 	s.memory.mu.Lock()
 	defer s.memory.mu.Unlock()

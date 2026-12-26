@@ -68,12 +68,6 @@ func ReadSecretFile(path, kind string, maxBytes int64) ([]byte, SecretFileInfo, 
 	return plain, doc.SecretFileInfo, nil
 }
 
-// ReadSecretFileInfo returns the open part without opening the secret.
-func ReadSecretFileInfo(path, kind string, maxBytes int64) (SecretFileInfo, error) {
-	doc, err := readSecretFileDoc(path, kind, maxBytes)
-	return doc.SecretFileInfo, err
-}
-
 func readSecretFileDoc(path, kind string, maxBytes int64) (secretFileDoc, error) {
 	raw, err := ReadBounded(path, maxBytes)
 	if err != nil {

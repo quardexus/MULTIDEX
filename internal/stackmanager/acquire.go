@@ -292,10 +292,6 @@ func (a *ManagedAcquirer) acquireOne(ctx context.Context, p Provider, version, m
 	return verified, nil
 }
 
-func acquireEnvironmentID(provider, executable, digest string) string {
-	h := sha256.Sum256([]byte(provider + "\x00" + executable + "\x00" + digest))
-	return "env-" + hex.EncodeToString(h[:16])
-}
 func acquirePublicURL(value string) string {
 	u, err := url.Parse(value)
 	if err != nil {

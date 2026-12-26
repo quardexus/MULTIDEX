@@ -432,12 +432,6 @@ func memoryMovedNote(notes map[string]memoryNoteMeta, oldPath string, revision u
 	return found, matches == 1
 }
 
-// Commit publishes one request. Callers that own memory operations use
-// commitRetaining so that receipts those operations still need stay.
-func (s *MemoryStore) Commit(input MemoryCommitRequest) (MemoryCommitReceipt, error) {
-	return s.commitRetaining(input, memoryCommitPins{})
-}
-
 // commitRetaining publishes one request and forgets the receipts that no
 // retention rule keeps (retainMemoryRequests); pins keep the receipts that
 // unfinished operations still need. Only after the new state is published are

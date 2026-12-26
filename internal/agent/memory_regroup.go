@@ -222,41 +222,6 @@ func (s *Service) runMemoryRegroups(ctx context.Context, idle chan struct{}) {
 	}
 }
 
-// waitMemoryRegroup waits until no regroup is queued or running, at most for
-// timeout, and reports whether it became idle.
-func (s *Service) waitMemoryRegroup(timeout time.Duration) bool {
-	deadline := time.Now().Add(timeout)
-	for {
-		s.memory.mu.Lock()
-		r := s.memory
-		busy, idle := r.regroup.running || r.regroup.armed && len(r.regroup.order) > 0, r.regroup.idle
-		s.memory.mu.Unlock()
-		if !busy {
-			return true
-		}
-		if time.Now().After(deadline) {
-			return false
-		}
-		if idle != nil {
-			select {
-			case <-idle:
-			case <-time.After(10 * time.Millisecond):
-			}
-		} else {
-			time.Sleep(10 * time.Millisecond)
-		}
-	}
-}
-
-// cancelMemoryRegroup stops a running regroup before it publishes anything.
-func (s *Service) cancelMemoryRegroup() {
-	s.memory.mu.Lock()
-	defer s.memory.mu.Unlock()
-	if s.memory.regroup.cancel != nil {
-		s.memory.regroup.cancel()
-	}
-}
-
 // storeBusyLocked reports whether an unfinished memory operation, or one whose
 // result is not durably saved, uses this store. Such an operation pins the
 // tree it was admitted with, so none of its folders is regrouped meanwhile.

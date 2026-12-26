@@ -174,21 +174,6 @@ func readJSON(path string, out any) error {
 	return json.Unmarshal(raw, out)
 }
 
-func (s *diskStore) create(system, mode string) (sessionMeta, error) {
-	return s.createConfigured(system, mode, nil)
-}
-
-func (s *diskStore) createConfigured(system, mode string, flow *FlowPin) (sessionMeta, error) {
-	meta, err := s.prepareConfigured(system, mode, flow)
-	if err != nil {
-		return sessionMeta{}, err
-	}
-	if err = s.publishPrepared(meta); err != nil {
-		return sessionMeta{}, err
-	}
-	return meta, nil
-}
-
 func (s *diskStore) prepareConfigured(system, mode string, flow *FlowPin) (sessionMeta, error) {
 	suffix, err := newID()
 	if err != nil {

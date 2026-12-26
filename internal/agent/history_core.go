@@ -127,10 +127,6 @@ func (candidate historyCandidate) directText() (string, error) {
 	return string(raw), nil
 }
 
-func (s *Service) historyCandidates(id string, scope HistoryScope) ([]historyCandidate, string, error) {
-	return s.historyCandidatesView(id, scope, false)
-}
-
 // visibleHistoryCandidates leaves out sources that copy a record the model's
 // working history removed. Operator reads and stored-proof checks stay raw.
 func (s *Service) visibleHistoryCandidates(id string, scope HistoryScope) ([]historyCandidate, string, error) {

@@ -48,14 +48,6 @@ func (p *hostedChatProvider) StreamStructuredCompletionProfile(ctx context.Conte
 	return p.streamCompletionProfile(ctx, system, msgs, profile, &output, onDelta)
 }
 
-// A schema must never be silently ignored by an older worker. Qualify the
-// current engine epoch immediately before generate and again after recovery;
-// requestRetryBusyForEpoch refuses dispatch if that worker has been replaced.
-func (p *hostedChatProvider) requireStructuredEpoch(ctx context.Context, epoch uint64) error {
-	_, err := p.qualifyGenerationEpoch(ctx, epoch, true, false)
-	return err
-}
-
 // Prefix snapshots are optional acceleration. An older qualified engine can
 // still perform a clean generation, but must never receive an ignored cache
 // policy that could reuse a private tail from another logical session.

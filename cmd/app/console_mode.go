@@ -86,13 +86,6 @@ func setHostRestartArgs(args []string) {
 	hostRestartArgsMu.Unlock()
 }
 
-func resetHostRestartArgsForTest() {
-	hostRestartArgsMu.Lock()
-	hostRestartArgs = nil
-	hostRestartArgsSet = false
-	hostRestartArgsMu.Unlock()
-}
-
 func currentHostRestartArgs() []string {
 	hostRestartArgsMu.RLock()
 	defer hostRestartArgsMu.RUnlock()
