@@ -471,7 +471,7 @@ func (s *Service) startMemoryWorker(ctx context.Context, record memoryOperationR
 	scope := memoryWorkerScope(record)
 	guard := s.memoryWorkerGuard(record.View.ID, state)
 	if record.Submission != nil {
-		return s.startHistoricalJobGuarded(ctx, scope, request, "", guard)
+		return s.startHistoricalJobGuarded(ctx, scope, request, guard)
 	}
 	return s.startJobGuarded(ctx, scope, request, guard)
 }

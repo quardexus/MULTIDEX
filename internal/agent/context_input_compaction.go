@@ -79,6 +79,9 @@ func contextInputEligible(turns []Turn, turn Turn, parent Turn, protected []Cont
 }
 
 func compactedInputIdentity(turn Turn) ContextCompactedInput {
+	if turn.asSaved != nil {
+		turn = *turn.asSaved
+	}
 	raw, _ := json.Marshal(turn)
 	return ContextCompactedInput{TurnNumber: turn.Number, TurnID: turn.ID, TurnRevision: turn.Revision, RequestID: turn.RequestID,
 		TextSHA256: hashString(turn.Text), TurnSHA256: hashString(string(raw)), State: turn.State, Cause: turn.Cause, Error: turn.Error, FinishedAt: *turn.FinishedAt}

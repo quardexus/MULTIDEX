@@ -33,6 +33,7 @@ type activeTurn struct {
 	done     chan struct{}
 	cause    string
 	lastSave time.Time
+	saveTook time.Duration
 	// nativeStart is where this turn's own messages begin in the working
 	// context; native is what the CLI's session holds after the last call.
 	nativeStart int
@@ -1111,12 +1112,15 @@ func (s *Service) checkpointTurn(conv *conversation, run *activeTurn, force bool
 		conv.mu.Unlock()
 		return context.Canceled
 	}
-	if !force && !run.lastSave.IsZero() && time.Since(run.lastSave) < 100*time.Millisecond {
+	// The whole turn is written each time: a long one may take a twentieth of
+	// the time while its answer grows.
+	if !force && time.Since(run.lastSave) < min(max(100*time.Millisecond, 20*run.saveTook), 5*time.Second) {
 		conv.mu.Unlock()
 		return nil
 	}
 	turn, id := conv.turns[len(conv.turns)-1], conv.meta.ID
 	conv.mu.Unlock()
+	begun := time.Now()
 	err := s.store.save(id, turn)
 	conv.mu.Lock()
 	defer conv.mu.Unlock()
@@ -1127,6 +1131,7 @@ func (s *Service) checkpointTurn(conv *conversation, run *activeTurn, force bool
 	} else {
 		conv.durable = turn.Revision
 		run.lastSave = time.Now()
+		run.saveTook = run.lastSave.Sub(begun)
 	}
 	return err
 }

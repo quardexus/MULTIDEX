@@ -136,7 +136,7 @@ See [MCP Module Development](docs/mcp-module-development.md) and [API Reference]
 - **[MCP Module Development](docs/mcp-module-development.md)** — MCP protocol revisions, 8 rights, and development workflow
 - **[Source History](docs/source-history.md)** — internal Git versioning for generated application sources
 - **[Shell UI Debug Queries](docs/debug-ui.md)** · **[Debug Bus](docs/debug-bus.md)** · **[Download Receipts](docs/debug-downloads.md)**
-- *Historical baselines*: [LLM Context & Compaction](docs/llm-context.md) · [Call & Result Archives](docs/agent-archive.md) · [History Deletion](docs/agent-history-deletion.md) · [Native Controls](docs/native-controls.md)
+- **[History Deletion](docs/agent-history-deletion.md)** · **[Native Dropdowns](docs/native-controls.md)**
 
 ## Repository Layout
 

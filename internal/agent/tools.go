@@ -299,8 +299,8 @@ func (s *Service) runTools(ctx context.Context, conv *conversation, run *activeT
 		reads = readProgress{key: state.ReadKey, result: state.ReadResult, ref: state.ReadRef, repeats: state.ReadRepeats}
 		automaticAttempted, automaticBlocked = state.AutomaticAttempted, state.AutomaticBlocked
 		if state.FinalCode == "tool_budget" {
-			// An older release may have paused on provider quota while explaining
-			// its action cap. Resume actual work without replaying completed tools.
+			// The turn was saved while it had to explain a limit of tool actions,
+			// which is gone. Resume the work without replaying completed tools.
 			if run.quotaNative != nil {
 				// The native retry proof pins the entire logical input and pending
 				// delta. First settle that exact call; send the new policy only in

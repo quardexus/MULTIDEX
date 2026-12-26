@@ -76,7 +76,7 @@ type diskStore struct {
 	workerRootReady atomic.Bool
 	// Internal service sessions kept in memory (internal_sessions.go): nothing
 	// under their directories is written. persistServiceSessions decides at
-	// creation; nil writes them, as before the debug-port rule.
+	// creation; nil writes them.
 	memoryOnly             sync.Map
 	persistServiceSessions func() bool
 	indexMu                sync.Mutex

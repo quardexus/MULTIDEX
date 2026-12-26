@@ -726,9 +726,8 @@ the task. The review asks the model to complete verified steps, clear a cancelle
 or replaced plan, or retain unresolved steps with an honest explanation. An
 unchanged checklist is allowed for that explicit status/blocker review.
 
-This uses the current provider/session and the same tool budget. Queued user
-input takes precedence; Stop, provider errors, incomplete output and exhausted
-tool budgets do not start a review. Quota continuation, fallback and compaction
+This uses the current provider and session. Queued user input takes precedence;
+Stop, provider errors and incomplete output do not start a review. Quota continuation, fallback and compaction
 retain its bounded state. A provider that ignores the request does not trigger
 an endless review loop, and the host never invents a successful plan receipt.
 The candidate answer stays available to the review; failure cannot turn it into

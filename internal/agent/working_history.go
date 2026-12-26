@@ -299,8 +299,7 @@ func historySourceWorkingKey(turns []Turn, source HistorySource) string {
 }
 
 // applyWorkingHistory returns prior turns as the model's working history
-// presents them. Edits live in unexported fields, so saved JSON and the
-// checkpoint hashes of a turn never change.
+// presents them. A turn with an edited answer remembers the saved one.
 func applyWorkingHistory(turns []Turn, journal *workingHistoryJournal) []Turn {
 	if journal == nil || len(journal.Records) == 0 {
 		return turns
@@ -310,7 +309,9 @@ func applyWorkingHistory(turns []Turn, journal *workingHistoryJournal) []Turn {
 	copy(out, turns)
 	for index := range out {
 		turn := &out[index]
+		edited := false
 		if record, ok := journal.Records[workingHistoryKey(turn.ID, "output")]; ok {
+			edited = record.Deleted || record.Edited
 			if record.Deleted {
 				turn.Output = workingRemovedAnswer
 			} else if record.Edited {
@@ -324,6 +325,7 @@ func applyWorkingHistory(turns []Turn, journal *workingHistoryJournal) []Turn {
 				if !ok {
 					continue
 				}
+				edited = edited || record.Deleted || record.Edited
 				if record.Deleted {
 					steering[position].PreviousOutput = ""
 				} else if record.Edited {
@@ -331,6 +333,9 @@ func applyWorkingHistory(turns []Turn, journal *workingHistoryJournal) []Turn {
 				}
 			}
 			turn.Steering = steering
+		}
+		if edited {
+			turn.asSaved = &turns[index]
 		}
 		if len(turn.Steps) > 0 {
 			steps := append([]ToolStep(nil), turn.Steps...)

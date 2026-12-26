@@ -315,7 +315,6 @@ func (s *Service) startJobGuarded(ctx context.Context, scope CallScope, request 
 
 type workerStartOptions struct {
 	guard               func(*conversation) error
-	callerSHA256        string
 	allowTerminalParent bool
 }
 
@@ -329,8 +328,8 @@ func guardedWorkerMode(mode string, request WorkerRequest, options workerStartOp
 	return hasWorkerTools(mode) || options.guard != nil && ordinaryMemoryWorker(mode, request.Purpose)
 }
 
-func (s *Service) startHistoricalJobGuarded(ctx context.Context, scope CallScope, request WorkerRequest, callerSHA256 string, guard func(*conversation) error) (WorkerView, error) {
-	if request.Purpose != memoryRecordPurpose || guard == nil || callerSHA256 != "" {
+func (s *Service) startHistoricalJobGuarded(ctx context.Context, scope CallScope, request WorkerRequest, guard func(*conversation) error) (WorkerView, error) {
+	if request.Purpose != memoryRecordPurpose || guard == nil {
 		return WorkerView{}, &Error{Code: "invalid", Detail: "historical worker purpose is invalid"}
 	}
 	return s.startJob(ctx, scope, request, workerStartOptions{guard: guard, allowTerminalParent: true})
@@ -393,11 +392,7 @@ func (s *Service) startJob(ctx context.Context, scope CallScope, request WorkerR
 		entry := s.workers.jobs[existingID]
 		view := cloneWorkerView(entry.record.View)
 		s.workers.mu.Unlock()
-		identity := hash
-		if options.callerSHA256 != "" {
-			identity = options.callerSHA256
-		}
-		if workerRecordIdentity(entry.record) != identity {
+		if workerRecordIdentity(entry.record) != hash {
 			return WorkerView{}, &Error{Code: "conflict", Detail: "worker request_id already belongs to a different packet or route"}
 		}
 		view.Replayed = true
@@ -460,11 +455,7 @@ func (s *Service) startJob(ctx context.Context, scope CallScope, request WorkerR
 		if existingID := s.workers.byRequest[key]; existingID != "" {
 			entry := s.workers.jobs[existingID]
 			existing := cloneWorkerView(entry.record.View)
-			identity := hash
-			if options.callerSHA256 != "" {
-				identity = options.callerSHA256
-			}
-			if workerRecordIdentity(entry.record) != identity {
+			if workerRecordIdentity(entry.record) != hash {
 				return WorkerView{}, false, &Error{Code: "conflict", Detail: "worker request_id already belongs to a different packet or route"}
 			}
 			existing.Replayed = true
@@ -514,7 +505,7 @@ func (s *Service) startJob(ctx context.Context, scope CallScope, request WorkerR
 			State: "queued", CreatedAt: now, Child: WorkerChildRef{SessionID: childID, RequestID: childRequestID}}
 		policyVersion, systemVersion := workerVersions(normalized)
 		entry := &workerEntry{record: workerRecord{Schema: workerJobSchema, PolicyVersion: policyVersion, SystemVersion: systemVersion,
-			CallerSHA256: options.callerSHA256, Request: normalized, View: created}, done: make(chan struct{})}
+			Request: normalized, View: created}, done: make(chan struct{})}
 		if normalized.ToolScope == workerToolScopeAgent {
 			entry.record.ChildMode, entry.record.ChildSystem, entry.record.ChildFlow = childMode, childSystem, childFlow
 		}

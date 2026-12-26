@@ -555,6 +555,18 @@ Success leaves no error card. Other network, authentication, schema and native-s
 failures retain their existing handling. See
 [retry handling](../internal/inference/cli_agy_retry.go) and
 [accepted-input continuation](../internal/inference/cli_agy_unavailable.go).
+An API provider that fails for a moment before the first piece of its answer is
+asked once more, after one second or after its `Retry-After` of up to five.
+Nothing is repeated once an answer has begun, after a refusal of the account,
+the model or the quota, or after Stop, and tools never run again.
+
+An answer of an API, local or built-in model that repeats itself is stopped:
+three copies of one phrase that show at least 512 characters together, in the
+text or in the thinking. It starts again from the same context with a note and a
+higher temperature, at most twice. The rejected text stays in the archive of its
+call, and `loop_recoveries` of the turn says when it happened. CLI agents run
+their own loop and are not repeated.
+
 Explicit effort is validated against the selected
 adapter before durable admission and reaches the actual call; unsupported
 effort is an error, never silently dropped.
@@ -653,7 +665,7 @@ a new date and explicit enabling to run again.
 An optional explicit fallback route is frozen with each occurrence. The
 execution service handles one durable switch after a failed attempt inside
 that same accepted turn, preserving original admission identity and completed
-receipts. Context and action/recovery budgets continue across the switch.
+receipts. Limits on context and on format corrections continue across the switch.
 Stop, persistence failures and uncertain side effects remain terminal; the
 reserve route cannot create a retry cycle or a second scheduled occurrence.
 The next occurrence starts from the primary again. HTTP, SDK and agent tools
@@ -777,8 +789,8 @@ session retains its store, route and revision fences. It adds no user message
 and invokes no main-agent completion. See the [memory submission contract](agent-instance-api.md#recording-explicit-memory-content).
 
 The default conversation root is `multistor/agent-conversations`. Current
-provider archives are `<session-id>/calls/<call-id>.jsonl`, not the old
-`agent-archive/blobs` layout. They record provider inputs, dispatch and emitted
+provider archives are `<session-id>/calls/<call-id>.jsonl`, compressed to
+`.jsonl.mdxd` later. They record provider inputs, dispatch and emitted
 output; they do not make hidden provider state observable. Use returned read
 references and offsets rather than assuming a displayed preview is complete.
 
