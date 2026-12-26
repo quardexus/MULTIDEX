@@ -24,8 +24,9 @@ import (
 
 // The "Transfer secrets" file: a password-protected
 // file that carries the secrets which never travel with a copied installation
-// to another computer: provider keys and headers, and the publisher key while
-// the publisher is local. Never the Quardexus ID session, never the node key.
+// to another computer: provider keys and headers, the secret environment
+// variables of modules, and the publisher key while the publisher is local.
+// Never the Quardexus ID session, never the node key.
 //
 // Format multidex-secrets-transfer-v1 is one JSON object:
 //
@@ -48,9 +49,14 @@ import (
 // "publisher_key": {"pem", "fingerprint"}}. The published vector lives in
 // testdata/secrets-transfer-v1-vector.json and is checked by Go (x/crypto) and
 // by Node (OpenSSL) independently.
+//
+// A file with variables of modules is multidex-secrets-transfer-v2, so that an
+// older Multidex says it is too new: "contents" ends with "module_secrets": 3
+// and the payload has "modules": [{"module", "env": {...}}]. The rest is as in v1.
 
 const (
 	secretTransferFormat     = "multidex-secrets-transfer-v1"
+	secretTransferFormatV2   = "multidex-secrets-transfer-v2"
 	secretTransferKDF        = "argon2id"
 	secretTransferCipher     = "aes-256-gcm"
 	transferArgonMemoryKiB   = 64 * 1024
@@ -108,8 +114,9 @@ type transferCipher struct {
 
 // transferContents is what the open part says about the payload.
 type transferContents struct {
-	ProviderKeys int  `json:"provider_keys"`
-	PublisherKey bool `json:"publisher_key"`
+	ProviderKeys  int  `json:"provider_keys"`
+	PublisherKey  bool `json:"publisher_key"`
+	ModuleSecrets int  `json:"module_secrets,omitempty"`
 }
 
 // transferHeader is the open part of a transfer file, in its fixed order.
@@ -159,10 +166,22 @@ type transferPayload struct {
 	CreatedAt    string                `json:"created_at"`
 	Providers    []transferProvider    `json:"providers"`
 	PublisherKey *transferPublisherKey `json:"publisher_key,omitempty"`
+	Modules      []transferModule      `json:"modules,omitempty"`
 }
 
 func (p transferPayload) contents() transferContents {
-	return transferContents{ProviderKeys: len(p.Providers), PublisherKey: p.PublisherKey != nil}
+	contents := transferContents{ProviderKeys: len(p.Providers), PublisherKey: p.PublisherKey != nil}
+	for _, module := range p.Modules {
+		contents.ModuleSecrets += len(module.Env)
+	}
+	return contents
+}
+
+func (p transferPayload) format() string {
+	if len(p.Modules) > 0 {
+		return secretTransferFormatV2
+	}
+	return secretTransferFormat
 }
 
 // normalizeTransferPassword returns the bytes the key is derived from: the
@@ -204,7 +223,7 @@ func transferAAD(header transferHeader) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return append([]byte(secretTransferFormat+"\x00"), encoded...), nil
+	return append([]byte(header.Format+"\x00"), encoded...), nil
 }
 
 // encodeSecretTransfer seals payload under password. random supplies the salt
@@ -227,7 +246,7 @@ func encodeSecretTransfer(ctx context.Context, password string, payload transfer
 		return nil, transferHeader{}, fmt.Errorf("read a random nonce: %w", err)
 	}
 	created := now.UTC().Format(time.RFC3339)
-	payload.Format, payload.CreatedAt = secretTransferFormat, created
+	payload.Format, payload.CreatedAt = payload.format(), created
 	if payload.Providers == nil {
 		payload.Providers = []transferProvider{}
 	}
@@ -240,7 +259,7 @@ func encodeSecretTransfer(ctx context.Context, password string, payload transfer
 		return nil, transferHeader{}, fmt.Errorf("the secrets exceed %d bytes", maxTransferPayloadBytes)
 	}
 	header := transferHeader{
-		Format: secretTransferFormat, CreatedAt: created,
+		Format: payload.Format, CreatedAt: created,
 		KDF: transferKDF{Name: secretTransferKDF, Version: argon2.Version, MemoryKiB: transferArgonMemoryKiB,
 			Iterations: transferArgonIterations, Parallelism: transferArgonParallelism, Salt: base64.StdEncoding.EncodeToString(salt)},
 		Cipher:   transferCipher{Name: secretTransferCipher, Nonce: base64.StdEncoding.EncodeToString(nonce)},
@@ -285,7 +304,7 @@ func inspectSecretTransfer(raw []byte) (transferFile, []byte, []byte, []byte, er
 	if json.Unmarshal(probe["format"], &format) != nil || !strings.HasPrefix(format, "multidex-secrets-transfer-") {
 		return transferFile{}, nil, nil, nil, errTransferDamaged
 	}
-	if format != secretTransferFormat {
+	if format != secretTransferFormat && format != secretTransferFormatV2 {
 		return transferFile{}, nil, nil, nil, errTransferUnsupported
 	}
 	var file transferFile
@@ -309,7 +328,7 @@ func inspectSecretTransfer(raw []byte) (transferFile, []byte, []byte, []byte, er
 	if _, err := time.Parse(time.RFC3339, file.CreatedAt); err != nil {
 		return transferFile{}, nil, nil, nil, errTransferDamaged
 	}
-	if file.Contents.ProviderKeys < 0 || file.Contents.ProviderKeys > 256 {
+	if file.Contents.ProviderKeys < 0 || file.Contents.ProviderKeys > 256 || file.Contents.ModuleSecrets < 0 {
 		return transferFile{}, nil, nil, nil, errTransferDamaged
 	}
 	salt, saltErr := base64.StdEncoding.Strict().DecodeString(file.KDF.Salt)
@@ -367,7 +386,7 @@ func decodeSecretTransfer(ctx context.Context, raw []byte, password string) (tra
 		return transferPayload{}, transferHeader{}, errTransferDamaged
 	}
 	// The open part is authenticated; it must also describe the payload.
-	if payload.Format != secretTransferFormat || payload.CreatedAt != header.CreatedAt || payload.contents() != header.Contents {
+	if payload.Format != header.Format || payload.format() != header.Format || payload.CreatedAt != header.CreatedAt || payload.contents() != header.Contents {
 		return transferPayload{}, transferHeader{}, errTransferDamaged
 	}
 	if payload.PublisherKey != nil && strings.TrimSpace(payload.PublisherKey.PEM) == "" {

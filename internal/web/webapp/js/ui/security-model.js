@@ -1,7 +1,8 @@
 // Pure helpers for Settings → Security and the "What to restore" window.
 // Kept free of DOM dependencies; security.js renders what these return.
 
-export const TRANSFER_FORMAT = 'multidex-secrets-transfer-v1';
+// v2 also carries the secrets of modules.
+export const TRANSFER_FORMATS = ['multidex-secrets-transfer-v1', 'multidex-secrets-transfer-v2'];
 export const TRANSFER_EXTENSION = '.mdxsecrets';
 export const MIN_TRANSFER_PASSWORD = 10;
 const MAX_TRANSFER_PASSWORD_BYTES = 1024;
@@ -62,6 +63,10 @@ export function restoreRows(status) {
   if (providers || lockedProviders) {
     rows.push({id: 'providers', count: lockedProviders || (providers?.whole_file ? null : (providers?.locked || 0) + (providers?.damaged || 0))});
   }
+  const modules = status.locked_modules || [];
+  if (modules.length) {
+    rows.push({id: 'modules', count: modules.reduce((sum, module) => sum + module.names.length, 0), modules: modules.map(module => module.module)});
+  }
   const author = keyOf(status, 'author-key');
   if (author?.state === 'locked' && author.another_computer && status.publisher_local) rows.push({id: 'publisher'});
   const exchange = ['node-identity', 'dexus-p2p-identity'].some(kind => {
@@ -96,14 +101,14 @@ export function parseTransferFile(text) {
   try { file = JSON.parse(text.replace(/^﻿/, '')); } catch { return {ok: false, problem: 'not_transfer'}; }
   if (!file || typeof file !== 'object' || Array.isArray(file)) return {ok: false, problem: 'not_transfer'};
   if (typeof file.format !== 'string' || !file.format.startsWith('multidex-secrets-transfer-')) return {ok: false, problem: 'not_transfer'};
-  if (file.format !== TRANSFER_FORMAT) return {ok: false, problem: 'unsupported'};
+  if (!TRANSFER_FORMATS.includes(file.format)) return {ok: false, problem: 'unsupported'};
   const contents = file.contents, created = Date.parse(file.created_at);
   if (!contents || typeof contents !== 'object' || !Number.isInteger(contents.provider_keys) || contents.provider_keys < 0 ||
-      typeof contents.publisher_key !== 'boolean' || !Number.isFinite(created) || typeof file.ciphertext !== 'string' || !file.ciphertext) {
+      !Number.isInteger(contents.module_secrets ?? 0) || contents.module_secrets < 0 || typeof contents.publisher_key !== 'boolean' || !Number.isFinite(created) || typeof file.ciphertext !== 'string' || !file.ciphertext) {
     return {ok: false, problem: 'damaged'};
   }
   if (file.kdf?.name !== 'argon2id' || file.cipher?.name !== 'aes-256-gcm') return {ok: false, problem: 'unsupported'};
-  return {ok: true, createdAt: new Date(created), providerKeys: contents.provider_keys, publisherKey: contents.publisher_key};
+  return {ok: true, createdAt: new Date(created), contents};
 }
 
 // A file name with the local date: multidex-secrets-2026-11-26.mdxsecrets.
@@ -120,6 +125,7 @@ export function transferFileName(date = new Date(), {time = false} = {}) {
 export function transferContentParts(contents) {
   const parts = [];
   if (contents?.provider_keys > 0) parts.push(['security.content_provider_keys', 'Provider keys: {count}', contents.provider_keys]);
+  if (contents?.module_secrets > 0) parts.push(['security.content_module_secrets', 'Module secrets: {count}', contents.module_secrets]);
   if (contents?.publisher_key) parts.push(['security.content_publisher_key', 'Publisher key', null]);
   return parts;
 }
@@ -133,6 +139,8 @@ export function forgetItems(status) {
   };
   const providers = counts('providers');
   if (providers) items.push(['security.forget_item_providers', 'Provider keys: {count}', providers]);
+  const modules = counts('module-secrets');
+  if (modules) items.push(['security.content_module_secrets', 'Module secrets: {count}', modules]);
   if (counts('profile')) items.push(['security.forget_item_profile', 'Quardexus ID sign-in', null]);
   if (counts('author-key') || counts('publisher-account-signers')) items.push(['security.forget_item_publisher', 'Publisher key (a new one is created at the next start)', null]);
   if (counts('node-identity') || counts('dexus-p2p-identity')) items.push(['security.forget_item_node', 'Node key (a new one is created at the next start)', null]);
@@ -148,7 +156,7 @@ export function refusalKey(code) {
     case 'damaged_file': return ['security.error_damaged_file', 'This is not a readable transfer file. Nothing was changed.'];
     case 'unsupported_file': return ['security.error_unsupported_file', 'This transfer file was made by a newer Multidex. Nothing was changed.'];
     case 'key_store_unavailable': return ['security.error_key_store', 'The key store is locked. Unlock it and try again.'];
-    case 'nothing_to_transfer': return ['security.error_nothing', 'There are no provider keys or publisher key to transfer.'];
+    case 'nothing_to_transfer': return ['security.error_nothing', 'There are no secrets to transfer.'];
     case 'password_too_short': return ['security.password_short', 'At least 10 characters'];
     case 'password_too_long': return ['security.password_long', 'The password is too long'];
     case 'providers_unreadable': return ['security.error_providers', 'The saved providers cannot be changed on this computer. Nothing was changed.'];

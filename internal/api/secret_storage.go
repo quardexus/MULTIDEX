@@ -120,6 +120,9 @@ func (s *Server) secretMigrationSteps() []securematerial.MigrationStep {
 	if s.dexusP2PDir != "" {
 		steps = append(steps, dexusP2PMaterial(s.dexusP2PDir).migrationStep())
 	}
+	if s.moduleSecrets != nil {
+		steps = append(steps, s.moduleSecrets.migrationStep())
+	}
 	return steps
 }
 
@@ -153,7 +156,7 @@ func (s *Server) MigrateSecretStorage() error {
 		return err
 	}
 	if state.State == "completed" {
-		log.Printf("Protected material: secrets are kept in the new files (%s); the old files stay as they were for a rollback", strings.Join(state.Upgraded, ", "))
+		log.Printf("Protected material: secrets are kept in the new files (%s); the old files stay for a rollback, plain ones until the next start", strings.Join(state.Upgraded, ", "))
 	}
 	return nil
 }
@@ -347,6 +350,7 @@ type secretStatus struct {
 	Locked          []securematerial.LockedSecrets `json:"locked"`
 	Keys            []keyState                     `json:"keys"`
 	Providers       []inference.LockedProvider     `json:"locked_providers"`
+	Modules         []lockedModule                 `json:"locked_modules"`
 	Profile         *profileUserInfo               `json:"locked_profile,omitempty"`
 	Settings        secretSettingsStatus           `json:"settings"`
 	Migration       secretMigrationStatus          `json:"migration"`
@@ -367,8 +371,9 @@ type secretStatus struct {
 
 // secretTransferStatus is what a transfer file made now would carry.
 type secretTransferStatus struct {
-	ProviderKeys int  `json:"provider_keys"`
-	PublisherKey bool `json:"publisher_key"`
+	ProviderKeys  int  `json:"provider_keys"`
+	PublisherKey  bool `json:"publisher_key"`
+	ModuleSecrets int  `json:"module_secrets"`
 }
 
 type secretSettingsStatus struct {
@@ -391,7 +396,7 @@ func (s *Server) handleSecretStatus(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) secretStatusSnapshot() secretStatus {
-	status := secretStatus{KeyStore: securematerial.KeyStatus(), Locked: []securematerial.LockedSecrets{}, Keys: []keyState{}, Providers: []inference.LockedProvider{}}
+	status := secretStatus{KeyStore: securematerial.KeyStatus(), Locked: []securematerial.LockedSecrets{}, Keys: []keyState{}, Providers: []inference.LockedProvider{}, Modules: []lockedModule{}}
 	add := func(report securematerial.LockedSecrets) {
 		if report.Empty() {
 			return
@@ -406,6 +411,11 @@ func (s *Server) secretStatusSnapshot() secretStatus {
 		store := s.providers.Store()
 		add(store.LockedSecrets())
 		status.Providers = append(status.Providers, store.LockedProviders()...)
+	}
+	if s.moduleSecrets != nil {
+		report, modules := s.moduleSecrets.locked()
+		add(report)
+		status.Modules = modules
 	}
 	if s.profileAuth != nil {
 		report, user := s.profileAuth.lockedSession()
@@ -470,6 +480,9 @@ func (s *Server) secretStatusSnapshot() secretStatus {
 			status.Transfer.ProviderKeys = s.providers.Store().TransferKeyCount()
 		}
 		status.Transfer.PublisherKey = s.hasTransferablePublisherKey()
+		if s.moduleSecrets != nil {
+			_, status.Transfer.ModuleSecrets = s.moduleSecrets.transferable()
+		}
 	}
 	status.RestoreWindow = restoreWindowFor(status, s.restoreWindowSeen())
 	return status

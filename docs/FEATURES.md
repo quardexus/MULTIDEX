@@ -187,8 +187,8 @@ Inter-application and agent tool calls flow through Multidex's capability bus (`
   - **macOS**: Keychain
   - **Linux**: Secret Service (falls back to owner-only `multistor/security/data-key.json` when no key store is available)
 - **What Is Sealed**: API provider keys and custom headers, write-only module secret environment variables, Quardexus ID session token, local publisher private key, instance node key, and saved MCP operations. Plain `multidex.json` settings contain no secrets.
-- **Non-Destructive Lock Handling**: if the OS key store is locked or the installation was copied from another machine, Multidex never overwrites unreadable secrets — normal UI continues working while **Settings → Security → What to restore…** guides recovery.
-- **Encrypted Secret Transfer (`.mdxsecrets`)**: **Settings → Security → Transfer secrets…** exports provider keys and the local publisher key encrypted with a user password (minimum 10 characters). **Load secrets…** on the target machine re-seals them under the new OS user's data key without overwriting working keys. Session tokens and node keys are never exported.
+- **Non-Destructive Lock Handling**: if the OS key store is locked or the installation was copied from another machine, Multidex never overwrites unreadable secrets — normal UI continues working (a module starts without the variables that do not open, and its log says which) while **Settings → Security → What to restore…** guides recovery.
+- **Encrypted Secret Transfer (`.mdxsecrets`)**: **Settings → Security → Transfer secrets…** exports provider keys, module secret variables and the local publisher key encrypted with a user password (minimum 10 characters). **Load secrets…** on the target machine re-seals them under the new OS user's data key without overwriting working keys. Session tokens and node keys are never exported.
 - **Publisher Identity**: configured under **AI panel → Providers & settings → Publisher identity**. Signs every locally built `.qbox` package with an Ed25519 key pair.
 
 ---

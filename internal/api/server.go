@@ -98,6 +98,7 @@ type Server struct {
 	securityDir                string
 	userSecurityDir            string
 	secrets                    *secretStorage // generation, private keys and migration of the secrets
+	moduleSecrets              *moduleSecretStore
 	dexusP2PDir                string
 	providerStorePath          string
 	bus                        *events.Bus
@@ -585,6 +586,7 @@ func NewServer(cfg *config.Config, webFS fs.FS, options ...ServerOption) (*Serve
 	// is never used directly; the bounded compatibility bootstrap below imports
 	// only sanitized package-derived launch profiles.
 	protectedDexusConfig := filepath.Join(securityDir, "dexus.yml")
+	moduleSecrets := openModuleSecretStore(filepath.Join(securityDir, "dexus.secrets.json"))
 	if portableSecurityRoot != "" {
 		portableDexusDataDir := filepath.Join(securityDir, "dexus-p2p")
 		dexusP2PDir = portableDexusDataDir
@@ -603,9 +605,10 @@ func NewServer(cfg *config.Config, webFS fs.FS, options ...ServerOption) (*Serve
 		dexus, err = dexussrv.NewFromFileWithRuntimePaths(protectedDexusConfig, dexussrv.RuntimePaths{
 			P2PDataDir:     portableDexusDataDir,
 			ModuleLeaseDir: filepath.Join(portableMultistorRoot, "runtime", "dexus", "locks"),
+			Secrets:        moduleSecrets,
 		})
 	} else {
-		dexus, err = dexussrv.NewFromFile(protectedDexusConfig)
+		dexus, err = dexussrv.NewFromFileWithSecrets(protectedDexusConfig, moduleSecrets)
 	}
 	if err != nil {
 		if finishDexusP2P != nil {
@@ -724,6 +727,7 @@ func NewServer(cfg *config.Config, webFS fs.FS, options ...ServerOption) (*Serve
 		securityDir:                securityDir,
 		userSecurityDir:            userSecurityDir,
 		secrets:                    secrets,
+		moduleSecrets:              moduleSecrets,
 		dexusP2PDir:                dexusP2PDir,
 		providerStorePath:          cfg.ProviderStorePath,
 		bus:                        bus,
