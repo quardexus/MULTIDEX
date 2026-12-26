@@ -51,8 +51,8 @@ import (
 )
 
 // Built-in engine defaults: Bonsai 27B with a context sized so the q4_0 KV
-// cache stays around ~3 GB (250k ctx measured 4.6 GB → 160k ≈ 3.0 GB). Both
-// offered weight builds (binary Q1_0 and Bonsai 2 PQ2) run with the same context.
+// cache stays around ~3 GB (250k ctx measured 4.6 GB → 160k ≈ 3.0 GB). All
+// three offered weight builds (Q1, 2.5 PQ2 and 2.5 PTQ1) run with the same context.
 // nBatch == nUbatch deliberately: the native reader only returns a decode
 // batch after all of it is ready. At the Q1 runtime's observed ~2 tok/s a
 // 64-token batch left the UI silent for roughly 30 seconds and then dumped
@@ -1099,13 +1099,6 @@ func (h *BuiltinHost) PageConnected() bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.connected
-}
-
-// ModelLoaded reports whether any variant is resident on the engine.
-func (h *BuiltinHost) ModelLoaded() bool {
-	h.loadMu.Lock()
-	defer h.loadMu.Unlock()
-	return h.active != "" && h.vstate[h.active] != nil && h.vstate[h.active].State == "loaded"
 }
 
 // VariantLoaded reports whether the given variant is the resident one.
@@ -4290,8 +4283,6 @@ func (h *BuiltinHost) DebugSetForceF32(enabled bool) {
 	}
 	h.DebugSetEngineFallbackMode("auto")
 }
-
-func (h *BuiltinHost) DebugForceF32() bool { return h.debugForceF32.Load() }
 
 func (h *BuiltinHost) DebugSetEngineFallbackMode(mode string) bool {
 	var value int32

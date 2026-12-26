@@ -9,6 +9,23 @@ import (
 	"unicode"
 )
 
+// questionPlaceholders lists generic filler questions per language.
+var questionPlaceholders = map[string][]string{
+	"en": {"placeholder", "todo", "tbd", "your question here", "question text"},
+	"ru": {"текст вопроса", "заглушка"},
+}
+
+func isQuestionPlaceholder(text string) bool {
+	for _, phrases := range questionPlaceholders {
+		for _, phrase := range phrases {
+			if text == phrase {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // ValidateQuestionContent is an admission check, not a history-format rule.
 // Old question/answer records must remain readable even if a provider once
 // asked a placeholder. Never infer an answer or turn a rejection into consent.
@@ -17,11 +34,7 @@ func ValidateQuestionContent(prompts []QuestionPrompt) error {
 		text := strings.ToLower(strings.TrimSpace(q.Question))
 		text = strings.TrimFunc(text, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsPunct(r) })
 		letter := strings.ContainsFunc(text, unicode.IsLetter)
-		placeholder := !letter
-		switch text { // English and Russian fillers
-		case "placeholder", "todo", "tbd", "your question here", "question text", "текст вопроса", "заглушка":
-			placeholder = true
-		}
+		placeholder := !letter || isQuestionPlaceholder(text)
 		// A filler form: x / Stop with a / b and descriptions that repeat the
 		// labels. Do not reject real questions about a/b or 1/2.
 		if text == "x" || text == "stop" {

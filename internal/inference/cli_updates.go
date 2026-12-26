@@ -34,7 +34,7 @@ const (
 //
 // A changed executable is probed again in the background, detached from the
 // caller and at most one re-probe at a time; callers keep the cached snapshot
-// meanwhile, as they did before re-detection existed. A stamp is committed only
+// meanwhile. A stamp is committed only
 // with a version its probe confirmed. A probe that reports none leaves the
 // cached version in place and is retried; after cliRedetectAttempts the
 // executable is accepted with the cached version marked unconfirmed. Model

@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/quardexus/multidex/internal/agent/subagents"
+	"github.com/quardexus/multidex/internal/inference"
 )
 
 // AgentOwner is assigned by the trusted host, never decoded from a model's
@@ -91,12 +92,20 @@ func (s *Service) EnsureInstanceHeader(ctx context.Context, owner AgentOwner, sp
 	return s.ensureInstance(ctx, owner, spec, false)
 }
 
+func isACPProvider(provider string) bool {
+	id, ok := strings.CutPrefix(strings.TrimSpace(provider), "cli:")
+	return ok && inference.IsKnownACPAgent(id)
+}
+
 func (s *Service) ensureInstance(ctx context.Context, owner AgentOwner, spec InstanceSpec, open bool) (InstanceView, error) {
 	if !validAgentOwner(owner) {
 		return InstanceView{}, &Error{Code: "invalid", Detail: "invalid agent owner"}
 	}
 	if err := validateInstanceSpec(spec); err != nil {
 		return InstanceView{}, err
+	}
+	if owner.Kind == "app" && isACPProvider(spec.Provider) {
+		return InstanceView{}, &Error{Code: "unsupported_provider", Detail: "module-owned agent instances cannot use ACP CLI agents"}
 	}
 	if spec.Effort != "" {
 		// A provider may take seconds to answer: nobody else waits for it.
@@ -262,6 +271,9 @@ func (s *Service) StartInstance(owner AgentOwner, id string, request SendRequest
 				request.Effort = spec.Effort
 			}
 		}
+	}
+	if owner.Kind == "app" && isACPProvider(request.Provider) {
+		return TurnReceipt{}, &Error{Code: "unsupported_provider", Detail: "module-owned agent instances cannot use ACP CLI agents"}
 	}
 	return s.Start(id, request)
 }

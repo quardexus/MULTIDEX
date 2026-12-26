@@ -900,9 +900,13 @@ func (s *Service) admitPrepared(id string, request SendRequest, profile inferenc
 	}
 	conv.mu.Lock()
 	isInternal := conv.meta.Internal != nil
+	appOwner := metaAgentOwner(conv.meta).Kind == "app"
 	conv.mu.Unlock()
 	if isInternal != internal {
 		return TurnReceipt{}, &Error{Code: "read_only", Detail: "internal worker conversations cannot be started publicly"}
+	}
+	if appOwner && isACPProvider(request.Provider) {
+		return TurnReceipt{}, &Error{Code: "unsupported_provider", Detail: "module-owned agent instances cannot use ACP CLI agents"}
 	}
 	s.loadPrepared(conv)
 	conv.writes.Lock()

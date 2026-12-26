@@ -228,7 +228,7 @@ func BuiltinCombinedStatus(ctx context.Context) BuiltinStatus {
 			return st
 		}
 		// Engine window not started yet: the variants still render so the
-		// picker shows both builds, but Alive stays HONEST — the panel's
+		// picker shows the offered builds, but Alive stays HONEST — the panel's
 		// button offers "Start engine" for this state, and lying alive=true
 		// here would make it skip straight to Download/Load actions that
 		// have no engine to talk to.
