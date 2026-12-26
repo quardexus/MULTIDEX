@@ -26,7 +26,7 @@ Multidex renders all management views and installed web applications inside one 
 
 ### Navigation & Shell Views
 
-- **Sidebar**: **Dashboard**, **Library**, **Dexus Engine**, and **Settings**, plus **Toggle menu** to collapse the sidebar, the **Profile** button at the top, the running version button (`v<version>`) at the bottom (opens release notes), and the **AI** button to toggle the agent panel.
+- **Sidebar**: **Dashboard**, **Library**, **Dexus Engine**, and **Settings**, plus **Toggle menu** to collapse the sidebar, the **Profile** button at the top, the running version button (`v<version>`) at the bottom (opens release notes), and the **AI** button to toggle the agent panel. From December 24 to January 14 it snows behind the sidebar.
 - **Dashboard**: live summary of embedded Dexus Engine status, active HTTP port, running/total module counts, and quick-launch cards for running applications with UIs.
 - **Application Tabs**: one tab per open application. Clicking **Back** returns to the Library while keeping tabs open; closing a tab leaves its backend process running, and stopping a module automatically closes its tab. An active application can contribute up to 8 custom navigation items to the sidebar.
 - **Single-Window Ownership**: opening an application in a second browser window transfers the active frame there and displays *"Opened in another window"* in the first window, unless **Allow multiple windows** is enabled in the application's config.

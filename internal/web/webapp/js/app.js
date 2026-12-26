@@ -372,6 +372,7 @@ async function bootstrap() {
     if (version) {
       startUpdateWatch(version.version, version.update_product, version.platform, version.update_package);
     }
+    import('./ui/menu-snow.js').then(({ initMenuSnow }) => initMenuSnow()).catch(() => {});
   });
 
 }

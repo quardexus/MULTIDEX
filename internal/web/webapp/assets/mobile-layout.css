@@ -50,6 +50,7 @@
   .sidebar .nav-item, .sidebar.side-compact .nav-item { min-height: 44px; height: auto; padding: 10px 12px; gap: 10px; }
   .sidebar .nav-label { white-space: normal; overflow-wrap: anywhere; line-height: 1.4; }
   .sidebar .sidebar-nav { flex: 1 0 auto; }
+  .menu-snow { width: calc(100% + 20px); }
   .sidebar .sidebar-footer { margin-bottom: 0; margin-top: 12px; min-height: 48px; height: auto; padding: 8px 4px 0; }
   .sidebar.side-compact .sidebar-footer-info { display: flex; }
   #mobileNavClose { display: inline-flex; }
