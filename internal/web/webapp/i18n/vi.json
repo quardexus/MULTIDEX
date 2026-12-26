@@ -291,7 +291,6 @@
   "permissions.denied": "Đã từ chối",
   "agent.queue": "Tin nhắn đang chờ",
   "agent.queue_steer_effort_adjusted": "Mức suy luận của tin nhắn đã đổi từ {requested} sang {applied}: {provider} không cho phép đổi mức suy luận trong lượt hiện tại. Tin nhắn đã được thêm vào lượt này.",
-  "agent.queue_steer_effort_unavailable": "Tác nhân gốc này không thể thay đổi mức suy luận trong lượt đang chạy. Tin nhắn vẫn nằm trong hàng đợi với mức suy luận đã chọn.",
   "agent.queue_steer_route_mismatch": "Lượt đang chạy giữ nguyên nhà cung cấp và mô hình. Tin nhắn vẫn nằm trong hàng đợi cho tuyến đã chọn.",
   "agent.queue_steer": "Gửi vào lượt hiện tại",
   "agent.queue_cancel": "Hủy tin nhắn đang chờ",

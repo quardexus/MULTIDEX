@@ -291,7 +291,6 @@
   "permissions.denied": "Negato",
   "agent.queue": "Messaggi in coda",
   "agent.queue_steer_effort_adjusted": "Lo sforzo del messaggio è passato da {requested} a {applied}: {provider} non consente di cambiare lo sforzo durante il turno in corso. Il messaggio è stato aggiunto a questo turno.",
-  "agent.queue_steer_effort_unavailable": "Questo agente nativo non può cambiare lo sforzo durante il turno attivo. Il messaggio resta in coda con lo sforzo selezionato.",
   "agent.queue_steer_route_mismatch": "Il turno attivo mantiene il proprio fornitore e modello. Il messaggio resta in coda per il percorso selezionato.",
   "agent.queue_steer": "Invia nel turno attuale",
   "agent.queue_cancel": "Annulla messaggio in coda",

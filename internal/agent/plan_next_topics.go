@@ -16,10 +16,9 @@ const PlanNextStep = "Read next_topics in this order (a topic you still hold ans
 // for choices (input_required). Its next_call is the exact projects.configure
 // call that answers them, with the plan's plan_ref and revision in place: the
 // order reads no topic before the plan is ready, and only environments carries
-// the projects.configure contract, so without it a model guessed the shape
-// (revision for expected_revision, arrays for multiple choices) and spent a
-// rejected call on each guess (L3 instruction-tree, wave 2). It stays short:
-// a stack card's receipt must keep its chat preview (PlanReceiptPreviewBytes).
+// the projects.configure contract, so without it a model guesses the shape and
+// spends a rejected call on each guess. It stays short: a stack card's receipt
+// must keep its chat preview (PlanReceiptPreviewBytes).
 const PlanChoicesStep = "Send next_call with each answer set to what the user chose or their request establishes: option ids of that choice, comma-separated where multiple is true, as one string; a suggestion alone is not a choice. environments documents projects.configure."
 
 // PlanNoOptionStep replaces PlanChoicesStep when a choice has no option to

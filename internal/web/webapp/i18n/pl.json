@@ -291,7 +291,6 @@
   "permissions.denied": "Odmówiono",
   "agent.queue": "Kolejka wiadomości",
   "agent.queue_steer_effort_adjusted": "Wysiłek rozumowania wiadomości zmieniono z {requested} na {applied}: {provider} nie pozwala go zmieniać podczas bieżącej tury. Wiadomość dodano do tej tury.",
-  "agent.queue_steer_effort_unavailable": "Ten natywny agent nie może zmienić wysiłku rozumowania w trakcie bieżącej tury. Wiadomość pozostaje w kolejce z wybranym wysiłkiem.",
   "agent.queue_steer_route_mismatch": "Bieżąca tura zachowuje dostawcę i model. Wiadomość pozostaje w kolejce dla wybranej trasy.",
   "agent.queue_steer": "Wyślij w bieżącej turze",
   "agent.queue_cancel": "Anuluj wiadomość w kolejce",

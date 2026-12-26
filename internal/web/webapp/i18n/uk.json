@@ -291,7 +291,6 @@
   "permissions.denied": "Заборонено",
   "agent.queue": "Черга повідомлень",
   "agent.queue_steer_effort_adjusted": "Effort повідомлення змінено з {requested} на {applied}: {provider} не дозволяє змінювати effort під час поточного ходу. Повідомлення додано до цього ходу.",
-  "agent.queue_steer_effort_unavailable": "Цей нативний агент не може змінити effort під час поточного ходу. Повідомлення залишається в черзі з вибраним effort.",
   "agent.queue_steer_route_mismatch": "Поточний хід зберігає провайдера й модель. Повідомлення залишається в черзі для вибраного маршруту.",
   "agent.queue_steer": "Додати до поточного ходу",
   "agent.queue_cancel": "Скасувати повідомлення",

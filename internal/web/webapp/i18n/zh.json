@@ -291,7 +291,6 @@
   "permissions.denied": "已拒绝",
   "agent.queue": "排队中的消息",
   "agent.queue_steer_effort_adjusted": "消息的推理强度已从 {requested} 改为 {applied}：{provider} 不允许在当前轮次中更改推理强度。消息已加入当前轮次。",
-  "agent.queue_steer_effort_unavailable": "此原生代理无法在当前轮次中更改推理强度。消息将保留在队列中，并使用所选的推理强度。",
   "agent.queue_steer_route_mismatch": "当前轮次保持原有的提供商和模型。消息将保留在所选路由的队列中。",
   "agent.queue_steer": "发送到当前轮次",
   "agent.queue_cancel": "取消排队消息",

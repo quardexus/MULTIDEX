@@ -291,7 +291,6 @@
   "permissions.denied": "거부됨",
   "agent.queue": "대기 중인 메시지",
   "agent.queue_steer_effort_adjusted": "메시지의 추론 강도를 {requested}에서 {applied}(으)로 변경했습니다. {provider}에서는 현재 턴 중에 추론 강도를 변경할 수 없기 때문입니다. 메시지는 이 턴에 추가되었습니다.",
-  "agent.queue_steer_effort_unavailable": "이 네이티브 에이전트는 현재 턴 중에 추론 강도를 변경할 수 없습니다. 메시지는 선택한 강도로 대기열에 남습니다.",
   "agent.queue_steer_route_mismatch": "현재 턴은 제공자와 모델을 유지합니다. 메시지는 선택한 경로의 대기열에 남습니다.",
   "agent.queue_steer": "현재 턴에 전송",
   "agent.queue_cancel": "대기 중인 메시지 취소",

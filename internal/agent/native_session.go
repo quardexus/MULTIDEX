@@ -66,9 +66,7 @@ func nativeArchiveSupportedProvider(provider string) bool {
 }
 
 // nativeKindFor maps a turn's provider to the CLI kind that keeps a native
-// session. Managed GUI sessions have a separate non-UUID lifecycle; ACP v1
-// registry/config agents keep opaque ACP session IDs through the same binding
-// mechanism.
+// session. ACP agents keep their own opaque session IDs in the same binding.
 func nativeKindFor(provider string) string {
 	switch provider {
 	case "cli:claude":

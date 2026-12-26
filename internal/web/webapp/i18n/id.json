@@ -291,7 +291,6 @@
   "permissions.denied": "Ditolak",
   "agent.queue": "Antrean pesan",
   "agent.queue_steer_effort_adjusted": "Upaya penalaran pesan diubah dari {requested} menjadi {applied}: {provider} tidak mengizinkan perubahan upaya selama giliran yang sedang berjalan. Pesan ditambahkan ke giliran ini.",
-  "agent.queue_steer_effort_unavailable": "Agen native ini tidak dapat mengubah upaya penalaran selama giliran aktif. Pesan tetap dalam antrean dengan upaya yang dipilih.",
   "agent.queue_steer_route_mismatch": "Giliran aktif mempertahankan penyedia dan modelnya. Pesan tetap dalam antrean untuk rute yang dipilih.",
   "agent.queue_steer": "Kirim ke giliran saat ini",
   "agent.queue_cancel": "Batalkan pesan dalam antrean",

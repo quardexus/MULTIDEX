@@ -291,7 +291,6 @@
   "permissions.denied": "Geweigerd",
   "agent.queue": "Berichten in de wachtrij",
   "agent.queue_steer_effort_adjusted": "De denkinspanning van het bericht is gewijzigd van {requested} naar {applied}: {provider} kan de denkinspanning tijdens de huidige beurt niet wijzigen. Het bericht is aan deze beurt toegevoegd.",
-  "agent.queue_steer_effort_unavailable": "Deze native agent kan de denkinspanning niet wijzigen tijdens de huidige beurt. Het bericht blijft in de wachtrij met de gekozen denkinspanning.",
   "agent.queue_steer_route_mismatch": "De huidige beurt behoudt de provider en het model. Het bericht blijft in de wachtrij voor de gekozen route.",
   "agent.queue_steer": "In de huidige beurt verzenden",
   "agent.queue_cancel": "Bericht uit wachtrij annuleren",

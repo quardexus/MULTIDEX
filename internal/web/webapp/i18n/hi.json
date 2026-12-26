@@ -291,7 +291,6 @@
   "permissions.denied": "अस्वीकृत",
   "agent.queue": "कतार में संदेश",
   "agent.queue_steer_effort_adjusted": "संदेश का तर्क प्रयास {requested} से {applied} कर दिया गया: {provider} मौजूदा टर्न के दौरान प्रयास बदलने की अनुमति नहीं देता। संदेश इसी टर्न में जोड़ दिया गया है।",
-  "agent.queue_steer_effort_unavailable": "यह नेटिव एजेंट मौजूदा टर्न के दौरान तर्क प्रयास नहीं बदल सकता। संदेश चुने गए प्रयास के साथ कतार में रहेगा।",
   "agent.queue_steer_route_mismatch": "मौजूदा टर्न का प्रदाता और मॉडल नहीं बदलता। संदेश चुने गए रूट के लिए कतार में रहेगा।",
   "agent.queue_steer": "वर्तमान चरण में भेजें",
   "agent.queue_cancel": "कतार का संदेश रद्द करें",

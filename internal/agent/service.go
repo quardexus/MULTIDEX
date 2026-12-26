@@ -116,6 +116,7 @@ type Service struct {
 	quotaNow      func() time.Time
 	quotaTimer    func(time.Duration) (<-chan time.Time, func())
 	quotaCheck    time.Duration // how often a wait looks at the clock; 0 = quotaClockCheck
+	queueTick     time.Duration // how often a queue looks for work; 0 = a second
 
 	// Indexed internal sessions not opened yet, opens in progress and opens
 	// that failed (internal_sessions.go), sessions opened from the index, and

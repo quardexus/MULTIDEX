@@ -2,14 +2,10 @@
 // Copyright (c) 2026 Quardexus
 package agent
 
-// Self-improvement: lessons from hard-won turns. A completed turn in which a
-// capability failed and later succeeded with different arguments yields a
-// lesson (capability, error signature, failing and working arguments, tags).
-// While Smart Memory and self-improvement are on, the lesson is offered
-// without any model call: in the tool observation when the same capability
-// fails with the same error signature, and as a short list before a turn
-// whose request shares tags with it. Switching either setting off suspends
-// both; saved lessons are kept.
+// Self-improvement: when a capability failed and then worked with other arguments,
+// the agent is told once that it may keep the fix as a note
+// (lessonCandidateNotice). Lessons that earlier versions saved stay readable
+// through memory.lessons.
 
 import (
 	"bytes"

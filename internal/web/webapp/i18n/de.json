@@ -291,7 +291,6 @@
   "permissions.denied": "Verweigert",
   "agent.queue": "Nachrichtenwarteschlange",
   "agent.queue_steer_effort_adjusted": "Der Denkaufwand der Nachricht wurde von {requested} auf {applied} geändert: {provider} kann den Denkaufwand während des laufenden Durchgangs nicht ändern. Die Nachricht wurde diesem Durchgang hinzugefügt.",
-  "agent.queue_steer_effort_unavailable": "Dieser native Agent kann den Denkaufwand während des laufenden Durchgangs nicht ändern. Die Nachricht bleibt mit dem gewählten Denkaufwand in der Warteschlange.",
   "agent.queue_steer_route_mismatch": "Der laufende Durchgang behält Anbieter und Modell bei. Die Nachricht bleibt für die gewählte Route in der Warteschlange.",
   "agent.queue_steer": "Im laufenden Durchgang senden",
   "agent.queue_cancel": "Nachricht aus Warteschlange entfernen",

@@ -18,7 +18,7 @@ type MemoryPreference interface {
 	SetSmartMemoryEnabled(bool) error
 }
 
-// SelfImprovementPreference is the optional authority for lesson recording.
+// SelfImprovementPreference is the optional setting for the hint to keep a fix.
 // SelfImprovement reports the effective value (off while Smart Memory is
 // off); SetSelfImprovement refuses true while Smart Memory is off.
 type SelfImprovementPreference interface {

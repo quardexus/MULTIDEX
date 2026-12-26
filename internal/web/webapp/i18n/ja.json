@@ -291,7 +291,6 @@
   "permissions.denied": "拒否済み",
   "agent.queue": "送信待ちのメッセージ",
   "agent.queue_steer_effort_adjusted": "メッセージの推論の強度を {requested} から {applied} に変更しました。{provider} は現在のターン中に推論の強度を変更できないためです。メッセージはこのターンに追加されました。",
-  "agent.queue_steer_effort_unavailable": "このネイティブエージェントは現在のターン中に推論の強度を変更できません。メッセージは選択した強度でキューに残ります。",
   "agent.queue_steer_route_mismatch": "現在のターンではプロバイダーとモデルが維持されます。メッセージは選択したルートのキューに残ります。",
   "agent.queue_steer": "現在のターンに送信",
   "agent.queue_cancel": "送信待ちのメッセージをキャンセル",

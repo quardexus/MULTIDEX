@@ -160,11 +160,10 @@ func conversationError(w http.ResponseWriter, err error) {
 			status = http.StatusUnsupportedMediaType
 		case "not_found":
 			status = http.StatusNotFound
-		case "busy", "conflict", "read_only":
+		case "busy", "conflict", "read_only", "duplicate_request", "protected", "disabled", "exhausted", "external_agent",
+			"capability_unsupported", "unsupported_attachment", "steer_unavailable", "steer_route_mismatch", "steer_profile_mismatch":
 			status = http.StatusConflict
-		case "capability_unsupported", "unsupported_attachment", "steer_unavailable", "steer_route_mismatch", "steer_effort_unavailable":
-			status = http.StatusConflict
-		case "storage", "closed", "policy_unavailable":
+		case "storage", "closed", "unavailable", "tools_unavailable", "policy_unavailable":
 			status = http.StatusServiceUnavailable
 		}
 		jsonStatus(w, status, failure)

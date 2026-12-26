@@ -291,7 +291,6 @@
   "permissions.denied": "Reddedildi",
   "agent.queue": "Sıradaki mesajlar",
   "agent.queue_steer_effort_adjusted": "Mesajın akıl yürütme çabası {requested} yerine {applied} olarak değiştirildi: {provider}, mevcut tur sırasında çabanın değiştirilmesine izin vermiyor. Mesaj bu tura eklendi.",
-  "agent.queue_steer_effort_unavailable": "Bu yerel aracı, etkin tur sırasında akıl yürütme çabasını değiştiremez. Mesaj, seçilen çabayla kuyrukta kalır.",
   "agent.queue_steer_route_mismatch": "Etkin tur sağlayıcısını ve modelini korur. Mesaj, seçilen rota için kuyrukta kalır.",
   "agent.queue_steer": "Geçerli tura gönder",
   "agent.queue_cancel": "Sıradaki mesajı iptal et",

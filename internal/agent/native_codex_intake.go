@@ -11,11 +11,9 @@ import (
 	"github.com/quardexus/multidex/internal/inference"
 )
 
-// CodexBootstrapProjection describes only the transport projection. The call
-// durable conversation keeps the complete logical messages. Create/bootstrap
-// archives also keep those messages and replacements; normal resume archives
-// retain only the delta and projection metadata. The adapter records any
-// actual fallback dispatch independently.
+// CodexBootstrapProjection tells what was shortened for the transport. The
+// conversation keeps the complete messages, and the archive of a new session keeps
+// them with the replacements.
 type CodexBootstrapProjection struct {
 	Schema             string                      `json:"schema"`
 	Use                string                      `json:"use"`

@@ -291,7 +291,6 @@
   "permissions.denied": "Denegado",
   "agent.queue": "Mensajes en cola",
   "agent.queue_steer_effort_adjusted": "El esfuerzo del mensaje cambió de {requested} a {applied}: {provider} no permite cambiar el esfuerzo durante el turno actual. El mensaje se añadió a este turno.",
-  "agent.queue_steer_effort_unavailable": "Este agente nativo no puede cambiar el esfuerzo durante el turno actual. El mensaje sigue en la cola con el esfuerzo seleccionado.",
   "agent.queue_steer_route_mismatch": "El turno actual conserva su proveedor y modelo. El mensaje sigue en la cola para la ruta seleccionada.",
   "agent.queue_steer": "Enviar al turno actual",
   "agent.queue_cancel": "Cancelar mensaje en cola",

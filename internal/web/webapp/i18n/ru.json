@@ -290,7 +290,6 @@
   "permissions.denied": "Запрещено",
   "agent.queue": "Очередь сообщений",
   "agent.queue_steer_effort_adjusted": "Effort сообщения изменён с {requested} на {applied}: {provider} не позволяет менять effort во время текущего хода. Сообщение добавлено в этот ход.",
-  "agent.queue_steer_effort_unavailable": "Этот нативный агент не может изменить effort во время текущего хода. Сообщение остаётся в очереди с выбранным effort.",
   "agent.queue_steer_route_mismatch": "Текущий ход сохраняет провайдера и модель. Сообщение остаётся в очереди для выбранного маршрута.",
   "agent.queue_steer": "Дослать в текущий ход",
   "agent.queue_cancel": "Отменить сообщение",

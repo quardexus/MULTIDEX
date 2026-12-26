@@ -4,6 +4,7 @@
 package agent
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -572,9 +573,17 @@ func (s *Service) wakeMessageQueue(conv *conversation) {
 	}
 }
 
+// queueRetryPause is the wait after so many refusals in a row.
+func queueRetryPause(tick time.Duration, refusals int) time.Duration {
+	return min(tick<<min(max(refusals-1, 0), 6), 60*tick)
+}
+
 func (s *Service) runMessageQueue(conv *conversation) {
-	timer := time.NewTicker(time.Second)
+	tick := cmp.Or(s.queueTick, time.Second)
+	timer := time.NewTicker(tick)
 	defer timer.Stop()
+	var again time.Time
+	refusals := 0
 	conv.mu.Lock()
 	wake := conv.queueWake
 	conv.mu.Unlock()
@@ -584,11 +593,19 @@ func (s *Service) runMessageQueue(conv *conversation) {
 			return
 		case <-wake:
 		case <-timer.C:
+			if time.Now().Before(again) {
+				continue
+			}
 		}
 		if s.ctx.Err() != nil {
 			return
 		}
-		s.dispatchQueuedMessage(conv)
+		if s.dispatchQueuedMessage(conv) {
+			refusals, again = 0, time.Time{}
+		} else {
+			refusals++
+			again = time.Now().Add(queueRetryPause(tick, refusals))
+		}
 		conv.mu.Lock()
 		if !queueNeedsDispatchLocked(conv) {
 			conv.queueWake = nil
@@ -599,11 +616,13 @@ func (s *Service) runMessageQueue(conv *conversation) {
 	}
 }
 
-func (s *Service) dispatchQueuedMessage(conv *conversation) {
+// dispatchQueuedMessage starts the next waiting message. It returns false when the
+// message was refused for a reason that may pass.
+func (s *Service) dispatchQueuedMessage(conv *conversation) bool {
 	s.admissions.RLock()
 	if s.isClosed() {
 		s.admissions.RUnlock()
-		return
+		return true
 	}
 	conv.queueWrites.Lock()
 	conv.mu.Lock()
@@ -628,7 +647,7 @@ func (s *Service) dispatchQueuedMessage(conv *conversation) {
 		if requestID != "" {
 			s.dispatchNativeSteering(conv, run, scope, requestID)
 		}
-		return
+		return true
 	}
 	q := cloneMessageQueue(conv.queue)
 	conv.mu.Unlock()
@@ -642,7 +661,7 @@ func (s *Service) dispatchQueuedMessage(conv *conversation) {
 	if index < 0 {
 		conv.queueWrites.Unlock()
 		s.admissions.RUnlock()
-		return
+		return true
 	}
 	item := q.Items[index]
 	conv.mu.Lock()
@@ -663,18 +682,19 @@ func (s *Service) dispatchQueuedMessage(conv *conversation) {
 		err := s.saveMessageQueue(conv, q)
 		conv.queueWrites.Unlock()
 		s.admissions.RUnlock()
-		if err == nil {
-			s.publishQueueChange(conv)
-			s.wakeMessageQueue(conv)
+		if err != nil {
+			return false
 		}
-		return
+		s.publishQueueChange(conv)
+		s.wakeMessageQueue(conv)
+		return true
 	}
 	q.Items[index].State, q.Items[index].TurnID = "dispatching", ""
 	err := s.saveMessageQueue(conv, q)
 	conv.queueWrites.Unlock()
 	s.admissions.RUnlock()
 	if err != nil {
-		return
+		return false
 	}
 	// Claim is durable. Cancellation after this point cannot promise that no
 	// turn was admitted. No queue lock is held across external callbacks.
@@ -682,7 +702,7 @@ func (s *Service) dispatchQueuedMessage(conv *conversation) {
 	s.admissions.RLock()
 	if s.isClosed() {
 		s.admissions.RUnlock()
-		return
+		return true
 	}
 	conv.queueWrites.Lock()
 	conv.mu.Lock()
@@ -706,12 +726,17 @@ func (s *Service) dispatchQueuedMessage(conv *conversation) {
 	err = s.saveMessageQueue(conv, q)
 	conv.queueWrites.Unlock()
 	s.admissions.RUnlock()
-	if err == nil {
-		s.publishQueueChange(conv)
-		if current.State == "accepted" || current.State == "failed" {
-			s.wakeMessageQueue(conv)
-		}
+	if err != nil {
+		return false
 	}
+	if current.State != item.State || current.Error != item.Error {
+		s.publishQueueChange(conv)
+	}
+	if current.State == "queued" {
+		return false
+	}
+	s.wakeMessageQueue(conv)
+	return true
 }
 
 func equalQueuedRequest(a, b SendRequest) bool {

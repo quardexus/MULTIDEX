@@ -291,7 +291,6 @@
   "permissions.denied": "Negado",
   "agent.queue": "Mensagens na fila",
   "agent.queue_steer_effort_adjusted": "O esforço da mensagem foi alterado de {requested} para {applied}: {provider} não permite alterar o esforço durante o turno atual. A mensagem foi adicionada a este turno.",
-  "agent.queue_steer_effort_unavailable": "Este agente nativo não pode alterar o esforço durante o turno atual. A mensagem permanece na fila com o esforço selecionado.",
   "agent.queue_steer_route_mismatch": "O turno atual mantém o fornecedor e o modelo. A mensagem permanece na fila para a rota selecionada.",
   "agent.queue_steer": "Enviar no turno atual",
   "agent.queue_cancel": "Cancelar mensagem na fila",

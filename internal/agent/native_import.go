@@ -84,20 +84,24 @@ func (s *Service) importNativeSession(ctx context.Context, owner AgentOwner, inp
 	if !nativeArchiveSupportedProvider(source.Provider) {
 		return "", false, &Error{Code: "capability_unsupported", Detail: "this provider is no longer supported for native connections; existing local history remains available"}
 	}
-	s.instances.Lock()
-	defer s.instances.Unlock()
 	requestHash := nativeImportHash(input)
-	// A claim is durable before session metadata is published. Its request ID
-	// already belongs to this input, even if a crash left no visible session.
-	s.nativeImports.mu.Lock()
-	claimErr := s.nativeImportRequestClaimLocked(owner, input.RequestID, requestHash)
-	s.nativeImports.mu.Unlock()
-	if claimErr != nil {
-		return "", false, claimErr
+	done := func() (string, bool, error) {
+		// A claim is durable before session metadata is published. Its request ID
+		// already belongs to this input, even if a crash left no visible session.
+		s.nativeImports.mu.Lock()
+		claimErr := s.nativeImportRequestClaimLocked(owner, input.RequestID, requestHash)
+		s.nativeImports.mu.Unlock()
+		if claimErr != nil {
+			return "", false, claimErr
+		}
+		// Replays of a durable import remain available even after the external
+		// provider has compacted, archived or removed the original store.
+		return s.replayNativeImport(ctx, owner, input, requestHash, allowed)
 	}
-	// Replays of a durable import remain available even after the external
-	// provider has compacted, archived or removed the original store.
-	if id, found, err := s.replayNativeImport(ctx, owner, input, requestHash, allowed); found || err != nil {
+	s.instances.Lock()
+	id, found, err := done()
+	s.instances.Unlock()
+	if found || err != nil {
 		return id, found, err
 	}
 	// A metadata refresh verifies the source before any new host conversation.
@@ -124,6 +128,13 @@ func (s *Service) importNativeSession(ctx context.Context, owner AgentOwner, inp
 	}
 	if !filepath.IsAbs(descriptor.Cwd) || !validComposerRoute(ComposerRoute{Provider: source.Provider, Model: descriptor.Model}) {
 		return "", false, &Error{Code: "invalid", Detail: "native source has no valid original workspace or model metadata"}
+	}
+	// The search in the provider's folders held no lock; the same request may have
+	// connected the session meanwhile.
+	s.instances.Lock()
+	defer s.instances.Unlock()
+	if id, found, err := done(); found || err != nil {
+		return id, found, err
 	}
 	s.admissions.RLock()
 	defer s.admissions.RUnlock()
@@ -295,7 +306,7 @@ func (s *Service) replayNativeImport(ctx context.Context, owner AgentOwner, inpu
 // A workspace supplied by the host fills missing catalog metadata only. It
 // never replaces a known original path or changes the native profile/store.
 func fillNativeWorkspace(descriptor *agentkit.NativeSessionDescriptor, fallback string) error {
-	if fallback != "" && descriptor.Cwd != "" && filepath.Clean(fallback) != filepath.Clean(descriptor.Cwd) {
+	if fallback != "" && descriptor.Cwd != "" && filepath.Clean(fallback) != filepath.Clean(descriptor.Cwd) && !agentkit.SameWorkingDirectory(fallback, descriptor.Cwd) {
 		return &Error{Code: "conflict", Detail: "native workspace differs from the original workspace"}
 	}
 	if descriptor.Cwd == "" {

@@ -187,6 +187,9 @@ func (s *Server) deleteApplicationAgents(name string) error {
 			}
 		}
 	}
+	if err := s.conversations.ReleaseNativeSources(owner); err != nil {
+		return err
+	}
 	return s.conversations.ForgetOwnerMemory(owner)
 }
 

@@ -290,7 +290,6 @@
   "permissions.denied": "Denied",
   "agent.queue": "Queued messages",
   "agent.queue_steer_effort_adjusted": "The message effort was changed from {requested} to {applied}: {provider} cannot change effort during the current turn. The message was added to this turn.",
-  "agent.queue_steer_effort_unavailable": "This native agent cannot change effort during its active turn. The message remains queued with its selected effort.",
   "agent.queue_steer_route_mismatch": "The running turn keeps its provider and model. The message remains queued for its selected route.",
   "agent.queue_steer": "Send into the current turn",
   "agent.queue_cancel": "Cancel queued message",

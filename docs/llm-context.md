@@ -249,16 +249,13 @@ history. A history that is longer than the model takes is shortened for it: the
 largest earlier messages become markers that say how to read them again, then
 the oldest ones are left out; every refusal for the length halves the budget. A
 connected external conversation is never replaced: after a failed call it goes
-on with a record of every turn that it may have missed.
-A final turn must be saved before its session binding advances.
-Multidex never picks a session by recency,
-never forks one and never deletes one; they stay in the CLI's own session list.
+on with a record of every turn that it may have missed. A final turn must be
+saved before its session binding advances. Multidex never picks a session by
+recency, never forks one and never deletes one; they stay in the CLI's own
+session list.
 Workers, memory jobs and context optimization remain one-shot and isolated.
-Legacy GUI bridges keep their existing transcript route; their current
-bounded event history does not expose the durable monotonic cursor required
-for reliable native continuation after a restart. Inside a native session the CLI's own
-compaction decides what the model still sees, so CLI continuity alone does not
-measure the effect of Multidex compaction; the dispatch record keeps the exact
+Inside a native session the CLI's own compaction decides what the model still
+sees, so CLI continuity alone does not measure the effect of Multidex compaction; the dispatch record keeps the exact
 input of every call.
 
 ## Temporary provider failures
