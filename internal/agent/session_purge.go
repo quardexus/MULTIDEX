@@ -469,7 +469,12 @@ func (s *Service) prepareResumedSessionPurge(id string) error {
 	}
 	if record.Purge == nil || record.Purge.MemoryDialogs == nil {
 		if record.Purge == nil {
-			if err := s.validateSessionPurge(record, nil); err != nil {
+			// Deleted before this start: whatever it was doing has ended with that program.
+			ended := map[string]bool{}
+			for _, session := range record.Sessions {
+				ended[session] = true
+			}
+			if err := s.validateSessionPurge(record, ended); err != nil {
 				return err
 			}
 			if err := s.prepareSessionPurge(&record); err != nil {
