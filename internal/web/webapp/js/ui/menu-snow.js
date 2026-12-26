@@ -2,10 +2,10 @@
 // Copyright (c) 2026 Quardexus
 
 // Snow behind the main menu from December 24 to January 14; it piles up on the line above the version.
+import { onSlowClock } from './slow-clock.js';
 
 const STORAGE_KEY = 'mdx-menu-snow';
 const FULL_SECONDS = 72 * 3600; // of an open page until the drift stops growing
-const FRAME_MS = 1000 / 30;
 const COLUMN = 2; // px of the drift's outline
 const SOFT = [1, 1.6, 2.3, 3.2], STARS = [4, 5.4]; // radii, px
 
@@ -62,7 +62,7 @@ function letItSnow(menu, footer, season) {
   let width = 0, height = 0, line = 0, lineStart = 0, scale = 1;
   let flakes = [], images = [], white = '', shade = '';
   let limit = [], fresh = [], heights = []; // px per column: the final drift, what fell lately, what is seen
-  let inView = true, last = 0, drawn = 0, timer = 0, frame = 0;
+  let inView = true, drawn = 0, stop = null;
 
   const grow = () => { const now = performance.now(); seconds += (now - counted) / 1000; counted = now; };
   const save = () => {
@@ -180,22 +180,14 @@ function letItSnow(menu, footer, season) {
   }
 
   const moving = () => inView && !document.hidden && !still.matches;
-  const pause = () => { clearTimeout(timer); cancelAnimationFrame(frame); timer = frame = 0; };
-  function play() {
-    if (timer || frame || !moving()) return;
-    last = performance.now();
-    frame = requestAnimationFrame(next);
-  }
-  function next(now) {
-    frame = 0;
-    if (!moving()) return;
+  const pause = () => { stop?.(); stop = null; };
+  const play = () => { if (moving()) stop ??= onSlowClock(next); };
+  function next(passed, now) {
     if (scale !== (window.devicePixelRatio || 1)) measure();
-    const passed = Math.min(0.1, Math.max(0, now - last) / 1000);
-    last = now; drawn += passed;
-    move(passed, now / 1000);
+    move(passed, now);
+    drawn += passed;
     if (drawn >= 0.2) { drawDrift(drawn); drawn = 0; }
     draw();
-    timer = setTimeout(() => { timer = 0; frame = requestAnimationFrame(next); }, FRAME_MS - 8);
   }
 
   const settle = () => { save(); if (!moving()) drawDrift(0); };

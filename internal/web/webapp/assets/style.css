@@ -187,7 +187,8 @@ a { color: inherit; text-decoration: none; }
   padding: 16px 10px;
   background: rgba(var(--mdx-bg), .75);
   border-right: 1px solid var(--border);
-  backdrop-filter: blur(20px);
+  /* Its own layer: the blur of the smooth page behind it was not seen, but drawn with every picture. */
+  will-change: opacity;
   transition: width .25s ease;
   overflow: hidden;
 }
@@ -553,7 +554,6 @@ a { color: inherit; text-decoration: none; }
 }
 
 /* js/ui/menu-snow.js, only in its season. The snow keeps the width of the open menu, the drift that of the line. */
-.sidebar.snowing { isolation: isolate; }
 .snowing .sidebar-footer { position: relative; }
 .menu-snow, .menu-drift { --menu-snow-shade: rgba(72, 140, 196, .07); position: absolute; bottom: calc(100% + 1px); z-index: -1; color: rgb(238, 248, 255); pointer-events: none; }
 .menu-snow { inset-inline-start: -10px; width: var(--sidebar-w); height: 100vh; animation: fadeIn 2s ease-out; }

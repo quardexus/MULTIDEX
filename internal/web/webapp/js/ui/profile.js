@@ -5,6 +5,7 @@ import { showToast } from '../components/toast.js';
 import { createProfilePresentation, profileEffect } from './profile-presentation.js';
 import { createProfileActionGate } from './profile-form-state.js';
 import { applySwatchStyle, syncProfileAvatarEffect } from './profile-avatar-effect.js';
+import { slowAnimations } from './slow-clock.js';
 import {
   isProfileUnreachable,
   oauthErrorMessage,
@@ -786,6 +787,7 @@ function syncViewFromState() {
   }
 }
 
+let calmBadge = null;
 function renderSidebarButton() {
   const btn = document.getElementById('brandProfileBtn');
   if (!btn) return;
@@ -803,6 +805,9 @@ function renderSidebarButton() {
     const nextEffect = signedIn ? profileEffect(appearance?.active_title?.effect_key) : 'none';
     if (box.dataset.profileEffect !== nextEffect) box.dataset.profileEffect = nextEffect;
     syncProfileAvatarEffect(box, activePackage, signedIn ? appearance?.active_title?.swatch : null);
+    // Always in sight: at the pace of the screen this small badge took half a processor core.
+    if (box.dataset.profileStyled) calmBadge ??= slowAnimations(box);
+    else { calmBadge?.(); calmBadge = null; }
   }
   let unread = btn.querySelector('.brand-profile-unread');
   if (!unread) { unread = el('span', { className: 'brand-profile-unread', 'aria-hidden': 'true' }); btn.append(unread); }
