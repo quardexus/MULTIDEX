@@ -215,8 +215,18 @@ async function startModule(name) {
   if (hasPending(name)) return;
   setPending(name, 'starting');
   paintRun(name, 'starting');
+  let startAccepted = false;
   try {
-    await requestModuleStart(name);
+    try {
+      await requestModuleStart(name);
+      startAccepted = true;
+    } catch (startErr) {
+      if (startErr?.status === 400 && /already running or starting/i.test(String(startErr?.message || ''))) {
+        startAccepted = false;
+      } else {
+        throw startErr;
+      }
+    }
     showToast(`Starting ${name}`, 'info');
     await waitForModuleStatus(name, 'running', MODULE_READY_TIMEOUT_MS);
     clearPending(name);
@@ -225,7 +235,7 @@ async function startModule(name) {
     showToast(`${name} started`, 'success');
   } catch (e) {
     const dependencyFailure = reportDependencyError(e);
-    if (!dependencyFailure) await stopModuleAfterFailedStart(name);
+    if (!dependencyFailure && startAccepted && !e?.hostError && !e?.statusReadFailed) await stopModuleAfterFailedStart(name);
     clearPending(name);
     await refreshModuleState();
     if (!dependencyFailure) showToast(`Start failed: ${formatFriendlyError(e, t)}`, 'error');

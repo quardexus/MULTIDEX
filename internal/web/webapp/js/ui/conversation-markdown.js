@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Quardexus
 // Preserved visual Markdown subset; no agent protocol or executable markup.
 function mdInline(target, s, inlineCode = true) {
-  const re = /(`([^`]+)`)|(\*\*([^*]+)\*\*)|((?<![\w*])\*([^*\s][^*]*?)\*(?![\w*]))|((?<![\w])_([^_\s][^_]*?)_(?![\w]))|(\[([^\]]+)\]\((https?:\/\/[^\s)]+)\))/g;
+  const re = /(`([^`]+)`)|(\*\*([^*]+)\*\*)|((?<![\w*])\*([^*\s][^*]*?)\*(?![\w*]))|((?<![\w])_([^_\s][^_]*?)_(?![\w]))|(\[([^\[\]]{1,500})\]\((https?:\/\/[^\s)]{1,2000})\))/g;
   let last = 0;
   let m;
   while ((m = re.exec(s)) !== null) {

@@ -248,7 +248,8 @@ Reload there. With **Allow multiple windows** in the module's settings
 window keeps its own authenticated frame, the module's frame tools are callable
 while any of them is ready, and each tool call is delivered to exactly one
 frame: the first that polls the inbox. A frame that closes before completing a
-call returns it to the other frames. Turning the setting off keeps the most
+call fails that call with `transport_error` (execution outcome is unknown) and
+does not re-dispatch it to another frame. Turning the setting off keeps the most
 recently opened frame and freezes the others.
 
 ## Theme and language context

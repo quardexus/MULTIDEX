@@ -29,11 +29,18 @@ async function moduleFromStatus(name) {
 }
 
 // isModuleAPIReady probes a running module's proxied API surface.
-export async function isModuleAPIReady(name, { signal } = {}) {
+export async function isModuleAPIReady(name, { signal, timeoutMs = 10_000 } = {}) {
+  const controller = new AbortController();
+  const onAbort = () => controller.abort(signal?.reason);
+  if (signal) {
+    if (signal.aborted) return false;
+    signal.addEventListener('abort', onAbort, { once: true });
+  }
+  const timer = setTimeout(() => controller.abort(), Math.max(250, timeoutMs));
   try {
     const base = `/v1/${encodeURIComponent(name)}/`;
     for (const route of ['api/version', 'health', 'api/health']) {
-      const response = await fetch(`${base}${route}`, { method: 'GET', cache: 'no-store', signal });
+      const response = await fetch(`${base}${route}`, { method: 'GET', cache: 'no-store', signal: controller.signal });
       // Only the status is needed; release even an unread streaming response.
       try { await response.body?.cancel(); } catch (_) { /* status remains valid */ }
       if (response.ok) return true;
@@ -41,6 +48,9 @@ export async function isModuleAPIReady(name, { signal } = {}) {
     return false;
   } catch (_) {
     return false;
+  } finally {
+    clearTimeout(timer);
+    if (signal) signal.removeEventListener('abort', onAbort);
   }
 }
 
@@ -49,7 +59,11 @@ export async function isModuleAPIReady(name, { signal } = {}) {
 export async function waitForModuleInStatus(name, timeoutMs) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    if (await moduleFromStatus(name)) return true;
+    try {
+      if (await moduleFromStatus(name)) return true;
+    } catch (_) {
+      /* transient status read error; retry until deadline */
+    }
     await sleep(300);
   }
   return false;
@@ -61,8 +75,17 @@ export async function waitForModuleStatus(name, expectedStatus, timeoutMs) {
   const deadline = Date.now() + timeoutMs;
   let seenModule = false;
   let missingSince = 0;
+  let lastStatusError = null;
   while (Date.now() < deadline) {
-    const mod = await moduleFromStatus(name);
+    let mod;
+    try {
+      mod = await moduleFromStatus(name);
+      lastStatusError = null;
+    } catch (error) {
+      lastStatusError = error;
+      await sleep(500);
+      continue;
+    }
     if (!mod) {
       if (seenModule) {
         if (!missingSince) missingSince = Date.now();
@@ -74,13 +97,21 @@ export async function waitForModuleStatus(name, expectedStatus, timeoutMs) {
     seenModule = true;
     missingSince = 0;
     if (mod.status === 'error') {
-      throw new Error(mod.lastError || `${name} failed to start`);
+      const err = new Error(mod.last_error || mod.lastError || `${name} failed to start`);
+      err.hostError = true;
+      throw err;
     }
     if (mod?.status === expectedStatus) {
       if (expectedStatus !== 'running' || !mod.port) return mod;
-      if (await isModuleAPIReady(name)) return mod;
+      const remaining = Math.max(1000, Math.min(10_000, deadline - Date.now()));
+      if (await isModuleAPIReady(name, { timeoutMs: remaining })) return mod;
     }
     await sleep(500);
+  }
+  if (lastStatusError) {
+    const err = new Error(lastStatusError.message || `${name} status check failed`);
+    err.statusReadFailed = true;
+    throw err;
   }
   throw new Error(`${name} did not become ready`);
 }

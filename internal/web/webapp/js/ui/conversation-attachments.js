@@ -91,9 +91,12 @@ export function createConversationAttachments({composer, input, api, t, session,
   const onDragOver = event => { if (containsFiles(event)) event.preventDefault(); };
   const onDragLeave = event => { event.preventDefault(); if (--dragDepth <= 0) { dragDepth=0; drop.classList.add('hidden'); } };
   const onDrop = event => { if (!containsFiles(event)) return; event.preventDefault(); dragDepth=0; drop.classList.add('hidden'); add(event.dataTransfer.files); };
+  const onWindowDragOver = event => { if (containsFiles(event)) event.preventDefault(); };
+  const onWindowDrop = event => { if (containsFiles(event)) event.preventDefault(); };
   attach.addEventListener('click', () => picker.click()); picker.addEventListener('change', onPick);
   input.addEventListener('paste', onPaste);
   composer.addEventListener('dragenter', onDragEnter); composer.addEventListener('dragover', onDragOver); composer.addEventListener('dragleave', onDragLeave); composer.addEventListener('drop', onDrop);
+  window.addEventListener('dragover', onWindowDragOver); window.addEventListener('drop', onWindowDrop);
 
   return {controls, add, hasFiles: () => items().length > 0,
     capture: () => [...items()],
@@ -115,7 +118,7 @@ export function createConversationAttachments({composer, input, api, t, session,
             const form=new FormData(); form.append('file',item.file,item.name);
             item.uploading=true; item.error=''; render();
             item.uploadTask=(async()=>{
-              try { item.attachment=await api('POST',`/api/v1/agent/sessions/${encodeURIComponent(id)}/files`,form,120000); }
+              try { item.attachment=await api('POST',`/api/v1/agent/sessions/${encodeURIComponent(id)}/files`,form,0); }
               catch(error) {item.error=error.message||String(error); throw error;}
               finally {item.uploading=false;item.uploadTask=null;render();}
             })();
@@ -163,7 +166,7 @@ export function createConversationAttachments({composer, input, api, t, session,
         else restoring.delete(identity);
       }
     },
-    dispose() {disposed=true;closeConversationImage(false);for(const active of drafts.values())for(const item of active)release(item);drafts.clear();views.clear();input.removeEventListener('paste',onPaste);picker.removeEventListener('change',onPick);for(const [name,fn] of [['dragenter',onDragEnter],['dragover',onDragOver],['dragleave',onDragLeave],['drop',onDrop]])composer.removeEventListener(name,fn);}
+    dispose() {disposed=true;closeConversationImage(false);for(const active of drafts.values())for(const item of active)release(item);drafts.clear();views.clear();input.removeEventListener('paste',onPaste);picker.removeEventListener('change',onPick);for(const [name,fn] of [['dragenter',onDragEnter],['dragover',onDragOver],['dragleave',onDragLeave],['drop',onDrop]])composer.removeEventListener(name,fn);window.removeEventListener('dragover',onWindowDragOver);window.removeEventListener('drop',onWindowDrop);}
   };
 }
 

@@ -291,7 +291,8 @@
   let cursor = 0;
   let stopped = false;
   let polling = false;
-  let pendingCompletion = null;
+  const pendingCompletions = new Map();
+  let readyQueued = false, readyInFlight = false, readyDirty = false;
 
   const headers = (json = false) => {
     const value = {'X-Multidex-App-Token': credential};
@@ -449,16 +450,39 @@
 
   // ---- Tool inbox ----------------------------------------------------------
 
-  async function publishReady() {
-    let result;
-    try { result = await request('/api/v1/bus/ready', {
-      method: 'POST',
-      body: JSON.stringify({tools: [...handlers.keys()].sort()}),
-    }); } catch (_) { return; }
-    if (result.ok === false || stopped) return;
-    if (!polling) {
-      polling = true;
-      void poll();
+  function publishReady() {
+    readyDirty = true;
+    if (readyQueued || readyInFlight || stopped) return;
+    readyQueued = true;
+    queueMicrotask(() => { void flushReady(); });
+  }
+
+  async function flushReady() {
+    readyQueued = false;
+    if (readyInFlight || stopped) return;
+    readyInFlight = true;
+    try {
+      while (readyDirty && !stopped) {
+        readyDirty = false;
+        let result;
+        try {
+          result = await request('/api/v1/bus/ready', {
+            method: 'POST',
+            body: JSON.stringify({tools: [...handlers.keys()].sort()}),
+          });
+        } catch (_) { return; }
+        if (result.ok === false || stopped) return;
+        if (!polling) {
+          polling = true;
+          void poll();
+        }
+      }
+    } finally {
+      readyInFlight = false;
+      if (readyDirty && !stopped && !readyQueued) {
+        readyQueued = true;
+        queueMicrotask(() => { void flushReady(); });
+      }
     }
   }
 
@@ -481,20 +505,44 @@
       method: 'POST',
       body,
     });
-    return result.ok !== false || result.transport_status === 404;
+    const status = result.transport_status || 0;
+    return {
+      ok: result.ok !== false || status === 404,
+      status,
+      error: result.error?.message || '',
+    };
+  }
+
+  async function deliverCompletion(item, entry) {
+    let res = await complete(item, entry.body);
+    if (res.ok) {
+      pendingCompletions.delete(item.request_id);
+      return true;
+    }
+    if (res.status >= 400 && res.status < 500 && res.status !== 401 && res.status !== 404 && !entry.replaced4xx) {
+      entry.replaced4xx = true;
+      const code = res.status === 413 || res.status === 400 ? 'result_too_large' : 'tool_error';
+      entry.body = JSON.stringify({ok: false, error: {code, message: String(res.error || 'Tool result rejected by host').slice(0, 512)}});
+      res = await complete(item, entry.body);
+      if (res.ok) {
+        pendingCompletions.delete(item.request_id);
+        return true;
+      }
+    }
+    return false;
   }
 
   async function invoke(item) {
-    if (pendingCompletion?.id === item.request_id) {
-      const done = await complete(item, pendingCompletion.body);
-      if (done) pendingCompletion = null;
-      return done;
+    const id = item.request_id;
+    const saved = pendingCompletions.get(id);
+    if (saved) {
+      return deliverCompletion(item, saved);
     }
-    pendingCompletion = null;
     const payload = item.envelope && item.envelope.payload;
     const handler = payload && handlers.get(payload.tool);
     if (!handler) {
-      return complete(item, JSON.stringify({ok: false, error: {code: 'tool_error', message: `Handler ${payload && payload.tool} is not registered`}}));
+      const res = await complete(item, JSON.stringify({ok: false, error: {code: 'tool_error', message: `Handler ${payload && payload.tool} is not registered`}}));
+      return res.ok;
     }
     let response;
     try {
@@ -507,10 +555,9 @@
     let body;
     try { body = JSON.stringify(response); }
     catch (_) { body = JSON.stringify({ok:false,error:{code:'tool_error',message:'Handler result is not JSON serializable'}}); }
-    pendingCompletion = {id:item.request_id,body};
-    const done = await complete(item,body);
-    if (done) pendingCompletion = null;
-    return done;
+    const entry = {body, replaced4xx: false};
+    pendingCompletions.set(id, entry);
+    return deliverCompletion(item, entry);
   }
 
   async function poll() {
@@ -527,15 +574,30 @@
           // All earlier requests were already completed/acked (possibly the
           // result reached the server but its HTTP response was lost).
           cursor = Number(payload.cursor || cursor);
-          pendingCompletion = null;
+          pendingCompletions.clear();
           continue;
         }
+        let shouldBackoff = false;
         for (const item of items) {
           // A batch can outlive its frame while an earlier handler awaits.
           // Retirement/pagehide must not start another external effect.
           if (stopped || renewalRetired) break;
-          if (!await invoke(item)) break;
-          cursor = Number(item.seq || cursor);
+          const id = item.request_id;
+          const done = await invoke(item);
+          if (done) {
+            const seq = Number(item.seq || 0);
+            if (seq > cursor) cursor = seq;
+          } else {
+            const entry = pendingCompletions.get(id);
+            if (entry) {
+              entry.attempts = (entry.attempts || 0) + 1;
+              if (entry.attempts >= 2 || entry.replaced4xx) shouldBackoff = true;
+            }
+            break;
+          }
+        }
+        if (shouldBackoff && !stopped && !renewalRetired) {
+          await new Promise(resolve => setTimeout(resolve, 500));
         }
       } catch {
         if (needsRenewal() && !await renewCredential() && !credentialUsable()) break;
@@ -925,7 +987,6 @@
     clearTimeout(renewTimer);
     finishRenewal(false);
     if (streamAbort) streamAbort.abort();
-    fetch('/api/v1/self/frame', {method: 'DELETE', headers: headers(), credentials: 'omit', keepalive: true}).catch(() => {});
   }, {once: true});
   scheduleRenewal();
 })();

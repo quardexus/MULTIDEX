@@ -142,9 +142,10 @@
       const limit = Math.max(1, Math.min(50, Number(args.limit) || 20));
       const styles = Array.isArray(args.styles) ? args.styles.map(String) : [];
       const matches = [...elements].slice(0, limit).map(element => describe(element, styles));
+      const cleanLocationURL = () => location.pathname.replace(/^\/_multidex\/frame\/[^/]+/, '') + location.search + location.hash;
       return {
         title: document.title,
-        url: location.pathname + location.search + location.hash,
+        url: cleanLocationURL(),
         selector,
         count: elements.length,
         matches,
@@ -159,7 +160,7 @@
     const target = describe(root, Array.isArray(args.styles) ? args.styles.map(String) : []);
     const result = {
       title: document.title,
-      url: location.pathname + location.search + location.hash,
+      url: location.pathname.replace(/^\/_multidex\/frame\/[^/]+/, '') + location.search + location.hash,
       ready_state: document.readyState,
       viewport: {width: innerWidth, height: innerHeight, scroll_x: scrollX, scroll_y: scrollY},
       target,
@@ -216,21 +217,6 @@
       }))};
     }
     if (tool === 'app.wait') return waitFor(args);
-    if (tool === 'app.run_script') {
-      const script = String(args.script || '');
-      if (!script.trim()) throw new Error('app.run_script requires args.script');
-      if (script.length > 8000) throw new Error('Debug script exceeds 8000 characters');
-      const timeout = Math.max(100, Math.min(10000, Number(args.timeout_ms) || 3000));
-      const fn = Function(`"use strict"; return (async function () {\n${script}\n}).call(this);`);
-      let timer;
-      try {
-        const value = await Promise.race([
-          fn.call(window),
-          new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`Script timed out after ${timeout}ms`)), timeout); }),
-        ]);
-        return {value: encode(value)};
-      } finally { clearTimeout(timer); }
-    }
     const element = args.selector ? query(args.selector, !!args.require_unique) : (document.activeElement || document.body);
     if (tool === 'app.click') {
       element.scrollIntoView({block: 'center', inline: 'center'}); element.focus?.(); element.click();
