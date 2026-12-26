@@ -236,7 +236,11 @@ func (s *Service) prepareSessionPurge(record *sessionDeletionRecord) error {
 					continue
 				}
 				if err != nil || !validNativeBinding(binding, kind) {
-					return fmt.Errorf("session %s has unavailable native ownership", id)
+					// The chat goes all the same; what the record still names stays reserved.
+					if meta.Native == nil && store == s.store {
+						claims = append(claims, s.namedNativeClaims(id, agentkit.Kind(kind), owner)...)
+					}
+					continue
 				}
 				if binding.State == nativeStatePending || binding.State == nativeStateSuspect {
 					if turns, err := store.load(id); err != nil || !nativeCallEnded(binding, turns) {

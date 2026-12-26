@@ -272,6 +272,14 @@ func (c *nativeCall) checkContinuity() {
 			c.blocker = "history"
 		}
 	}
+	if c.origin != nil && c.run.native == nil && c.run.quotaNative == nil && slices.Contains([]string{"suspect", "pending", "continuity", "history"}, c.blocker) {
+		if missed, ok := importedGap(c.binding, c.turn, c.history); ok {
+			c.blocker, c.undispatched, c.carried = "", missed, nil
+			c.binding.State, c.binding.Carried = nativeStateClean, nil
+			// Nothing proves that the failed call brought the instructions.
+			c.binding.ReanchorRoot = true
+		}
+	}
 	if c.run.fallbackBootstrap {
 		c.blocker = "fallback"
 		c.run.fallbackBootstrap = false
@@ -458,8 +466,10 @@ func (c *nativeCall) fitRecovery() error {
 		// Recovery includes its current request, memory, plan and host policy.
 		// Check the actual combined payload; never discard a proven native
 		// session just because protected reconciliation input is too large.
-		oversized := c.kind == "codex" && inference.CodexDeltaCharacters(c.delta) > inference.CodexIntakeCharacters ||
-			c.kind == "agy" && nativeTranscriptBytes("", c.delta) > agyIntakeBudget
+		oversized := nativeTranscriptBytes("", c.delta) > c.historyBudget()
+		if c.kind == "codex" {
+			oversized = inference.CodexDeltaCharacters(c.delta) > inference.CodexIntakeCharacters
+		}
 		if oversized {
 			// Ordinary recovery stays byte-for-byte exact. Only after the whole
 			// delta fails intake may proven settled receipts use durable refs.
@@ -516,11 +526,41 @@ func (c *nativeCall) buildRequest() {
 	}
 }
 
+// historyBudget is how many bytes of history a new session of this model takes.
+// The window comes from an earlier answer of the model; about 1.75 bytes of text
+// for each of its tokens leave room for the CLI's own instructions, the answer and
+// dense text. Every refusal for the length halves the rest.
+func (c *nativeCall) historyBudget() int {
+	if c.kind == "agy" {
+		return agyIntakeBudget
+	}
+	window, refused := int64(defaultNativeWindow), 0
+	for _, turn := range slices.Backward(c.history) {
+		if turn.Number >= c.turn.Number {
+			continue
+		}
+		if turn.State != "failed" || !nativePromptTooLong(turn.Error) {
+			break
+		}
+		refused++
+	}
+	for _, turn := range slices.Backward(c.history) {
+		if turn.Provider != c.turn.Provider || turn.Model != c.turn.Model {
+			continue
+		}
+		if last := contextOccupancy([]Turn{turn}); last != nil && last.WindowTokens != nil && *last.WindowTokens > 0 {
+			window = *last.WindowTokens
+			break
+		}
+	}
+	return max(int(window*7/4)>>refused, minNativeHistoryBudget)
+}
+
 // buildContext prepares the whole context, for a new session and for an adapter
 // that has to start over inside a resume.
 func (c *nativeCall) buildContext() error {
 	// The whole context travels on a bootstrap and on a reseed inside a resume.
-	// A public Antigravity conversation may have outgrown its intake by then.
+	// A public conversation may have outgrown what a new session takes by then.
 	messages := c.original
 	if c.facts != "" && c.quotaPlan == nil {
 		messages = append(append([]inference.Message(nil), c.original...), nativeFactsMessage(c.facts))
@@ -532,7 +572,7 @@ func (c *nativeCall) buildContext() error {
 	fitStart := c.start
 	if c.plan != nil && !retryBootstrap {
 		// This exact snapshot is also available to a bootstrap/reseed. It is
-		// current host data, so AGY intake fitting cannot replace it with a
+		// current host data, so intake fitting cannot replace it with a
 		// historical-content marker. Quota deltas above stay byte-identical to
 		// their saved accepted/rejected input contract.
 		fitStart = min(c.start, max(0, len(messages)-1))
@@ -555,7 +595,7 @@ func (c *nativeCall) buildContext() error {
 			c.hostPolicyDelivered = true // a bootstrap/reanchor actually delivers this root
 		}
 	}
-	if c.kind == "agy" && !retryBootstrap {
+	if c.kind != "codex" && !retryBootstrap { // Codex has a projection of its own below
 		profileIndex := 0
 		if c.target != nil {
 			profileIndex++
@@ -563,7 +603,7 @@ func (c *nativeCall) buildContext() error {
 		if c.profile == nil {
 			profileIndex = -1
 		}
-		messages, c.withheldMessages, c.withheldBytes = fitNativeBootstrap(c.request.System, messages, fitStart, agyIntakeBudget, profileIndex)
+		messages, c.withheldMessages, c.withheldBytes = fitNativeBootstrap(c.request.System, messages, fitStart, c.historyBudget(), profileIndex)
 	}
 	c.request.Messages = messages
 	if c.kind == "codex" {

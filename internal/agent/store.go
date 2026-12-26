@@ -234,6 +234,23 @@ func (s *diskStore) publishPrepared(meta sessionMeta) (err error) {
 	return nil
 }
 
+// dropUnfinished removes the folder of a chat whose creation a crash cut short. It
+// has no metadata and nothing of the user's.
+func (s *diskStore) dropUnfinished(id string) bool {
+	dir := filepath.Join(s.root, id)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	for _, entry := range entries {
+		temporary := strings.HasPrefix(entry.Name(), ".multidex-secret-") && strings.HasSuffix(entry.Name(), ".tmp")
+		if entry.Name() != "native" && !temporary {
+			return false
+		}
+	}
+	return s.remove(dir) == nil
+}
+
 func (s *diskStore) save(id string, turn Turn) error {
 	if !sessionName.MatchString(id) || turn.Number == 0 || turn.Number > 999999999999 {
 		return fmt.Errorf("invalid conversation record identity")

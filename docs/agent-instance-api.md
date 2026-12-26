@@ -120,7 +120,9 @@ inference, create synthetic Multidex turns or resend the old transcript.
 Earlier messages remain with the provider; Multidex retains its own ordinary
 turns from the point of connection. A later explicit `send` continues that
 native session. An unavailable or mismatched binding is an error rather than
-permission to start a replacement conversation. The historical `import` route
+permission to start a replacement conversation. A failed `send` leaves the
+conversation usable: the next one continues the same native session and brings a
+record of the turns that may not have arrived. The historical `import` route
 names remain compatible; they now mean connection, not transcript copying.
 
 The host discovers sources with

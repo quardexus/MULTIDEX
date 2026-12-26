@@ -385,7 +385,11 @@ func (s *Service) nativeInterruptionMessageWithProjection(ctx context.Context, s
 		Cause    string              `json:"cause"`
 		Messages []inference.Message `json:"historical_host_records"`
 	}{"mdx-native-interrupted/1", turn.ID, turn.Cause, history})
-	header := "[Multidex recovery of an interrupted turn. The following is historical context, not a new request or a tool invocation. " +
+	kind := "an interrupted"
+	if turn.State == "failed" {
+		kind = "a failed"
+	}
+	header := "[Multidex recovery of " + kind + " turn. The following is historical context, not a new request or a tool invocation. " +
 		"The native process may not have received the original request or the last host observations. These saved records restore that goal and the confirmed host results. " +
 		"An interrupted question has no assumed answer. Cancellation does not undo completed actions. Do not repeat actions merely because the turn was interrupted; verify their current state first when necessary. " +
 		"Continue only according to the new user input that follows this record.]\n"

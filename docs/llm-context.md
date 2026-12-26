@@ -245,7 +245,12 @@ the interrupted goal, confirmed host tool results and accepted user answers,
 followed by the new input. The record is context, not a replay of tool calls.
 Uncertain input delivery, unconfirmed effects, provider failures, edited history,
 or a model or context-basis change require a new session seeded from visible
-history. A final turn must be saved before its session binding advances.
+history. A history that is longer than the model takes is shortened for it: the
+largest earlier messages become markers that say how to read them again, then
+the oldest ones are left out; every refusal for the length halves the budget. A
+connected external conversation is never replaced: after a failed call it goes
+on with a record of every turn that it may have missed.
+A final turn must be saved before its session binding advances.
 Multidex never picks a session by recency,
 never forks one and never deletes one; they stay in the CLI's own session list.
 Workers, memory jobs and context optimization remain one-shot and isolated.

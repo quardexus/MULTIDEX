@@ -77,8 +77,7 @@ func retainMemoryRequests(state *memoryState, pins memoryCommitPins) []string {
 // revisions, and pinned ones. A superseded generation that changed no notes
 // needs none: replays are answered from its receipt, and its notes are those
 // of its global revision (publishedGeneration). Every other directory is
-// removed, so the store grows with dialogs and receipts only through the
-// published state.json, not through a copy of it per kept receipt.
+// removed, so only commits that changed notes add a copy of the state for good.
 func memoryKeptDirectories(state memoryState, pins memoryCommitPins) map[string]bool {
 	keep := map[string]bool{state.Generation: true}
 	if state.NotesGeneration != "" {

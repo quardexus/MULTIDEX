@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -114,6 +115,7 @@ type Service struct {
 	nativeImports *nativeImportRuntime
 	quotaNow      func() time.Time
 	quotaTimer    func(time.Duration) (<-chan time.Time, func())
+	quotaCheck    time.Duration // how often a wait looks at the clock; 0 = quotaClockCheck
 
 	// Indexed internal sessions not opened yet, opens in progress and opens
 	// that failed (internal_sessions.go), sessions opened from the index, and
@@ -224,7 +226,9 @@ func New(deps Deps) (*Service, error) {
 		}
 	}
 	toRead, unread, pending := internalSessionsAt(names, index, deleted)
-	metadata := store.readSessionMetas(toRead)
+	metadata := slices.DeleteFunc(store.readSessionMetas(toRead), func(meta sessionMeta) bool {
+		return meta.Schema == "" && store.dropUnfinished(meta.ID)
+	})
 	var learned []internalIndexEntry
 	for _, meta := range metadata {
 		if meta.Internal != nil {

@@ -3,6 +3,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -170,13 +171,18 @@ func (s *Service) quotaTime() time.Time {
 	if s.quotaNow != nil {
 		return s.quotaNow().UTC()
 	}
-	return time.Now().UTC()
+	return time.Now().Round(0).UTC()
 }
+
+// quotaClockCheck is how often a wait looks at the wall clock: timers stand still
+// while the computer sleeps.
+const quotaClockCheck = time.Minute
+
 func (s *Service) newQuotaTimer(delay time.Duration) (<-chan time.Time, func()) {
 	if s.quotaTimer != nil {
 		return s.quotaTimer(delay)
 	}
-	timer := time.NewTimer(delay)
+	timer := time.NewTimer(min(delay, cmp.Or(s.quotaCheck, quotaClockCheck)))
 	return timer.C, func() { timer.Stop() }
 }
 

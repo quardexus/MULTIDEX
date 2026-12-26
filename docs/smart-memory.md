@@ -475,7 +475,9 @@ References are one hop, checksum-bound and validated against published receipts
 and complete note metadata. Chains, cycles, corrupt references and unpublished
 snapshots are rejected. The active pointer atomically publishes notes, dialog
 state and receipts together; a failed publication leaves the prior generation
-usable. Old note refs and provenance keep their exact revisions. Generations
+usable. Old note refs and provenance keep their exact revisions. A note whose
+file is missing or was edited outside Multidex is reported by name when it is
+read and left out of a search; it never stops the other notes. Generations
 that hold note revisions, the published one and those an unfinished operation
 needs are kept; other generation directories, including ones left by an
 interrupted commit, are removed in the background.

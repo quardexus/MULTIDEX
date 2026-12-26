@@ -8,8 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -100,6 +102,30 @@ func (s *Service) legacyNativeClaim(ref agentkit.NativeSessionRef) (nativeSource
 	return resolveLegacyNativeClaim(ref, claims)
 }
 
+// unprovenOwner holds the external sessions of a chat without readable metadata.
+// It is equal to no real owner, so they are neither listed nor connected.
+var unprovenOwner = AgentOwner{Kind: "unproven"}
+
+var nativeIDInText = regexp.MustCompile(`[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`)
+
+// namedNativeClaims reserves every session that a chat's record names, even a
+// damaged one.
+func (s *Service) namedNativeClaims(id string, kind agentkit.Kind, owner AgentOwner) []nativeSourceClaim {
+	path, err := s.store.nativeBindingPath(id, string(kind))
+	if err != nil {
+		return nil
+	}
+	raw, err := readJSONBytes(path)
+	if err != nil {
+		return nil
+	}
+	var claims []nativeSourceClaim
+	for _, native := range nativeIDInText.FindAllString(string(raw), -1) {
+		claims = append(claims, nativeSourceClaim{Version: "1.0", Ref: agentkit.NativeSessionRef{Kind: kind, ID: native}, Owner: owner, SessionID: id})
+	}
+	return claims
+}
+
 func (s *Service) legacyNativeClaims(kind agentkit.Kind) (map[string][]nativeSourceClaim, error) {
 	metadata, err := s.store.scan()
 	if err != nil {
@@ -123,6 +149,11 @@ func (s *Service) legacyNativeClaims(kind agentkit.Kind) (map[string][]nativeSou
 			}
 		}
 	}
+	reserve := func(id string, owner AgentOwner) {
+		for _, claim := range s.namedNativeClaims(id, kind, owner) {
+			claims[claim.Ref.ID] = append(claims[claim.Ref.ID], claim)
+		}
+	}
 	for _, meta := range metadata {
 		if purging[meta.ID] {
 			continue
@@ -131,7 +162,9 @@ func (s *Service) legacyNativeClaims(kind agentkit.Kind) (map[string][]nativeSou
 		// Such a placeholder cannot prove the original owner; treating its nil
 		// Owner as a legacy main session would expose an app's native archive.
 		if !validSessionMeta(meta) {
-			return nil, fmt.Errorf("native ownership cannot be established from unreadable session metadata")
+			log.Printf("Conversation %s cannot be read; its external sessions stay hidden", meta.ID)
+			reserve(meta.ID, unprovenOwner)
+			continue
 		}
 		if meta.Internal != nil {
 			continue
@@ -153,7 +186,9 @@ func (s *Service) legacyNativeClaims(kind agentkit.Kind) (map[string][]nativeSou
 				continue
 			}
 			if err != nil || !validNativeBinding(binding, string(kind)) {
-				return nil, fmt.Errorf("native ownership cannot be established from an unreadable binding")
+				log.Printf("Conversation %s has a damaged record of its %s session", meta.ID, kind)
+				reserve(meta.ID, metaAgentOwner(meta))
+				continue
 			}
 			ids := []string{binding.NativeID}
 			for _, retired := range binding.Retired {

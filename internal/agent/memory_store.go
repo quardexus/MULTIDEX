@@ -526,6 +526,11 @@ func (g *memoryGeneration) noteHolder(meta memoryNoteMeta) (string, string, erro
 		}
 		return g.notesFrom, meta.Path, nil
 	}
+	return g.contentHolder(meta)
+}
+
+// contentHolder names the generation whose commit wrote a note, and the path there.
+func (g *memoryGeneration) contentHolder(meta memoryNoteMeta) (string, string, error) {
 	if g.holders == nil {
 		g.holders = map[memoryNoteKey]string{}
 		for key, request := range g.state.Requests {
@@ -550,12 +555,25 @@ func (g *memoryGeneration) noteHolder(meta memoryNoteMeta) (string, string, erro
 
 // noteText reads one note from the generation that holds it and verifies it
 // against the hash-bound metadata of the verified state that names it. Damage
-// is reported at that note only; it is never served.
+// is reported at that note only; it is never served. A damaged copy gives way to
+// the note as its own commit wrote it.
 func (s *MemoryStore) noteText(generation *memoryGeneration, meta memoryNoteMeta) (string, error) {
 	holder, stored, err := generation.noteHolder(meta)
 	if err != nil {
 		return "", err
 	}
+	text, err := s.storedNoteText(holder, stored, meta)
+	if err != nil {
+		if origin, first, missing := generation.contentHolder(meta); missing == nil && origin != holder {
+			if original, damaged := s.storedNoteText(origin, first, meta); damaged == nil {
+				return original, nil
+			}
+		}
+	}
+	return text, err
+}
+
+func (s *MemoryStore) storedNoteText(holder, stored string, meta memoryNoteMeta) (string, error) {
 	if _, err := normalizeMemoryPath(stored, false); err != nil {
 		return "", memoryError("storage", fmt.Sprintf("memory note %q names an invalid stored path", meta.Path))
 	}

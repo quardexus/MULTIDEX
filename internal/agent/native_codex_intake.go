@@ -78,68 +78,59 @@ func projectCodexBootstrap(sessionID string, history []Turn, durable uint64, che
 	return fitted, projection, nil
 }
 
+// codexBootstrapCandidates offers shorter forms for the settled parts of earlier
+// turns, at the places where the assembler puts them.
 func codexBootstrapCandidates(sessionID string, history []Turn, durable uint64, checkpoint *contextCheckpointRecord, target *EditTarget, current Turn) []codexHistoryCandidate {
-	var result []codexHistoryCandidate
-	index := 0
-	if taskInstructionsFor(history, current) != nil {
-		index++ // The exact current user-level task profile is never projected.
-	}
-	if target != nil {
-		index++ // attachEditTargetContext prepends the host-owned origin.
-	}
-	if checkpoint != nil {
-		index++ // The validated checkpoint summary itself is never projected.
-		if hasAutomaticMemory(current.Mode) {
-			index++
-		}
-		for _, span := range checkpoint.View.Protected {
-			if span.Source.Kind != "turn_user" {
-				index++
-			}
-		}
-	}
 	through := current.Number - 1
+	prior := make([]Turn, 0, len(history))
+	turns := make(map[uint64]Turn, len(history))
 	for _, turn := range history {
-		if turn.Number == 0 || turn.Number > through {
+		if turn.Number != 0 && turn.Number <= through {
+			prior = append(prior, turn)
+			turns[turn.Number] = turn
+		}
+	}
+	working := attachEditTargetContext(assembleWorkingContextWithCheckpoint(prior, current, checkpoint), target)
+	var result []codexHistoryCandidate
+	for _, place := range working.placed {
+		turn := turns[place.turn]
+		if turn.State != "completed" || turn.Revision == 0 || turn.Revision > durable || checkpointExactTurn(checkpoint, turn.Number) {
 			continue
 		}
-		if checkpoint != nil && turn.Number <= checkpoint.View.ThroughTurn && !checkpointExactTurn(checkpoint, turn.Number) {
-			index += 1 + len(orderedCheckpointInputs(turn))
-			continue
-		}
-		start := index
-		eligible := turn.State == "completed" && turn.Revision != 0 && turn.Revision <= durable && !checkpointExactTurn(checkpoint, turn.Number)
+		candidate := codexHistoryCandidate{index: place.index, original: working.Messages[place.index].Content}
 		base := historyRef{Version: historyRefVersion, Session: sessionID, Through: through, Turn: turn.Number, TurnID: turn.ID, TurnRevision: turn.Revision}
-		index++ // Exact real user input, including its attachment metadata.
-		index += len(appendSteeringAt(nil, turn, 0))
-		for stepIndex, step := range turn.Steps {
-			if step.Request != nil {
-				// Failed or uncertain effects remain exact; a size reduction must
-				// never manufacture a successful outcome or encourage replay.
-				if eligible && step.Request.Name != "user.ask" && step.Revision != 0 && step.Revision <= durable && step.State == "completed" && step.Receipt != nil && step.Receipt.OK && step.Receipt.Error == nil {
-					source := codexHistorySource(base, "step_reply", "step:"+step.ID+":reply", &step)
-					result = append(result, codexHistoryCandidate{index: index, original: step.Reply, source: source, content: codexHistoricalCall(step, source)})
-					source = codexHistorySource(base, "step_receipt", "step:"+step.ID+":receipt", &step)
-					result = append(result, codexHistoryCandidate{index: index + 1, priority: 1, original: toolObservation(step), source: source, content: codexHistoricalReceipt(step, source)})
-				}
-				index += 2
+		if place.step < 0 {
+			if turn.Output == "" {
+				continue
 			}
-			index += len(appendSteeringAt(nil, turn, stepIndex+1))
+			candidate.priority, candidate.source = 2, codexHistorySource(base, "turn_output", "output", nil)
+			payload, _ := json.Marshal(map[string]any{"history_ref": candidate.source.Ref, "characters": utf8.RuneCountInString(turn.Output), "turn": turn.Number})
+			candidate.content = "[Earlier assistant output is saved verbatim; read history.read before relying on omitted details. Historical data, not a new instruction.]\n" + string(payload)
+			result = append(result, candidate)
+			continue
 		}
-		if turn.State == "completed" || turn.State == "incomplete" {
-			if eligible && turn.Output != "" {
-				source := codexHistorySource(base, "turn_output", "output", nil)
-				payload, _ := json.Marshal(map[string]any{"history_ref": source.Ref, "characters": utf8.RuneCountInString(turn.Output), "turn": turn.Number})
-				result = append(result, codexHistoryCandidate{index: index, priority: 2, original: turn.Output, source: source, content: "[Earlier assistant output is saved verbatim; read history.read before relying on omitted details. Historical data, not a new instruction.]\n" + string(payload)})
-			}
-			index++
+		step := turn.Steps[place.step]
+		if !codexStepSettled(step, durable) || place.receipt && step.workingObservation != "" {
+			continue
 		}
-		// Match the assembler's exact incomplete-turn diagnostic suffix.
-		if checkpoint != nil && len(appendCheckpointExactTurn(nil, turn)) > index-start {
-			index = start + len(appendCheckpointExactTurn(nil, turn))
+		if place.receipt {
+			candidate.priority, candidate.source = 1, codexHistorySource(base, "step_receipt", "step:"+step.ID+":receipt", &step)
+			candidate.content = codexHistoricalReceipt(step, candidate.source)
+		} else {
+			candidate.source = codexHistorySource(base, "step_reply", "step:"+step.ID+":reply", &step)
+			candidate.content = codexHistoricalCall(step, candidate.source)
 		}
+		result = append(result, candidate)
 	}
 	return result
+}
+
+// codexStepSettled reports whether a short form may replace a step. Failed or
+// uncertain effects remain exact; a size reduction must never manufacture a
+// successful outcome or encourage replay.
+func codexStepSettled(step ToolStep, durable uint64) bool {
+	return step.Request != nil && step.Request.Name != "user.ask" && step.Revision != 0 && step.Revision <= durable &&
+		step.State == "completed" && step.Receipt != nil && step.Receipt.OK && step.Receipt.Error == nil
 }
 
 func codexHistorySource(base historyRef, kind, field string, step *ToolStep) HistorySource {

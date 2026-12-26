@@ -5,7 +5,6 @@ package agent
 import (
 	"context"
 	"encoding/json"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -146,7 +145,7 @@ func validNativeOrigin(origin *nativeImportOrigin) bool {
 		strings.HasPrefix(origin.SourceRef, "source-") && legacyIDPattern.MatchString(origin.SourceRef) &&
 		nativeImportedProvider(origin.Provider) && validNativeSourceRef(origin.Descriptor.Ref) &&
 		agentkit.CanonicalNativeKind(agentkit.Kind(strings.TrimPrefix(origin.Provider, "cli:"))) == origin.Descriptor.Ref.Kind &&
-		filepath.IsAbs(origin.Descriptor.Cwd) && utf8.ValidString(origin.Descriptor.Cwd) && !strings.ContainsAny(origin.Descriptor.Cwd, "\x00\r\n") &&
+		absoluteAnywhere(origin.Descriptor.Cwd) && utf8.ValidString(origin.Descriptor.Cwd) && !strings.ContainsAny(origin.Descriptor.Cwd, "\x00\r\n") &&
 		origin.Descriptor.Capabilities.ResumeExact
 }
 

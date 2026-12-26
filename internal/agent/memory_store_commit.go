@@ -336,14 +336,15 @@ func publishedManifestSHA(active *memoryGeneration, generationID string) (string
 
 // memorySparseLayout reports whether the next generation is written sparse:
 // once a store has outgrown what older binaries held (memorySelfContainedNotes,
-// memorySelfContainedBytes), once it was regrouped (moved), and ever after a
-// sparse generation, since older binaries refuse that store from then on. A
+// memorySelfContainedBytes), once it was regrouped or holds a damaged note
+// (forced), and ever after a sparse generation, since older binaries refuse that
+// store from then on. A
 // sparse state must find every note's bytes in the generation of a content
 // receipt recording its stored revision. Every commit records the revisions it
 // writes and retention keeps those receipts, so this holds; a state where it
 // does not is written self-contained instead, and a regroup is refused.
-func memorySparseLayout(active, next memoryState, notesChanged, moved bool) bool {
-	sparse := moved || active.Schema == memoryStoreSparseSchema
+func memorySparseLayout(active, next memoryState, notesChanged, forced bool) bool {
+	sparse := forced || active.Schema == memoryStoreSparseSchema
 	if !sparse && notesChanged {
 		var total int64
 		for _, meta := range next.Notes {
@@ -596,6 +597,28 @@ func (s *MemoryStore) commitLocked(request MemoryCommitRequest, mutationHash str
 	// them all or names the note snapshot of a commit that changed none. A
 	// regroup is always sparse: moved notes stay stored where they were.
 	sparse := memorySparseLayout(active.state, nextState, len(request.Notes) > 0, len(request.Moves) > 0)
+	// Unchanged notes copied into a self-contained generation are read and
+	// verified before anything is written. A damaged one is not copied: the
+	// sparse layout leaves it where it is, and the other notes stay usable.
+	contents := make(map[string]string, len(changed))
+	for notePath, text := range changed {
+		contents[notePath] = text
+	}
+	if !sparse && len(request.Notes) > 0 {
+		for notePath, meta := range nextState.Notes {
+			if _, ok := changed[notePath]; ok {
+				continue
+			}
+			text, readErr := s.noteText(active, meta)
+			if readErr != nil {
+				if sparse = memorySparseLayout(active.state, nextState, true, true); !sparse {
+					return MemoryCommitReceipt{}, nil, readErr
+				}
+				break
+			}
+			contents[notePath] = text
+		}
+	}
 	if len(request.Moves) > 0 && !sparse {
 		return MemoryCommitReceipt{}, nil, memoryError("storage", "the notes to regroup are not all located; nothing was moved")
 	}
@@ -622,20 +645,6 @@ func (s *MemoryStore) commitLocked(request MemoryCommitRequest, mutationHash str
 		}
 	}
 	sort.Strings(held)
-	// Unchanged notes copied into a self-contained generation are read and
-	// verified before anything is written, so damage fails the commit cleanly.
-	contents := make(map[string]string, len(held))
-	for _, notePath := range held {
-		if text, ok := changed[notePath]; ok {
-			contents[notePath] = text
-			continue
-		}
-		text, readErr := s.noteText(active, active.state.Notes[notePath])
-		if readErr != nil {
-			return MemoryCommitReceipt{}, nil, readErr
-		}
-		contents[notePath] = text
-	}
 	directory := s.generationPath(generationID)
 	if err := ensureMemoryDirectory(filepath.Dir(s.root), false); err != nil {
 		return MemoryCommitReceipt{}, nil, memoryError("storage", err.Error())
