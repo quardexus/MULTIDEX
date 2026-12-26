@@ -1352,6 +1352,7 @@
   "plexus.links_sticky": "Chacun avec chacun",
   "plexus.accept": "Cet appareil exécute les ordres des autres",
   "plexus.leave_text": "Cet appareil oublie le groupe et ses enregistrements. Les autres continuent sans lui.",
+  "plexus.leave_keeper": "Seul le gardien invite et retire des appareils. Choisissez l’appareil qui prendra le relais quand celui-ci partira.",
   "plexus.behind_confirm": "Le travail confié avant la perte est alors vérifié avant d'être répété. Faites-le seulement si aucun autre appareil n'a les enregistrements.",
   "plexus.hand": "En faire le gardien",
   "plexus.expel_text": "Il ne pourra plus lire les nouveaux enregistrements ni agir sur vos appareils. Ce qu'il a déjà y reste.",

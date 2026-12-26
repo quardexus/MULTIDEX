@@ -1352,6 +1352,7 @@
   "plexus.links_sticky": "所有设备相连",
   "plexus.accept": "此设备执行其他设备的指令",
   "plexus.leave_text": "此设备会忘记设备组及其记录。其他设备会继续工作。",
+  "plexus.leave_keeper": "只有管理者可以邀请和移除设备。请选择此设备离开后由哪台设备接任。",
   "plexus.behind_confirm": "丢失前分配的工作在重复之前会先检查。仅当其他设备没有这些记录时才执行此操作。",
   "plexus.hand": "设为管理者",
   "plexus.expel_text": "它将无法再读取新记录或操作您的设备。它已有的内容会保留。",

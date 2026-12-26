@@ -1352,6 +1352,7 @@
   "plexus.links_sticky": "Każdy z każdym",
   "plexus.accept": "To urządzenie wykonuje polecenia innych",
   "plexus.leave_text": "To urządzenie zapomni grupę i jej zapisy. Pozostałe działają dalej bez niego.",
+  "plexus.leave_keeper": "Tylko opiekun zaprasza i usuwa urządzenia. Wybierz, które urządzenie przejmie tę rolę, gdy to odejdzie.",
   "plexus.behind_confirm": "Praca zlecona przed utratą zostanie sprawdzona przed powtórzeniem. Zrób to tylko wtedy, gdy żadne inne urządzenie nie ma zapisów.",
   "plexus.hand": "Ustaw jako opiekuna",
   "plexus.expel_text": "Nie będzie już mogło czytać nowych zapisów ani działać na Twoich urządzeniach. To, co już ma, zostaje na nim.",

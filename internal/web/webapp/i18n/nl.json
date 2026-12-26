@@ -1352,6 +1352,7 @@
   "plexus.links_sticky": "Iedereen met iedereen",
   "plexus.accept": "Dit apparaat voert opdrachten van de andere uit",
   "plexus.leave_text": "Dit apparaat vergeet de groep en de gegevens. De andere apparaten gaan zonder verder.",
+  "plexus.leave_keeper": "Alleen de beheerder nodigt apparaten uit en verwijdert ze. Kies welk apparaat dit overneemt als dit apparaat vertrekt.",
   "plexus.behind_confirm": "Werk dat voor het verlies is gegeven, wordt gecontroleerd voordat het wordt herhaald. Doe dit alleen als geen ander apparaat de gegevens heeft.",
   "plexus.hand": "Beheerder maken",
   "plexus.expel_text": "Het kan geen nieuwe gegevens meer lezen en niets meer doen op uw apparaten. Wat het al heeft, blijft erop staan.",

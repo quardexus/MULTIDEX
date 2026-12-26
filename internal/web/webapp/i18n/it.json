@@ -1352,6 +1352,7 @@
   "plexus.links_sticky": "Tutti con tutti",
   "plexus.accept": "Questo dispositivo esegue gli ordini degli altri",
   "plexus.leave_text": "Questo dispositivo dimentica il gruppo e le sue registrazioni. Gli altri continuano senza di lui.",
+  "plexus.leave_keeper": "Solo il custode invita e rimuove i dispositivi. Scegli quale dispositivo prenderà il suo posto quando questo uscirà.",
   "plexus.behind_confirm": "Il lavoro assegnato prima della perdita viene verificato prima di essere ripetuto. Fallo solo se nessun altro dispositivo ha le registrazioni.",
   "plexus.hand": "Rendilo custode",
   "plexus.expel_text": "Non potrà più leggere le nuove registrazioni né agire sui tuoi dispositivi. Ciò che ha già resta lì.",

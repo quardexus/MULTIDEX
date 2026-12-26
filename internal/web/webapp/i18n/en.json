@@ -1352,6 +1352,7 @@
   "plexus.links_sticky": "Everyone with everyone",
   "plexus.accept": "This device carries out orders of the others",
   "plexus.leave_text": "This device forgets the contour and its records. The other devices go on without it.",
+  "plexus.leave_keeper": "Only the keeper invites and removes devices. Choose which device takes this over when this one leaves.",
   "plexus.behind_confirm": "Work given out before the loss is then checked before it is repeated. Do this only if no other device has the records.",
   "plexus.hand": "Make it the keeper",
   "plexus.expel_text": "It can no longer read new records or act on your devices. What it already has stays on it.",

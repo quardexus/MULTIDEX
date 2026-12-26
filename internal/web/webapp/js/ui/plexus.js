@@ -228,9 +228,10 @@ async function join() {
     fields: [
       { name: 'invite', label: t('plexus.invitation', 'Invitation'), type: 'textarea', required: true },
       { name: 'device', label: t('plexus.device_name', 'Name of this device'), value: settings.device || '', required: true },
+      { name: 'accept', label: t('plexus.accept', 'This device carries out orders of the others'), type: 'checkbox', value: true },
     ],
     confirmLabel: t('plexus.join_confirm', 'Join'),
-    submit: values => post('/join', { invite: values.invite.trim(), device: values.device }),
+    submit: values => post('/join', { invite: values.invite.trim(), device: values.device, accept: values.accept }),
   });
   await loadPlexus();
 }
@@ -360,6 +361,18 @@ async function configure(c, at, keeper) {
 }
 
 async function leave(c, at, opener) {
+  const others = c.nodes.filter(d => !d.self);
+  if (others.length && c.nodes.some(d => d.self && d.keeper)) {
+    await form({
+      title: `${t('plexus.leave', 'Leave')}: ${c.name}`,
+      message: t('plexus.leave_keeper', 'Only the keeper invites and removes devices. Choose which device takes this over when this one leaves.'),
+      fields: [{ name: 'node', label: t('plexus.keeper', 'Keeper'), type: 'select', value: (others.find(d => d.online) || others[0]).id, options: others.map(d => [d.id, d.name]) }],
+      confirmLabel: t('plexus.leave', 'Leave'),
+      submit: async values => { await post(at('hand'), { node: values.node }); await post(at('leave')); },
+    });
+    await loadPlexus();
+    return;
+  }
   const yes = await confirmDialog({
     title: `${t('plexus.leave', 'Leave')}: ${c.name}`,
     message: t('plexus.leave_text', 'This device forgets the contour and its records. The other devices go on without it.'),
@@ -444,7 +457,7 @@ function tasksPanel(c, at) {
 async function openTask(c, task, at) {
   const detail = await api('GET', BASE + at(`tasks/${encodeURIComponent(task.id)}`));
   const steps = (detail.progress || []).map(step => `${step.n}. ${names(c).get(step.by) || ''}: ${step.text}`);
-  await showText({ title: task.title, message: task.text, text: [...steps, detail.result || task.result].filter(Boolean).join('\n\n') || text(STATES[task.state]), copy: true });
+  await showText({ title: task.title, message: detail.text, text: [...steps, detail.result || task.result].filter(Boolean).join('\n\n') || text(STATES[task.state]), copy: true });
 }
 
 async function newTask(c, at) {

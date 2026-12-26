@@ -1352,6 +1352,7 @@
   "plexus.links_sticky": "Herkes herkesle",
   "plexus.accept": "Bu cihaz diğerlerinin emirlerini yerine getirir",
   "plexus.leave_text": "Bu cihaz grubu ve kayıtlarını unutur. Diğer cihazlar onsuz devam eder.",
+  "plexus.leave_keeper": "Cihazları yalnızca sorumlu davet eder ve çıkarır. Bu cihaz ayrılınca bu görevi hangi cihazın devralacağını seçin.",
   "plexus.behind_confirm": "Kayıptan önce verilen iş, tekrarlanmadan önce denetlenir. Bunu yalnızca başka hiçbir cihazda kayıt yoksa yapın.",
   "plexus.hand": "Sorumlu yap",
   "plexus.expel_text": "Artık yeni kayıtları okuyamaz ve cihazlarınızda işlem yapamaz. Zaten sahip oldukları onda kalır.",

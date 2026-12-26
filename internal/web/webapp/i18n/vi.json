@@ -1352,6 +1352,7 @@
   "plexus.links_sticky": "Tất cả với tất cả",
   "plexus.accept": "Thiết bị này thực hiện lệnh của các thiết bị khác",
   "plexus.leave_text": "Thiết bị này quên nhóm và các bản ghi. Các thiết bị khác tiếp tục mà không có nó.",
+  "plexus.leave_keeper": "Chỉ người giữ mới mời và xóa thiết bị. Hãy chọn thiết bị sẽ đảm nhận việc này khi thiết bị này rời đi.",
   "plexus.behind_confirm": "Công việc giao trước khi mất sẽ được kiểm tra trước khi lặp lại. Chỉ làm điều này nếu không thiết bị nào khác có bản ghi.",
   "plexus.hand": "Đặt làm người giữ",
   "plexus.expel_text": "Nó không thể đọc bản ghi mới hay thao tác trên thiết bị của bạn nữa. Những gì nó đã có vẫn ở lại đó.",

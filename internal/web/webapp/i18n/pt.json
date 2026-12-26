@@ -1352,6 +1352,7 @@
   "plexus.links_sticky": "Todos com todos",
   "plexus.accept": "Este dispositivo executa as ordens dos outros",
   "plexus.leave_text": "Este dispositivo esquece o grupo e os registros. Os outros continuam sem ele.",
+  "plexus.leave_keeper": "Somente o guardião convida e remove dispositivos. Escolha qual dispositivo assumirá isso quando este sair.",
   "plexus.behind_confirm": "O trabalho dado antes da perda é verificado antes de ser repetido. Faça isso somente se nenhum outro dispositivo tiver os registros.",
   "plexus.hand": "Tornar guardião",
   "plexus.expel_text": "Ele não poderá mais ler registros novos nem agir nos seus dispositivos. O que já tem fica nele.",

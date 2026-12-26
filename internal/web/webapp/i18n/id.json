@@ -1352,6 +1352,7 @@
   "plexus.links_sticky": "Semua dengan semua",
   "plexus.accept": "Perangkat ini menjalankan perintah yang lain",
   "plexus.leave_text": "Perangkat ini melupakan grup dan catatannya. Perangkat lain berlanjut tanpanya.",
+  "plexus.leave_keeper": "Hanya penjaga yang mengundang dan mengeluarkan perangkat. Pilih perangkat yang mengambil alih tugas ini saat perangkat ini keluar.",
   "plexus.behind_confirm": "Pekerjaan yang diberikan sebelum kehilangan akan diperiksa sebelum diulang. Lakukan ini hanya jika tidak ada perangkat lain yang memiliki catatannya.",
   "plexus.hand": "Jadikan penjaga",
   "plexus.expel_text": "Perangkat itu tidak bisa lagi membaca catatan baru atau bertindak di perangkat Anda. Yang sudah dimilikinya tetap ada di sana.",

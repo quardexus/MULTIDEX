@@ -1352,6 +1352,7 @@
   "plexus.links_sticky": "Jedes mit jedem",
   "plexus.accept": "Dieses Gerät führt Aufträge der anderen aus",
   "plexus.leave_text": "Dieses Gerät vergisst den Verbund und seine Aufzeichnungen. Die anderen Geräte machen ohne es weiter.",
+  "plexus.leave_keeper": "Nur der Verwalter lädt Geräte ein und entfernt sie. Wählen Sie, welches Gerät das übernimmt, wenn dieses geht.",
   "plexus.behind_confirm": "Arbeit, die vor dem Verlust vergeben wurde, wird vor einer Wiederholung geprüft. Tun Sie das nur, wenn kein anderes Gerät die Aufzeichnungen hat.",
   "plexus.hand": "Zum Verwalter machen",
   "plexus.expel_text": "Es kann keine neuen Aufzeichnungen mehr lesen und nicht mehr auf Ihren Geräten handeln. Was es schon hat, bleibt dort.",
