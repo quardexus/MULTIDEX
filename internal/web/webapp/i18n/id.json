@@ -351,7 +351,7 @@
   "engine.empty_title": "Belum ada modul terkonfigurasi",
   "engine.empty_hint": "Edit dexus.yml untuk menambah modul",
   "engine.col_module": "Modul",
-  "engine.col_status": "Status",
+  "engine.col_run": "Jalankan",
   "engine.col_version": "Versi",
   "engine.col_port": "Port",
   "engine.col_pid": "PID",

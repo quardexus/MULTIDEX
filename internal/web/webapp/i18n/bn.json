@@ -351,7 +351,7 @@
   "engine.empty_title": "কোনও মডিউল কনফিগার করা নেই",
   "engine.empty_hint": "মডিউল যোগ করতে dexus.yml সম্পাদনা করুন",
   "engine.col_module": "মডিউল",
-  "engine.col_status": "অবস্থা",
+  "engine.col_run": "চালনা",
   "engine.col_version": "সংস্করণ",
   "engine.col_port": "পোর্ট",
   "engine.col_pid": "PID",

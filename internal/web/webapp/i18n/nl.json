@@ -351,7 +351,7 @@
   "engine.empty_title": "Geen modules geconfigureerd",
   "engine.empty_hint": "Bewerk dexus.yml om modules toe te voegen",
   "engine.col_module": "Module",
-  "engine.col_status": "Status",
+  "engine.col_run": "Uitvoering",
   "engine.col_version": "Versie",
   "engine.col_port": "Poort",
   "engine.col_pid": "PID",

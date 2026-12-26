@@ -746,26 +746,6 @@ a { color: inherit; text-decoration: none; }
   color: rgb(var(--mdx-ink));
 }
 
-.module-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 84px;
-  font-family: Rajdhani, sans-serif;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 1px;
-  text-transform: uppercase;
-  /* Rajdhani's capitals sit high in the line box: one pixel more above them. */
-  padding: 3px 8px 1px;
-  border-radius: 4px;
-}
-.module-badge--running { color: var(--success); background: rgba(var(--mdx-success), .1);  border: 1px solid rgba(var(--mdx-success), .3); }
-.module-badge--stopped { color: var(--muted);   background: rgba(var(--mdx-muted), .1); border: 1px solid rgba(var(--mdx-muted), .3); }
-.module-badge--starting{ color: var(--neon-3);  background: rgba(var(--mdx-warm), .1);  border: 1px solid rgba(var(--mdx-warm), .3); }
-.module-badge--stopping{ color: var(--neon-3);  background: rgba(var(--mdx-warm), .1);  border: 1px solid rgba(var(--mdx-warm), .3); }
-.module-badge--error   { color: var(--danger);  background: rgba(var(--mdx-danger), .1);   border: 1px solid rgba(var(--mdx-danger), .3); }
-
 .module-actions {
   display: flex;
   gap: 8px;
@@ -891,6 +871,11 @@ a { color: inherit; text-decoration: none; }
 .btn:has(> svg:only-child),
 .btn.app-card-config,
 .btn.app-card-remove { padding-top: 0; padding-bottom: 0; }
+/* Room for both words: the columns stay where they are when one replaces the other. */
+.btn-run { position: relative; flex-direction: column; gap: 0; min-width: 84px; }
+.btn-run::after { content: attr(data-other); height: 0; visibility: hidden; }
+/* The app ended by itself or did not come up. */
+.btn-run[data-state='error']::before { content: ''; position: absolute; top: 3px; right: 3px; width: 5px; height: 5px; border-radius: 50%; background: var(--danger); }
 /* A square as high as its text neighbours. */
 .btn-download:not(.package-save-status) { width: 26px; padding: 0; }
 /* The tray makes the icon heavy at the bottom. */

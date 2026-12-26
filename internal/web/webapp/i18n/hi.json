@@ -351,7 +351,7 @@
   "engine.empty_title": "कोई मॉड्यूल कॉन्फ़िगर नहीं है",
   "engine.empty_hint": "मॉड्यूल जोड़ने के लिए dexus.yml संपादित करें",
   "engine.col_module": "मॉड्यूल",
-  "engine.col_status": "स्थिति",
+  "engine.col_run": "संचालन",
   "engine.col_version": "संस्करण",
   "engine.col_port": "पोर्ट",
   "engine.col_pid": "PID",

@@ -351,7 +351,7 @@
   "engine.empty_title": "Nessun modulo configurato",
   "engine.empty_hint": "Modifica dexus.yml per aggiungere moduli",
   "engine.col_module": "Modulo",
-  "engine.col_status": "Stato",
+  "engine.col_run": "Esecuzione",
   "engine.col_version": "Versione",
   "engine.col_port": "Porta",
   "engine.col_pid": "PID",

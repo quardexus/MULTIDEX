@@ -1,7 +1,7 @@
 import { api, listen } from '../api.js';
 import { showToast } from '../components/toast.js';
 import { reportDependencyError } from '../components/package-dependencies.js';
-import { bindText, t } from '../i18n.js';
+import { t } from '../i18n.js';
 import { currentSection } from '../router.js';
 import { esc, setEl } from '../util.js';
 import { waitForModuleStatus, waitForModuleStopped, MODULE_READY_TIMEOUT_MS, requestModuleStart, requestModuleStop, stopModuleAfterFailedStart } from './module-wait.js';
@@ -39,6 +39,10 @@ export function initModulesSection() {
   });
   document.getElementById('logsModal')?.addEventListener('click', (e) => {
     if (e.target.id === 'logsModal') closeLogsModal();
+  });
+  document.getElementById('modules-list')?.addEventListener('click', event => {
+    const run = event.target.closest('.btn-run');
+    if (run) (run.classList.contains('btn-stop') ? stopModule : startModule)(run.dataset.app);
   });
   document.addEventListener('mdx:module-metadata-changed', refreshModuleLabels);
   document.addEventListener('mdx:lang-changed', refreshModuleLabels);
@@ -131,7 +135,7 @@ function renderModules(modules) {
 <table class="modules-table">
   <thead>
     <tr>
-      <th>${t('engine.col_module', 'Module')}</th><th>${t('engine.col_status', 'Status')}</th><th>${t('engine.col_version', 'Version')}</th><th>${t('engine.col_port', 'Port')}</th><th>${t('engine.col_pid', 'PID')}</th><th>${t('engine.col_auto', 'Auto')}</th><th class="modules-table-actions">${t('engine.col_actions', 'Actions')}</th><th class="module-cell-sharing" title="${esc(t('sharing.shared_apps_desc', 'Toggle which archived apps are offered to other instances. Only enabled apps appear in your public catalog.'))}">${t('sharing.title', 'Sharing')}</th>
+      <th>${t('engine.col_module', 'Module')}</th><th>${t('engine.col_run', 'Run')}</th><th>${t('engine.col_version', 'Version')}</th><th>${t('engine.col_port', 'Port')}</th><th>${t('engine.col_pid', 'PID')}</th><th>${t('engine.col_auto', 'Auto')}</th><th class="modules-table-actions">${t('engine.col_actions', 'Actions')}</th><th class="module-cell-sharing" title="${esc(t('sharing.shared_apps_desc', 'Toggle which archived apps are offered to other instances. Only enabled apps appear in your public catalog.'))}">${t('sharing.title', 'Sharing')}</th>
     </tr>
   </thead>
   <tbody>${modules.map(m => moduleRowHTML(m)).join('')}</tbody>
@@ -140,8 +144,6 @@ function renderModules(modules) {
   modules.forEach(m => {
     const row = document.querySelector(`.module-row[data-name="${CSS.escape(m.name)}"]`);
     if (!row) return;
-    row.querySelector('.btn-start')?.addEventListener('click', () => startModule(m.name));
-    row.querySelector('.btn-stop') ?.addEventListener('click', () => stopModule(m.name));
     row.querySelector('.btn-api')  ?.addEventListener('click', () => openAppAPIModal(m.name));
     row.querySelector('.btn-permissions')?.addEventListener('click', event => openAppPermissionsModal(m.name,event.currentTarget));
     row.querySelector('.btn-logs') ?.addEventListener('click', () => openLogsModal(m.name));
@@ -154,10 +156,13 @@ function renderModules(modules) {
   updateCounters();
 }
 
-// Badge text for a module/pending status. CSS uppercases it, so dictionary
-// values stay natural-case; an unknown status falls back to the raw id.
-function statusLabel(status) {
-  return t(`engine.status_${status}`, status.toUpperCase());
+const busy = state => ['starting', 'stopping', 'deleting', 'installing'].includes(state);
+
+// One button for both ways, dimmed until the app has arrived. The state itself is its tooltip.
+function runButtonHTML(name, state) {
+  const start = t('engine.btn_start', 'Start'), stop = t('engine.btn_stop', 'Stop');
+  const on = state === 'running' || state === 'stopping';
+  return `<button class="btn btn--sm btn-run ${on ? 'btn--danger btn-stop' : 'btn--success btn-start'}" data-app="${esc(name)}" data-state="${esc(state)}" data-other="${esc(on ? start : stop)}" title="${esc(t(`engine.status_${state}`, state.toUpperCase()))}"${busy(state) ? ' disabled' : ''}><span class="btn-label">${esc(on ? stop : start)}</span></button>`;
 }
 
 function downloadLabel(m) {
@@ -165,13 +170,8 @@ function downloadLabel(m) {
 }
 
 function moduleRowHTML(m) {
-  // Keep lifecycle controls in place across state changes. The shared resolver
-  // determines availability; the badge carries the current operation.
-  const state     = effectiveState(m);
-  const badgeClass = `module-badge--${state}`;
-  const isBusy    = state === 'starting' || state === 'stopping' || state === 'deleting' || state === 'installing';
-  const isRunning = state === 'running';
-  const canStart  = !isBusy && !isRunning;
+  const state      = effectiveState(m);
+  const isBusy     = busy(state);
   const version    = m.version ? `v${esc(m.version)}` : '—';
   const port       = m.port ? `<b>${m.port}</b>` : '—';
   const pid        = m.pid  ? `<b>${m.pid}</b>`  : '—';
@@ -185,15 +185,13 @@ function moduleRowHTML(m) {
   return `
 <tr class="module-row" data-name="${esc(m.name)}">
   <td class="module-name"><span class="module-name-content"><span class="module-row-icon" aria-hidden="true">${getModuleIcon(m.name, m.version)}</span><span class="module-display-name" title="${esc(m.name)}">${esc(moduleDisplayName(m))}</span></span></td>
-  <td><span class="module-badge ${badgeClass}" id="badge-${esc(m.name)}">${esc(statusLabel(state))}</span></td>
+  <td>${runButtonHTML(m.name, state)}</td>
   <td class="module-cell-version">${version}</td>
   <td class="module-cell-num">${port}</td>
   <td class="module-cell-num">${pid}</td>
   <td class="module-cell-auto">${auto}</td>
   <td>
     <div class="module-actions">
-      <button class="btn btn--success btn--sm btn-start"${canStart ? '' : ' disabled'}><span class="btn-label">${t('engine.btn_start', 'Start')}</span></button>
-      <button class="btn btn--danger  btn--sm btn-stop"${isRunning ? '' : ' disabled'}><span class="btn-label">${t('engine.btn_stop', 'Stop')}</span></button>
       <button class="btn btn--sm btn-api${m.api && m.api.error ? ' btn--danger' : ''}"${m.api && m.api.enabled ? '' : ' disabled'} title="API"><span class="btn-label">API</span></button>
       <button class="btn btn--sm btn-permissions" data-module="${esc(m.name)}" data-i18n-title="engine.btn_permissions" title="${permissions}"><span class="btn-label" data-i18n="engine.btn_permissions">${permissions}</span><span class="permission-count"${pendingPermissions > 0 ? '' : ' hidden'}>${esc(pendingPermissions)}</span></button>
       <button class="btn btn--sm btn-logs"><span class="btn-label">${t('engine.btn_logs', 'Logs')}</span></button>
@@ -206,29 +204,23 @@ function moduleRowHTML(m) {
 }
 
 
-// Disable synchronously so a second click cannot race the next status repaint.
-// Native disabled styling dims the controls without moving the other actions.
-// The badge takes the operation's name in the same tick: the repaint waits for
-// a status request, and until it lands the row would still read "Stopped".
-function lockRowBusy(name, state) {
-  const row = document.querySelector(`.module-row[data-name="${CSS.escape(name)}"]`);
-  if (!row) return;
-  row.querySelectorAll('.btn-start, .btn-stop').forEach(button => { button.disabled = true; });
-  const badge = row.querySelector('.module-badge');
-  if (!badge) return;
-  badge.className = `module-badge module-badge--${state}`;
-  bindText(badge, tr => tr(`engine.status_${state}`, state.toUpperCase()));
+// The button changes in the click and on arrival; the table waits for a status request.
+function paintRun(name, state) {
+  const button = document.querySelector(`.btn-run[data-app="${CSS.escape(name)}"]`);
+  if (button) button.outerHTML = runButtonHTML(name, state);
+  updateCounters();
 }
 
 async function startModule(name) {
   if (hasPending(name)) return;
   setPending(name, 'starting');
-  lockRowBusy(name, 'starting');
+  paintRun(name, 'starting');
   try {
     await requestModuleStart(name);
     showToast(`Starting ${name}`, 'info');
     await waitForModuleStatus(name, 'running', MODULE_READY_TIMEOUT_MS);
     clearPending(name);
+    paintRun(name, 'running');
     await refreshModuleState();
     showToast(`${name} started`, 'success');
   } catch (e) {
@@ -243,11 +235,12 @@ async function startModule(name) {
 async function stopModule(name) {
   if (hasPending(name)) return;
   setPending(name, 'stopping');
-  lockRowBusy(name, 'stopping');
+  paintRun(name, 'stopping');
   try {
     await requestModuleStop(name);
-    await waitForModuleStopped(name, 10000);
+    const left = await waitForModuleStopped(name, 10000);
     clearPending(name);
+    if (left) paintRun(name, left.status);
     await refreshModuleState();
     showToast(`Stopped ${name}`, 'info');
   } catch (e) {
@@ -289,7 +282,7 @@ async function refreshModuleState() {
 
 function updateCounters() {
   const rows    = document.querySelectorAll('.module-row');
-  const running = document.querySelectorAll('.module-badge--running').length;
+  const running = document.querySelectorAll('.btn-run[data-state="running"]').length;
   setEl('engineRunningCount', running);
   setEl('engineTotalCount', rows.length);
 }

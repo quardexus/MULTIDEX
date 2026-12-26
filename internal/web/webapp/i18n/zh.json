@@ -351,7 +351,7 @@
   "engine.empty_title": "未配置任何模块",
   "engine.empty_hint": "编辑 dexus.yml 以添加模块",
   "engine.col_module": "模块",
-  "engine.col_status": "状态",
+  "engine.col_run": "运行",
   "engine.col_version": "版本",
   "engine.col_port": "端口",
   "engine.col_pid": "PID",

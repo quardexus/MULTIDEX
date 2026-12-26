@@ -351,7 +351,7 @@
   "engine.empty_title": "モジュールが設定されていません",
   "engine.empty_hint": "dexus.yml を編集してモジュールを追加",
   "engine.col_module": "モジュール",
-  "engine.col_status": "状態",
+  "engine.col_run": "実行",
   "engine.col_version": "バージョン",
   "engine.col_port": "ポート",
   "engine.col_pid": "PID",

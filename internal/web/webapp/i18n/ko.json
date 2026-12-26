@@ -351,7 +351,7 @@
   "engine.empty_title": "구성된 모듈이 없습니다",
   "engine.empty_hint": "모듈을 추가하려면 dexus.yml을 편집하세요",
   "engine.col_module": "모듈",
-  "engine.col_status": "상태",
+  "engine.col_run": "실행",
   "engine.col_version": "버전",
   "engine.col_port": "포트",
   "engine.col_pid": "PID",

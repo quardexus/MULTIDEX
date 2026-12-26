@@ -368,7 +368,7 @@
   "engine.empty_title": "Модули не настроены",
   "engine.empty_hint": "Добавьте модули в dexus.yml",
   "engine.col_module": "Модуль",
-  "engine.col_status": "Статус",
+  "engine.col_run": "Запуск",
   "engine.col_version": "Версия",
   "engine.col_port": "Порт",
   "engine.col_pid": "PID",

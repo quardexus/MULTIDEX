@@ -351,7 +351,7 @@
   "engine.empty_title": "لا توجد وحدات مُهيأة",
   "engine.empty_hint": "عدّل dexus.yml لإضافة وحدات",
   "engine.col_module": "الوحدة",
-  "engine.col_status": "الحالة",
+  "engine.col_run": "تشغيل",
   "engine.col_version": "الإصدار",
   "engine.col_port": "المنفذ",
   "engine.col_pid": "PID",

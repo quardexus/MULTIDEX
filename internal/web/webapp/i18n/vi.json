@@ -351,7 +351,7 @@
   "engine.empty_title": "Chưa cấu hình mô-đun nào",
   "engine.empty_hint": "Sửa dexus.yml để thêm mô-đun",
   "engine.col_module": "Mô-đun",
-  "engine.col_status": "Trạng thái",
+  "engine.col_run": "Chạy",
   "engine.col_version": "Phiên bản",
   "engine.col_port": "Cổng",
   "engine.col_pid": "PID",

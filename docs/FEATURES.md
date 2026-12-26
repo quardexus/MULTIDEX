@@ -73,7 +73,7 @@ On desktop viewports, open application tabs can be tiled side-by-side or stacked
 
 Multidex embeds the [Dexus](https://github.com/quardexus/dexus) runtime in-process — no external orchestrator daemon is required.
 
-- **Dexus Engine View**: displays a live table of every installed module (`Module`, `Status`, `Version`, `Port`, `PID`, `Auto`) with one-click **Start**, **Stop**, **API** (declared tools/skills/events), **Permissions** (with pending request badge), **Logs**, **Versions**, and a download button that saves the active version as `.qbox`. The table shows 15 modules per page.
+- **Dexus Engine View**: displays a live table of every installed module (`Module`, `Run`, `Version`, `Port`, `PID`, `Auto`) with one **Start**/**Stop** button per module, **API** (declared tools/skills/events), **Permissions** (with pending request badge), **Logs**, **Versions**, and a download button that saves the active version as `.qbox`. The table shows 15 modules per page.
 - **Immutable Version Archive (**Versions**)**:
   - Lists every locally archived version with channel and size.
   - **Use this version**: verifies and activates an older or newer archived `.qbox`, preserving user configuration and restarting the module if running.

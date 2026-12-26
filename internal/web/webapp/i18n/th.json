@@ -351,7 +351,7 @@
   "engine.empty_title": "ยังไม่ได้กำหนดค่าโมดูล",
   "engine.empty_hint": "แก้ไข dexus.yml เพื่อเพิ่มโมดูล",
   "engine.col_module": "โมดูล",
-  "engine.col_status": "สถานะ",
+  "engine.col_run": "เรียกใช้",
   "engine.col_version": "เวอร์ชัน",
   "engine.col_port": "พอร์ต",
   "engine.col_pid": "PID",
