@@ -250,6 +250,7 @@ Both shell conversations (`/sessions/{id}`) and module-owned agent instances (`/
 | `GET` | `/api/v1/agent/{sessions\|instances}/{id}/history/search` | Full-text search within conversation history |
 | `GET` | `/api/v1/agent/{sessions\|instances}/{id}/history/read` | Read a paginated history slice |
 | `GET` | `/api/v1/agent/{sessions\|instances}/{id}/jobs` | List delegated subtask worker jobs (`.../jobs/{job}` for details) |
+| `POST` | `/api/v1/agent/sessions/{id}/jobs/{job}/stop` | Stop one subtask and what it started, also after the answer that started it |
 | `GET` | `/api/v1/agent/{sessions\|instances}/{id}/context` | Inspect exact assembled model context log |
 | `GET` / `PUT` | `/api/v1/agent/memory` | Read or toggle the Smart Memory and Self-improvement settings (retired `autosearch` is always `false`; writing it returns a `notice` and changes nothing) |
 | `PUT` | `/api/v1/agent/{sessions\|instances}/{id}/memory/route` | Override the model route used for Smart Memory workers |

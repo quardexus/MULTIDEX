@@ -11,6 +11,7 @@ export function createConversationWorkerCards(host, chip, { api, t, current, vis
   let lastVisible = visible();
   let progress = null, progressHost = null, progressTask = null, childRevision = -1, childSession = '', childTurn = '';
   let sawRunning = false, terminalCollapsed = false, progressFinal = false;
+  let stopButton = null, stopping = false, stopError = '';
   const node = (tag, className, parent) => { const item = document.createElement(tag); item.className = className; parent.appendChild(item); return item; };
   const owned = saved => !disposed && record === saved && current(saved);
   const valid = (saved, generation) => owned(saved) && generation === epoch && visible();
@@ -24,7 +25,7 @@ export function createConversationWorkerCards(host, chip, { api, t, current, vis
   function reset() {
     epoch++; clearTimeout(timer); timer = 0; task = readTask = null;
     progress?.dispose(); progress = progressHost = progressTask = null; childRevision = -1; childSession = childTurn = ''; sawRunning = terminalCollapsed = progressFinal = false;
-    root?.remove(); root = meta = details = summary = body = size = null; job = fullText = null; fullBytes = 0; readError = '';
+    root?.remove(); root = meta = details = summary = body = size = stopButton = null; job = fullText = null; fullBytes = 0; readError = stopError = ''; stopping = false;
   }
   function paint() {
     if (!record || !root) return;
@@ -35,7 +36,10 @@ export function createConversationWorkerCards(host, chip, { api, t, current, vis
     if (chip.getAttribute('aria-label') !== label) chip.setAttribute('aria-label', label);
     root.dataset.jobId = record.jobID;
     put(details.querySelector('.agent-file-name'), t('chat.worker_result'));
+    stopButton.classList.toggle('hidden', !job || workerFinal(job.state));
     if (!job) return;
+    stopButton.disabled = stopping || job.state === 'stopping';
+    put(stopButton, t(stopButton.disabled ? 'chat.stopping' : 'agent.stop'));
     const parts = [status(job.state), `${t('agent.memory_provider')}: ${job.provider || '?'} / ${job.model || '?'}`];
     if (job.result?.reported_model) parts.push(`${t('agent.capacity_reported')}: ${job.result.reported_model}`);
     const elapsed = job.result?.elapsed_ms;
@@ -52,6 +56,7 @@ export function createConversationWorkerCards(host, chip, { api, t, current, vis
     }
     if (job.result?.uncertain || job.durable === false) parts.push(t('chat.worker_uncertain'));
     if (job.error) parts.push(job.error);
+    if (stopError) parts.push(stopError);
     put(meta, parts.join(' · '));
     const ids = [job.id, job.child?.session_id, job.child?.turn_id, job.child?.call_id].filter(Boolean).join('\n');
     if (meta.title !== ids) meta.title = ids;
@@ -83,6 +88,19 @@ export function createConversationWorkerCards(host, chip, { api, t, current, vis
     } catch (error) {
       if (valid(saved, generation)) layout(() => { put(meta, error.message || t('chat.result_read_error')); });
     } finally { if (task === pending) { task = null; schedule(); } }
+  }
+  async function stop() {
+    const saved = record;
+    if (!saved || !job || workerFinal(job.state) || stopping) return;
+    stopping = true; stopError = ''; paint();
+    try {
+      const value = await api('POST', `/api/v1/agent/sessions/${encodeURIComponent(saved.session)}/jobs/${encodeURIComponent(saved.jobID)}/stop`);
+      if (owned(saved) && value.id === saved.jobID) job = value;
+    } catch (error) {
+      if (owned(saved)) stopError = error.message || t('chat.result_read_error');
+    } finally {
+      if (owned(saved)) { stopping = false; layout(paint); void refresh(); }
+    }
   }
   async function readProgress(final = false) {
     const saved = record, generation = epoch;
@@ -151,6 +169,8 @@ export function createConversationWorkerCards(host, chip, { api, t, current, vis
       const objective = step.intent?.args?.objective || step.request.args?.objective;
       record = { session, turn: turn.id, step: step.id, jobID: result.id, objective: typeof objective === 'string' ? objective : '' };
       root = node('div', 'agent-worker', host); meta = node('div', 'settings-desc', root);
+      stopButton = node('button', 'btn btn--sm btn--danger agent-worker-stop hidden', root); stopButton.type = 'button';
+      stopButton.addEventListener('click', () => { void stop(); });
       details = node('details', 'agent-file', root);
       summary = node('summary', '', details); node('span', 'agent-file-name', summary); size = node('span', 'agent-file-size', summary); body = node('pre', 'agent-file-body', details);
       const header = summary, disclosure = details;

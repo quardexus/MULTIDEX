@@ -4515,6 +4515,7 @@ label.agent-env-row { cursor: pointer; }
   tab-size: 2;
 }
 .agent-file-body > .agent-file[open]:last-child { margin-bottom: 0; }
+.agent-worker-stop { margin: 3px 6px 3px 0; padding-top: 2px; vertical-align: middle; }
 .agent-worker-progress {
     min-height: 180px;
     max-height: min(55vh, 480px);

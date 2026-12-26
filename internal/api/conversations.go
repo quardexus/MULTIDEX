@@ -113,6 +113,7 @@ func (s *Server) registerConversationRoutes(mux *http.ServeMux, prefix string) {
 		"GET " + prefix + "/sessions/{id}/history/read":        s.handleHistoryRead,
 		"GET " + prefix + "/sessions/{id}/jobs":                s.handleWorkerList,
 		"GET " + prefix + "/sessions/{id}/jobs/{job}":          s.handleWorkerGet,
+		"POST " + prefix + "/sessions/{id}/jobs/{job}/stop":    s.handleWorkerStop,
 		"GET " + prefix + "/sessions/{id}/context":             s.handleConversationContext,
 	}
 	for pattern, handler := range agentWorkspaceRoutes(s) {

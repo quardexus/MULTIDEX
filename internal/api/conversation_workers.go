@@ -28,3 +28,12 @@ func (s *Server) handleWorkerGet(w http.ResponseWriter, r *http.Request) {
 	}
 	jsonOK(w, job)
 }
+
+func (s *Server) handleWorkerStop(w http.ResponseWriter, r *http.Request) {
+	job, err := s.conversations.StopJob(r.PathValue("id"), r.PathValue("job"))
+	if err != nil {
+		conversationError(w, err)
+		return
+	}
+	jsonOK(w, job)
+}

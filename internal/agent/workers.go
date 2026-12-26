@@ -883,6 +883,35 @@ func (s *Service) GetJob(parentSessionID, jobID string) (WorkerView, error) {
 	return s.projectedWorkerView(record)
 }
 
+// StopJob stops one subtask and what it started. The answer that started it may
+// have ended long before.
+func (s *Service) StopJob(parentSessionID, jobID string) (WorkerView, error) {
+	view, err := s.GetJob(parentSessionID, jobID)
+	if err != nil {
+		return WorkerView{}, err
+	}
+	if view.Purpose != "" { // the host's own job
+		return WorkerView{}, &Error{Code: "not_found", Detail: "worker job not found"}
+	}
+	parent, err := s.lookup(parentSessionID)
+	if err != nil {
+		return WorkerView{}, err
+	}
+	s.admissions.RLock()
+	if s.isClosed() {
+		s.admissions.RUnlock()
+		return WorkerView{}, &Error{Code: "closed", Detail: "conversation service is closed"}
+	}
+	parent.writes.Lock()
+	events := s.stopWorkerRequestsOwnedLocked(parentSessionID, view.ParentTurnID, map[string]bool{view.RequestID: true}, "user_stop")
+	parent.writes.Unlock()
+	s.admissions.RUnlock()
+	for _, event := range events {
+		s.publishWorker(event)
+	}
+	return s.GetJob(parentSessionID, jobID)
+}
+
 func (s *Service) ListJobs(parentSessionID string, limit int) ([]WorkerView, error) {
 	parent, err := s.lookup(parentSessionID)
 	if err != nil {
