@@ -132,6 +132,12 @@ func writeFile(ctx context.Context, name string, raw []byte, exclusive bool) err
 		flags = os.O_WRONLY | os.O_CREATE | os.O_EXCL
 	}
 	f, err := os.OpenFile(name, flags, 0600)
+	if errors.Is(err, os.ErrPermission) && !exclusive {
+		// A package can bring read-only files.
+		if info, statErr := os.Lstat(name); statErr == nil && info.Mode().IsRegular() && os.Chmod(name, 0600) == nil {
+			f, err = os.OpenFile(name, flags, 0600)
+		}
+	}
 	if err != nil {
 		return err
 	}

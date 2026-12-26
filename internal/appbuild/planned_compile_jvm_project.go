@@ -175,7 +175,7 @@ func compilePlannedJVMProject(ctx context.Context, a Artifact, e PlanExecution, 
 			return launch, "", err
 		}
 		repo := filepath.Join(work, "maven-repository")
-		if err = downloadPlannedDependencies(ctx, repo, lock, nil); err != nil {
+		if err = downloadPlannedDependencies(ctx, repo, lock, dependencyStore{root: e.downloads}); err != nil {
 			return launch, "", err
 		}
 		launcher := e.Environment.Tools["maven_launcher"].Path
@@ -200,7 +200,7 @@ func compilePlannedJVMProject(ctx context.Context, a Artifact, e PlanExecution, 
 			}
 		}
 		if len(jars) != 1 {
-			return launch, detail, fmt.Errorf("Maven must produce one application jar, found%d", len(jars))
+			return launch, detail, fmt.Errorf("Maven must produce one application jar, found %d", len(jars))
 		}
 		if err = copyJVMRuntimeFile(ctx, filepath.Join(source, "target", jars[0]), filepath.Join(publish, "lib", jars[0])); err != nil {
 			return launch, detail, err

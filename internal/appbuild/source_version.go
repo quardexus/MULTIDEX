@@ -126,7 +126,7 @@ func (w *Workspace) attachSource(ctx context.Context, a *Artifact) error {
 		return fmt.Errorf("source tree is incomplete")
 	}
 	a.sourceStore, a.sourceFiles = w.sources, files
-	a.containerRoot = filepath.Join(w.root, "container-images")
+	a.containerRoot = filepath.Join(w.root, containerImagesDirectory)
 	return nil
 }
 

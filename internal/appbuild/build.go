@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -550,12 +551,16 @@ func validateCandidate(ctx context.Context, a Artifact) []Diagnostic {
 			continue
 		}
 		if ext == ".json" {
-			if !json.Valid(raw) {
+			raw = bytes.TrimPrefix(raw, utf8BOM)
+			if !json.Valid(raw) && !(toolConfiguration(f.Path) && json.Valid(relaxedJSON(raw))) {
 				appendDiagnostic(Diagnostic{Code: "invalid_json", Path: f.Path, Message: "file contains invalid JSON"})
 			}
 			continue
 		}
 		result := esbuild.Transform(string(raw), esbuild.TransformOptions{Loader: loader, Sourcefile: f.Path, LogLevel: esbuild.LogLevelSilent})
+		if len(result.Errors) > 0 && renderedByBackend(a, raw) {
+			continue
+		}
 		for _, failure := range result.Errors {
 			d := Diagnostic{Code: "syntax", Path: f.Path, Message: failure.Text}
 			if failure.Location != nil {
@@ -566,4 +571,13 @@ func validateCandidate(ctx context.Context, a Artifact) []Diagnostic {
 		}
 	}
 	return diagnostics
+}
+
+// renderedByBackend recognises a script or a style sheet that the server fills in
+// first, such as a Jinja or Go template.
+func renderedByBackend(a Artifact, raw []byte) bool {
+	if a.BuildSpec == nil || !a.BuildSpec.Backend || a.BuildSpec.ProviderID == "multidex.node" {
+		return false
+	}
+	return slices.ContainsFunc([]string{"{{", "{%", "<?", "<%"}, func(mark string) bool { return bytes.Contains(raw, []byte(mark)) })
 }

@@ -76,7 +76,7 @@ func validatePreservedTargets(ctx context.Context, a Artifact, execution PlanExe
 		if !ok {
 			return fail("preserve_base_invalid", "The base package references a missing source artifact.")
 		}
-		if art.Path == projectRecipePath || art.Path == "manifest.json" || art.Path == installer.SignatureName {
+		if art.Path == projectRecipePath || art.Path == "manifest.json" || art.Path == installer.SignatureName || isDependencyLock(art.Path) {
 			continue
 		}
 		f, exists := fileByPath(*base, art.Path)
@@ -87,7 +87,7 @@ func validatePreservedTargets(ctx context.Context, a Artifact, execution PlanExe
 	}
 	currentAuthored := map[string]File{}
 	for _, f := range a.Files {
-		if f.Path == "manifest.json" || f.Path == installer.SignatureName || f.Path == projectRecipePath || strings.HasPrefix(f.Path, plannedBuildPrefix) {
+		if f.Path == "manifest.json" || f.Path == installer.SignatureName || f.Path == projectRecipePath || strings.HasPrefix(f.Path, plannedBuildPrefix) || isDependencyLock(f.Path) {
 			continue
 		}
 		currentAuthored[f.Path] = f

@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -72,23 +71,18 @@ func compileNativePlannedWith(ctx context.Context, a *Artifact, execution PlanEx
 	}
 	for _, target := range execution.Spec.Targets {
 		relative := plannedBuildPrefix + target
-		work := filepath.Join(a.TreeDir, filepath.FromSlash(relative+"/work"))
 		publish := filepath.Join(a.TreeDir, filepath.FromSlash(relative+"/publish"))
 		if err := os.MkdirAll(publish, 0700); err != nil {
 			return plannedOutputs{}, nil, err
 		}
-		if err := os.MkdirAll(work, 0700); err != nil {
+		work, err := plannedWork(*a, execution, target)
+		if err != nil {
 			return plannedOutputs{}, nil, err
 		}
-		defer func() {
-			if err := removeNativePlannedWork(a.TreeDir, work); err != nil {
-				resultErr = errors.Join(resultErr, fmt.Errorf("clean native compiler scratch: %w", err))
-			}
-		}()
+		defer discardScratch(work)
 		command := func(program string, args ...string) (string, error) { return run(ctx, *a, execution, program, args...) }
 		var launch plannedLaunch
 		var detail string
-		var err error
 		switch provider {
 		case "multidex.dotnet":
 			launch, detail, err = compilePlannedDotnet(*a, execution, entry, target, work, publish, command)
@@ -117,8 +111,6 @@ func compileNativePlannedWith(ctx context.Context, a *Artifact, execution PlanEx
 		if !files[launch.Executable] && !files[launch.Entrypoint] {
 			return fail("missing_build_output", "Compiler did not produce the selected launch artifact.")
 		}
-		// Deferred cleanup joins the process before any caller indexes sources;
-		// scratch files are never included, even after compilation fails.
 		for name := range files {
 			result.RuntimeFiles[name] = true
 		}
@@ -170,8 +162,8 @@ func nativePlannedPreflight(a Artifact, execution PlanExecution) (string, *Diagn
 		if !has(entry) {
 			return fail("missing_build_source", "The selected .csproj is not in the captured source.")
 		}
-		if !has(path.Join(path.Dir(entry), "packages.lock.json")) {
-			return fail("dependency_lock_required", "Include packages.lock.json generated for this .NET project and RID; restore runs only in locked mode.")
+		if !hasDotnetLock(a, path.Dir(entry)) {
+			return fail("dependency_lock_required", "Include packages.lock.json (or packages.<rid>.lock.json) generated for this .NET project and RID; restore runs only in locked mode.")
 		}
 	case "multidex.jvm":
 		major, _ := strconv.Atoi(strings.Split(execution.Environment.Version, ".")[0])
@@ -248,13 +240,17 @@ func compilePlannedDotnet(a Artifact, e PlanExecution, project, target, work, pu
 	if rid == "" {
 		return launch, "", fmt.Errorf("unsupported .NET target %s", target)
 	}
+	ridLock, hasRIDLock := dotnetLockFile(a, project, rid)
 	project = filepath.Join(a.TreeDir, filepath.FromSlash(project))
 	frameworkDependent := e.Spec.ProfileID == "multidex.dotnet/framework-dependent-http"
 	selfContained, appHost := "true", "true"
 	if frameworkDependent {
 		selfContained, appHost = "false", "false"
 	}
-	common := []string{"--runtime", rid, "--artifacts-path", work, "--disable-build-servers", "-p:SelfContained=" + selfContained, "-p:PublishSingleFile=false", "-p:PublishAot=false", "-p:UseAppHost=" + appHost}
+	common := []string{"--runtime", rid, "--artifacts-path", work, "--disable-build-servers", "-p:SelfContained=" + selfContained, "-p:PublishSingleFile=false", "-p:PublishAot=false", "-p:UseAppHost=" + appHost, "-p:DebugType=none", "-p:PathMap=" + dotnetPathMap(a.TreeDir, "/app", work, "/build")}
+	if hasRIDLock {
+		common = append(common, "-p:NuGetLockFilePath="+ridLock)
+	}
 	detail, err := run(sdk, append([]string{"restore", project, "--locked-mode"}, common...)...)
 	if err != nil {
 		return launch, detail, err
@@ -300,6 +296,38 @@ func compilePlannedDotnet(a Artifact, e PlanExecution, project, target, work, pu
 	return launch, "", nil
 }
 
+// hasDotnetLock accepts a shared or RID-specific NuGet lock file beside the project.
+func hasDotnetLock(a Artifact, dir string) bool {
+	if _, ok := fileByPath(a, path.Join(dir, "packages.lock.json")); ok {
+		return true
+	}
+	for _, f := range a.Files {
+		if path.Dir(f.Path) == dir && strings.HasPrefix(path.Base(f.Path), "packages.") && strings.HasSuffix(path.Base(f.Path), ".lock.json") {
+			return true
+		}
+	}
+	return false
+}
+
+// dotnetLockFile selects packages.<rid>.lock.json when present beside the project.
+func dotnetLockFile(a Artifact, project, rid string) (string, bool) {
+	name := "packages." + rid + ".lock.json"
+	if _, ok := fileByPath(a, path.Join(path.Dir(project), name)); ok {
+		return name, true
+	}
+	return "", false
+}
+
+// dotnetPathMap replaces folders of this computer in the symbols of a program.
+func dotnetPathMap(pairs ...string) string {
+	compiler := strings.NewReplacer("=", "==", ",", ",,")
+	var entries []string
+	for i := 0; i+1 < len(pairs); i += 2 {
+		entries = append(entries, compiler.Replace(pairs[i])+"="+pairs[i+1])
+	}
+	return strings.NewReplacer("%", "%25", ",", "%2C", ";", "%3B").Replace(strings.Join(entries, ","))
+}
+
 var javaPackage = regexp.MustCompile(`(?m)^\s*package\s+([A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)*)\s*;`)
 var javaTrivia = regexp.MustCompile(`(?s)/\*.*?\*/|//[^\r\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'`)
 var javaClass = regexp.MustCompile(`^[A-Za-z_$][A-Za-z0-9_$]*$`)
@@ -325,22 +353,23 @@ func compilePlannedJVM(a Artifact, e PlanExecution, entry, target, work, publish
 	if err = os.MkdirAll(classes, 0700); err != nil {
 		return launch, "", err
 	}
-	args := []string{"-encoding", "UTF-8", "-proc:none", "-d", classes}
+	// Before Java 18 the argfile is read in the code page of Windows otherwise.
+	args := []string{"-J-Dfile.encoding=UTF-8", "-encoding", "UTF-8", "-proc:none", "-d", classes}
 	sources := []string{}
 	for _, file := range a.Files {
 		if strings.HasSuffix(file.Path, ".java") && !strings.HasPrefix(file.Path, plannedBuildPrefix) {
-			sources = append(sources, filepath.Join(a.TreeDir, filepath.FromSlash(file.Path)))
+			sources = append(sources, file.Path)
 		}
 	}
 	sort.Strings(sources)
 	if len(sources) == 0 {
 		return launch, "", fmt.Errorf("no Java sources in captured project")
 	}
-	// A javac argfile avoids Windows' command-line limit. All entries are host
-	// paths, quoted for javac's own parser, never executed by a command shell.
+	// A javac argfile avoids Windows' command-line limit. javac runs in the
+	// project folder and parses the quotes itself, no command shell does.
 	var argfile strings.Builder
 	for _, source := range sources {
-		argfile.WriteString(strconv.Quote(filepath.ToSlash(source)))
+		argfile.WriteString(strconv.Quote(source))
 		argfile.WriteByte('\n')
 	}
 	argumentPath := filepath.Join(work, "sources.args")
@@ -456,6 +485,12 @@ func compilePlannedCPP(a Artifact, e PlanExecution, entry, target, work, publish
 	if cc := e.Environment.Tools["cc"].Path; cc != "" {
 		args = append(args, "-DCMAKE_C_COMPILER="+cc)
 	}
+	// Strip host build directory from __FILE__ and debug symbols on GCC/Clang.
+	isMSVC := (e.Environment.NativeSDK != nil && e.Environment.NativeSDK.Kind == "windows-msvc") || strings.HasPrefix(strings.ToLower(filepath.Base(e.Environment.Executable)), "cl")
+	if !isMSVC && !strings.ContainsAny(a.TreeDir, " \t") {
+		remap := "-ffile-prefix-map=" + a.TreeDir + "=/app"
+		args = append(args, "-DCMAKE_C_FLAGS="+remap, "-DCMAKE_CXX_FLAGS="+remap)
+	}
 	detail, err := run(cmake, args...)
 	if err != nil {
 		return launch, detail, err
@@ -560,29 +595,6 @@ func copyNativeGenerated(root, from, to string) error {
 		return copyErr
 	}
 	return closeErr
-}
-
-func removeNativePlannedWork(tree, work string) error {
-	relative, err := filepath.Rel(tree, work)
-	if err != nil || !strings.HasPrefix(filepath.ToSlash(relative), plannedBuildPrefix) || path.Base(filepath.ToSlash(relative)) != "work" {
-		return fmt.Errorf("scratch removal escaped the generated tree")
-	}
-	if _, err := os.Lstat(work); errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	realTree, err := filepath.EvalSymlinks(tree)
-	if err != nil {
-		return err
-	}
-	realWork, err := filepath.EvalSymlinks(work)
-	if err != nil {
-		return err
-	}
-	resolved, err := filepath.Rel(realTree, realWork)
-	if err != nil || filepath.ToSlash(resolved) != filepath.ToSlash(relative) {
-		return fmt.Errorf("scratch removal encountered a link outside its exact owned path")
-	}
-	return os.RemoveAll(work)
 }
 
 // CLR IL and ReadyToRun assemblies are managed runtime artifacts. R2R uses a

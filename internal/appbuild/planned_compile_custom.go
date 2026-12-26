@@ -16,7 +16,6 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/quardexus/multidex/internal/installer"
 	"github.com/quardexus/multidex/internal/processguard"
@@ -91,7 +90,11 @@ func compileCustomPlannedWith(ctx context.Context, a *Artifact, e PlanExecution,
 		}
 		return fail("adapter_integrity", err.Error())
 	}
-	work := filepath.Join(a.TreeDir, filepath.FromSlash(plannedBuildPrefix+"custom/work"))
+	work, err := plannedWork(*a, e, "custom")
+	if err != nil {
+		return result, nil, err
+	}
+	defer discardScratch(work)
 	source := filepath.Join(work, "source")
 	relative := plannedBuildPrefix + "custom/publish"
 	output := filepath.Join(a.TreeDir, filepath.FromSlash(relative))
@@ -100,11 +103,6 @@ func compileCustomPlannedWith(ctx context.Context, a *Artifact, e PlanExecution,
 			return result, nil, err
 		}
 	}
-	defer func() {
-		if err := removeNativePlannedWork(a.TreeDir, work); err != nil {
-			resultErr = errors.Join(resultErr, err)
-		}
-	}()
 	files := []File{}
 	for _, file := range a.Files {
 		if strings.HasPrefix(strings.ToLower(file.Path), plannedBuildPrefix) {
@@ -448,20 +446,20 @@ func runCustomPlannedAdapter(ctx context.Context, a Artifact, e PlanExecution, r
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
+	limited, cancel := context.WithTimeout(ctx, plannedCommandTimeout)
 	defer cancel()
 	command := exec.Command(e.Provider.Adapter.Executable, e.Provider.Adapter.Arguments...)
 	command.Dir = request.WorkDir
 	command.Env = env
 	command.Stdin = bytes.NewReader(raw)
 	stdout := &customAdapterOutput{limit: 1 << 20}
-	stderr := &customAdapterOutput{limit: 64 << 10}
+	stderr := &compilerOutput{limit: 64 << 10, tail: true}
 	command.Stdout = stdout
 	command.Stderr = stderr
-	if err := processguard.Run(ctx, command); err != nil {
-		return nil, err
+	if err := processguard.Run(limited, command); err != nil {
+		return nil, errors.New(compilerFailure(stoppedByLimit(ctx, err, plannedCommandTimeout), strings.ToValidUTF8(string(stderr.data), "")))
 	}
-	if stdout.overflow || stderr.overflow {
+	if stdout.overflow {
 		return nil, fmt.Errorf("adapter build output exceeded its bound")
 	}
 	return append([]byte{}, stdout.Bytes()...), nil

@@ -62,7 +62,7 @@ func withPackageArtifactTree(ctx context.Context, a Artifact, tempParent string,
 	if err != nil {
 		return err
 	}
-	defer func() { resultErr = errors.Join(resultErr, os.RemoveAll(root)) }()
+	defer discardScratch(root)
 	tree := filepath.Join(root, a.Binding.App)
 	if err := os.Mkdir(tree, 0700); err != nil {
 		return err

@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -213,25 +212,9 @@ func (w *Workspace) peekRecord(ctx context.Context, ref string) (savedArtifact, 
 
 // Owners lists everybody who holds an artifact here.
 func (w *Workspace) Owners(ctx context.Context) (map[string]bool, error) {
-	entries, err := os.ReadDir(w.root)
-	if err != nil {
-		return nil, err
-	}
 	owners := map[string]bool{}
-	for _, entry := range entries {
-		if err := checkContext(ctx); err != nil {
-			return nil, err
-		}
-		if !entry.IsDir() || !refPattern.MatchString(entry.Name()) {
-			continue
-		}
-		record, ok := w.peekRecord(ctx, entry.Name())
-		if !ok {
-			return nil, fmt.Errorf("the record of %q cannot be read", entry.Name())
-		}
-		owners[record.Owner] = true
-	}
-	return owners, nil
+	err := w.eachRecord(ctx, func(record savedArtifact) { owners[record.Owner] = true })
+	return owners, err
 }
 
 // DiscardOwners removes every artifact and ref that one of owners holds, such

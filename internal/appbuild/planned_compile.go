@@ -7,9 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
+	"log"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/quardexus/dexus/consolekit"
@@ -161,10 +162,10 @@ func removePlannedOutputs(tree string) error {
 	if filepath.Dir(output) != root {
 		return fmt.Errorf("build output cleanup escaped its project")
 	}
-	return os.RemoveAll(output)
+	return removeScratch(output)
 }
 
-func (w *Workspace) compilePlanned(ctx context.Context, a *Artifact, execution PlanExecution) (result []Diagnostic, resultErr error) {
+func (w *Workspace) compilePlanned(ctx context.Context, a *Artifact, execution PlanExecution) ([]Diagnostic, error) {
 	if len(execution.Spec.PreserveTargets) > 0 {
 		diagnostics, err := validatePreservedTargets(ctx, *a, execution)
 		if err != nil || len(diagnostics) > 0 {
@@ -176,8 +177,9 @@ func (w *Workspace) compilePlanned(ctx context.Context, a *Artifact, execution P
 		return nil, cacheErr
 	}
 	execution.cacheRoot = cache
-	execution.containerJournalRoot = filepath.Join(w.root, "container-builds")
-	defer func() { resultErr = errors.Join(resultErr, cleanup()) }()
+	execution.containerJournalRoot = filepath.Join(w.root, containerBuildsDirectory)
+	execution.downloads = filepath.Join(w.root, downloadsDirectory)
+	defer cleanup()
 	outputs := plannedOutputs{RuntimeFiles: map[string]bool{}, NativeFiles: map[string][]string{}}
 	var diagnostics []Diagnostic
 	var err error
@@ -254,13 +256,23 @@ func (w *Workspace) finishPlannedCompile(ctx context.Context, a *Artifact, execu
 	// Public frontend assets and the authored icon remain usable when the
 	// distribution omits backend source. Adapters may add their own generated
 	// frontend payload; these roots retain the manifest's exact asset paths.
+	provider := strings.TrimPrefix(execution.Spec.ProviderID, "multidex.")
+	inProject := slices.ContainsFunc(outputs.Launches, func(launch plannedLaunch) bool { return launch.Container == nil && launch.CWD == "" })
 	for _, file := range a.Files {
 		if strings.HasPrefix(file.Path, plannedBuildPrefix) || file.Path == projectRecipePath {
+			continue
+		}
+		// A program that runs in the project folder reads its data from there.
+		if inProject && (provider == "rust" || provider == "jvm") && containerRuntimeAsset(provider, file.Path) {
+			outputs.RuntimeFiles[file.Path] = true
 			continue
 		}
 		ext := strings.ToLower(path.Ext(file.Path))
 		if file.Path == a.Manifest.Icon || file.Path == a.Manifest.Index || ext == ".html" || ext == ".css" || ext == ".svg" || ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".webp" || ext == ".ico" || ext == ".woff" || ext == ".woff2" {
 			outputs.RuntimeFiles[file.Path] = true
+		}
+		if sensitiveBuildPath(file.Path) {
+			log.Printf("Warning: sensitive file %q is present in build %s", file.Path, a.Manifest.Name)
 		}
 	}
 	if err := preparePlannedProviderPackage(ctx, *a, execution, &outputs); err != nil {
@@ -324,6 +336,10 @@ func (w *Workspace) compileGoPlanned(ctx context.Context, a *Artifact, execution
 		}
 		result.RuntimeFiles[output], result.NativeFiles[output] = true, []string{target}
 		result.Launches = append(result.Launches, plannedLaunch{Target: target, Executable: output})
+		// The compiler completes go.mod and go.sum; the next target takes them.
+		if a.Files, err = scanArtifactTree(ctx, *a); err != nil {
+			return result, nil, err
+		}
 	}
 	// Go can serve arbitrary project assets. Keep non-Go data conservatively;
 	// omit editable Go source/toolchain inputs only under the explicit policy.

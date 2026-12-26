@@ -32,7 +32,7 @@ vendor/autoload.php and production libraries. Framework post-install scripts or
 asset build steps are not implied by this profile. Require vendor/autoload.php
 from the router when using Composer libraries.
 
-Minimal template: server.php as the router, index.html and explicit frontend
+Minimal template: router.php as the router, index.html and explicit frontend
 assets, plus icon.svg. The host pins PHP, checks syntax and launches the PHP
 listener with the host-assigned PORT; do not create a second manually started
 server. Parse parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH), return JSON

@@ -23,8 +23,9 @@ from destination runtimes. Planned Node supports locked `npm ci` without
 lifecycle scripts and TypeScript bundling; Python uses exact hashed wheels;
 .NET uses locked self-contained publish, Java uses its plain-Java profile,
 Rust uses `Cargo --locked`, and C/C++ uses a complete SDK with CMake install.
-Composer, Maven/Gradle/Kotlin and other unimplemented profile variants are not
-implied. Read the selected `stacks/<id>` topic for its actual boundaries.
+PHP supports dependency-free routers and locked Composer packages, and JVM
+supports plain Java as well as locked Maven and Gradle profiles. Read the
+selected `stacks/<id>` topic for its actual boundaries.
 
 Editable project sources are included by default. Omission needs the user's
 explicit per-project choice recorded through `projects.configure`; the model

@@ -468,7 +468,9 @@ func readDevelopmentInstruction(topic, mode string) (json.RawMessage, error) {
 			version = "r8-" + topic + "/4"
 		case "stacks/dotnet":
 			version = "r8-" + topic + "/4"
-		case "stacks/php", "stacks/jvm":
+		case "stacks/php":
+			version = "r8-" + topic + "/6"
+		case "stacks/jvm":
 			version = "r8-" + topic + "/5"
 		}
 	}

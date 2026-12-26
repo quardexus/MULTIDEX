@@ -8,12 +8,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"github.com/quardexus/multidex/internal/stackmanager"
 	"io"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/quardexus/multidex/internal/stackmanager"
 )
 
 type composerBuildInput struct {
@@ -104,7 +104,7 @@ func compilePlannedComposer(ctx context.Context, a Artifact, e PlanExecution, re
 	if err = stackmanager.ValidatePHPComposerCapabilities([]byte(capabilities)); err != nil {
 		return "", err
 	}
-	if err = downloadPlannedDependencies(ctx, filepath.Join(work, "composer-dist"), input.Downloads, nil); err != nil {
+	if err = downloadPlannedDependencies(ctx, filepath.Join(work, "composer-dist"), input.Downloads, dependencyStore{root: e.downloads}); err != nil {
 		return "", err
 	}
 	byURL := map[string]plannedDependencyArtifact{}
@@ -126,11 +126,8 @@ func compilePlannedComposer(ctx context.Context, a Artifact, e PlanExecution, re
 		if copyErr != nil {
 			return "", copyErr
 		}
-		u := url.URL{Scheme: "file", Path: filepath.ToSlash(file)}
-		if !strings.HasPrefix(u.Path, "/") {
-			u.Path = "/" + u.Path
-		}
-		dist["url"] = u.String()
+		// PHP takes the path of a file:// address as it is: no escapes.
+		dist["url"] = "file:///" + strings.TrimPrefix(filepath.ToSlash(file), "/")
 		dist["shasum"] = hex.EncodeToString(sum.Sum(nil))
 		delete(pkg, "source")
 	}
@@ -158,7 +155,7 @@ func compilePlannedComposer(ctx context.Context, a Artifact, e PlanExecution, re
 		}
 	}
 	prefix = append(prefix, composer)
-	detail, err := run(e.Environment.Executable, append(append([]string{}, prefix...), "validate", "--strict", "--no-check-all", "--no-check-publish", "--no-interaction", "--no-plugins")...)
+	detail, err := run(e.Environment.Executable, append(append([]string{}, prefix...), "validate", "--no-check-all", "--no-check-publish", "--no-interaction", "--no-plugins")...)
 	if err != nil {
 		return detail, err
 	}

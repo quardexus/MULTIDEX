@@ -53,6 +53,6 @@ deleted, not securely erased. If cleanup cannot finish, the request answers
 HTTP 503 while the conversation stays hidden, and cleanup resumes on a retry or
 at the next start. Working-history edits never change the saved chat; their
 journal lives in the chat folder and is removed with it. Legacy archives from
-the previous agent are only hidden. Shared Smart Memory notes and external
+the previous agent are only hidden. Shared Smart Memory notes, `sources.git` source-history objects and external
 providers' native sessions are retained. No provider call, model loading or
 generation is performed.

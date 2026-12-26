@@ -358,18 +358,15 @@ A loose HTML file in a provider's scratch directory has not passed the install
 path and is not an installed Multidex app.
 
 The [builder](../internal/api/agent_build_tools.go) and
-[artifact workspace](../internal/appbuild/) currently create static
-HTML/JavaScript/CSS packages and edit existing signed web, native and server
-packages. For executable packages the host compiles the captured Go module into
-the declared targets before signing, preserving their architecture and Go entrypoint.
-Interpreted command-based packages retain their runtime; unsupported native
-command recipes return diagnostics. Package scripts are not executed. Missing sources/toolchain and
-compiler failures leave a repairable candidate, not an installed update. Current
-`tools/8` also authors the optional `api` declaration for physical handlers,
-dependencies, events and composed skills. Omitting it preserves the existing
-declaration; supplying the declaration array replaces it after MDX validation
-and compatibility checks. Browser tools use frame transport; existing native
-servers may expose HTTP tools. New applications remain web packages.
+[artifact workspace](../internal/appbuild/) create and edit signed packages
+across static Web, Node, Go, Python, PHP, Composer, .NET, Java/Maven/Gradle,
+Rust and C/C++ profiles, as well as existing signed legacy packages. Missing
+sources/toolchain and compiler failures leave a repairable candidate, not an
+installed update. Current `tools/8` also authors the optional `api` declaration
+for physical handlers, dependencies, events and composed skills. Omitting it
+preserves the existing declaration; supplying the declaration array replaces it
+after MDX validation and compatibility checks. Browser tools use frame
+transport; native servers expose HTTP tools.
 [Application building](agent-building.md) gives the exact limits.
 
 For an edit, `sources.open` captures verified immutable package bytes and an

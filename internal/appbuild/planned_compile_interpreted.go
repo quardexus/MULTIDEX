@@ -14,6 +14,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -86,15 +87,11 @@ func compileInterpretedPlannedWith(ctx context.Context, a *Artifact, execution P
 	}
 	relative := plannedBuildPrefix + buildDirKey + "/publish"
 	publish := filepath.Join(a.TreeDir, filepath.FromSlash(relative))
-	work := filepath.Join(a.TreeDir, filepath.FromSlash(plannedBuildPrefix+buildDirKey+"/work"))
-	if err := os.MkdirAll(work, 0700); err != nil {
+	work, err := plannedWork(*a, execution, buildDirKey)
+	if err != nil {
 		return result, nil, err
 	}
-	defer func() {
-		if err := removeNativePlannedWork(a.TreeDir, work); err != nil {
-			resultErr = errors.Join(resultErr, err)
-		}
-	}()
+	defer discardScratch(work)
 	if err := os.MkdirAll(publish, 0700); err != nil {
 		return result, nil, err
 	}
@@ -122,7 +119,6 @@ func compileInterpretedPlannedWith(ctx context.Context, a *Artifact, execution P
 	}
 	baseLaunch := plannedLaunch{Runtime: strings.TrimPrefix(provider, "multidex."), CWD: relative}
 	var detail string
-	var err error
 	switch provider {
 	case "multidex.node":
 		baseLaunch.Entrypoint, detail, err = compilePlannedNode(ctx, *a, execution, entry, relative, command)
@@ -251,7 +247,7 @@ func interpretedPreflight(ctx context.Context, a Artifact, e PlanExecution, entr
 			return fail("invalid_entrypoint", "Select a JavaScript or TypeScript entrypoint.")
 		}
 		if _, ok := fileByPath(a, "package.json"); ok {
-			if err := preflightNodeLocks(ctx, a); err != nil {
+			if err := preflightNodeLocks(ctx, a, e.Spec.Targets); err != nil {
 				return fail("dependency_lock_required", err.Error())
 			}
 		}
@@ -261,7 +257,7 @@ func interpretedPreflight(ctx context.Context, a Artifact, e PlanExecution, entr
 			}
 			raw, err := readInterpretedSource(ctx, a, file.Path)
 			var config map[string]json.RawMessage
-			if err != nil || json.Unmarshal(raw, &config) != nil {
+			if err != nil || json.Unmarshal(relaxedJSON(raw), &config) != nil {
 				return fail("unsupported_tsconfig", "Use a self-contained JSON tsconfig.json for this profile.")
 			}
 			if _, extends := config["extends"]; extends {
@@ -314,7 +310,7 @@ type nodePackageSpec struct {
 	Workspaces   json.RawMessage   `json:"workspaces"`
 }
 
-func preflightNodeLocks(ctx context.Context, a Artifact) error {
+func preflightNodeLocks(ctx context.Context, a Artifact, targets []string) error {
 	raw, err := readInterpretedSource(ctx, a, "package.json")
 	if err != nil {
 		return err
@@ -350,6 +346,9 @@ func preflightNodeLocks(ctx context.Context, a Artifact) error {
 			Integrity  string          `json:"integrity"`
 			Link       bool            `json:"link"`
 			Install    bool            `json:"hasInstallScript"`
+			Dev        bool            `json:"dev"`
+			Optional   bool            `json:"optional"`
+			OS         []string        `json:"os"`
 			Workspaces json.RawMessage `json:"workspaces"`
 		} `json:"packages"`
 	}
@@ -373,11 +372,32 @@ func preflightNodeLocks(ctx context.Context, a Artifact) error {
 		if !validNodeIntegrity(pkg.Integrity) {
 			return fmt.Errorf("every locked package requires a valid SHA-256 or SHA-512 integrity value")
 		}
-		if pkg.Install {
-			return fmt.Errorf("a locked dependency requires an install script; prepare its native/generated artifacts with a dedicated build profile")
+		// npm ci --omit=dev installs neither of these two.
+		if pkg.Install && !pkg.Dev && !(pkg.Optional && npmSkips(pkg.OS, targets)) {
+			return fmt.Errorf("the locked dependency %s requires an install script, which this profile does not run; replace it or prepare its native artifacts with a dedicated build profile", strings.TrimPrefix(name, "node_modules/"))
 		}
 	}
 	return nil
+}
+
+// npmSkips reports whether npm leaves out a package for these systems on every
+// target.
+func npmSkips(systems, targets []string) bool {
+	if len(systems) == 0 {
+		return false
+	}
+	for _, target := range targets {
+		system, _, _ := strings.Cut(strings.TrimPrefix(target, "docker-"), "-")
+		if system == "windows" {
+			system = "win32"
+		}
+		excluded := slices.Contains(systems, "!"+system)
+		named := slices.ContainsFunc(systems, func(name string) bool { return !strings.HasPrefix(name, "!") })
+		if !excluded && (!named || slices.Contains(systems, system)) {
+			return false
+		}
+	}
+	return true
 }
 
 func validNodeIntegrity(value string) bool {
@@ -486,7 +506,7 @@ func compilePlannedNodeSource(ctx context.Context, a Artifact, e PlanExecution, 
 			return esbuild.OnLoadResult{}, nil
 		})
 	}}
-	build, contextErr := esbuild.Context(esbuild.BuildOptions{AbsWorkingDir: publish, EntryPoints: []string{filepath.Join(publish, filepath.FromSlash(entry))}, Outfile: filepath.Join(publish, filepath.FromSlash(output)), Bundle: true, Packages: esbuild.PackagesExternal, Platform: esbuild.PlatformNode, Format: format, Target: esbuild.ES2022, TsconfigRaw: config, Write: false, Metafile: true, LogLevel: esbuild.LogLevelSilent, Plugins: []esbuild.Plugin{guard}})
+	build, contextErr := esbuild.Context(esbuild.BuildOptions{AbsWorkingDir: publish, EntryPoints: []string{filepath.Join(publish, filepath.FromSlash(entry))}, Outfile: filepath.Join(publish, filepath.FromSlash(output)), Bundle: true, Packages: esbuild.PackagesExternal, Platform: esbuild.PlatformNode, Format: format, Target: esbuild.ES2022, TsconfigRaw: config, Write: false, Metafile: true, PreserveSymlinks: true, LogLevel: esbuild.LogLevelSilent, Plugins: []esbuild.Plugin{guard}})
 	if contextErr != nil {
 		return "", "", contextErr
 	}
@@ -498,11 +518,11 @@ func compilePlannedNodeSource(ctx context.Context, a Artifact, e PlanExecution, 
 		return "", "", ctx.Err()
 	}
 	if len(compiled.Errors) > 0 {
-		return "", "", fmt.Errorf("Node bundle: %s", compiled.Errors[0].Text)
+		return "", "", fmt.Errorf("Node bundle: %s", bundleMessage(compiled.Errors[0]))
 	}
 	transpile := path.Ext(entry) == ".ts" || path.Ext(entry) == ".tsx" || path.Ext(entry) == ".mts" || path.Ext(entry) == ".cts" || path.Ext(entry) == ".jsx"
 	if transpile && len(compiled.Warnings) > 0 {
-		return "", "", fmt.Errorf("Node bundle needs correction: %s", compiled.Warnings[0].Text)
+		return "", "", fmt.Errorf("Node bundle needs correction: %s", bundleMessage(compiled.Warnings[0]))
 	}
 	if len(compiled.OutputFiles) != 1 {
 		return "", "", fmt.Errorf("Node profile expects one executable bundle; place frontend assets in the application tree")
@@ -531,6 +551,13 @@ func compilePlannedNodeSource(ctx context.Context, a Artifact, e PlanExecution, 
 		}
 	}
 	return path.Join(relative, output), detail, err
+}
+
+func bundleMessage(message esbuild.Message) string {
+	if at := message.Location; at != nil {
+		return fmt.Sprintf("%s:%d:%d: %s", at.File, at.Line, at.Column+1, message.Text)
+	}
+	return message.Text
 }
 
 func validateNodeImports(metadata string, manifest nodePackageSpec) error {
@@ -614,15 +641,15 @@ func compilePlannedPython(ctx context.Context, a Artifact, e PlanExecution, entr
 		if _, err = verifyInterpretedCompanion(ctx, e, "pip_module"); err != nil {
 			return "", "", err
 		}
-	}
-	files, _, err := plannedOutputFiles(ctx, a, relative, e.Environment.Target)
-	if err != nil {
-		return "", "", err
+		// Console commands of libraries: they start the Python of this computer.
+		if err = removeScratch(filepath.Join(publish, "_vendor", "bin")); err != nil {
+			return "", "", err
+		}
 	}
 	sources := []string{}
-	for name := range files {
-		if strings.HasSuffix(strings.ToLower(name), ".py") {
-			sources = append(sources, filepath.Join(a.TreeDir, filepath.FromSlash(name)))
+	for _, file := range a.Files {
+		if interpretedRuntimeSource(file.Path) && strings.HasSuffix(strings.ToLower(file.Path), ".py") {
+			sources = append(sources, filepath.Join(publish, filepath.FromSlash(file.Path)))
 		}
 	}
 	sort.Strings(sources)
@@ -636,12 +663,21 @@ func compilePlannedPython(ctx context.Context, a Artifact, e PlanExecution, entr
 	if err != nil {
 		return "", detail, err
 	}
-	bootstrap := "import os,runpy,sys\nroot=os.path.dirname(os.path.abspath(__file__))\nsys.path[:0]=[os.path.join(root,'_vendor'),root]\nos.chdir(root)\nrunpy.run_path(os.path.join(root," + strconv.Quote(entry) + "),run_name='__main__')\n"
 	output := path.Join(relative, "_mdx_bootstrap.py")
-	if err := writeFile(ctx, filepath.Join(a.TreeDir, filepath.FromSlash(output)), []byte(bootstrap), true); err != nil {
+	if err := writeFile(ctx, filepath.Join(a.TreeDir, filepath.FromSlash(output)), []byte(pythonBootstrap(entry)), true); err != nil {
 		return "", "", err
 	}
 	return output, "", nil
+}
+
+// pythonBootstrap starts entry as Python would start it: the modules beside it
+// are found first.
+func pythonBootstrap(entry string) string {
+	first := "[os.path.join(root,'_vendor'),root]"
+	if folder := path.Dir(entry); folder != "." {
+		first = "[os.path.join(root," + strconv.Quote(folder) + "),os.path.join(root,'_vendor'),root]"
+	}
+	return "import os,runpy,sys\nroot=os.path.dirname(os.path.abspath(__file__))\nsys.path[:0]=" + first + "\nos.chdir(root)\nrunpy.run_path(os.path.join(root," + strconv.Quote(entry) + "),run_name='__main__')\n"
 }
 
 func compilePlannedPHP(ctx context.Context, a Artifact, e PlanExecution, entry, relative string, run nativeCommand) (string, string, error) {

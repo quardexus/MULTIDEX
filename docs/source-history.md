@@ -68,12 +68,14 @@ after a crash. Failed, unpublished builds roll back their own Git ref; retries
 cannot become stuck behind a stale reference. Cancellation, migration, sealing
 and discard cannot rewrite a newer published state with an older record.
 
-Signed `.qbox` and legacy `package.qbox` archives keep their original bytes,
+Signed `.qbox` and legacy `package.qdex` archives keep their original bytes,
 signatures and hashes. Installation, version selection and uninstall keep the
 existing package archive behavior. Uninstall does **not** delete this source
 history or the application's Git commits. User runtime data is not imported into
 Git. The new internal record format requires a compatible Multidex version;
 older binaries that only understand v1 cannot read migrated source records.
+Beside artifact folders, the build store holds `worktrees/`, `downloads/`,
+`container-images/` and `container-builds/`.
 
 ## Maintenance boundary
 

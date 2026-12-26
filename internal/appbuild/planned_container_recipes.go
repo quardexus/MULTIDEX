@@ -20,19 +20,33 @@ type containerRecipe struct {
 	Bases      map[string]string
 }
 
+// sensitiveBuildPath reports credential or environment files that should not ship in packages.
+func sensitiveBuildPath(name string) bool {
+	lower := strings.ToLower(name)
+	for _, part := range strings.Split(lower, "/") {
+		if part == ".ssh" || part == ".aws" || part == ".docker" || part == ".npmrc" || part == ".pypirc" || part == ".netrc" || part == ".git-credentials" || part == "credentials.json" || part == "id_rsa" || part == "id_ed25519" || strings.HasPrefix(part, ".env") {
+			return true
+		}
+	}
+	for _, extension := range []string{".key", ".pem", ".p12", ".pfx"} {
+		if strings.HasSuffix(lower, extension) {
+			return true
+		}
+	}
+	return false
+}
+
 func containerContextPath(name string) error {
 	if err := validPath(name); err != nil {
 		return err
 	}
 	for _, part := range strings.Split(strings.ToLower(name), "/") {
-		if part == ".git" || part == ".ssh" || part == ".aws" || part == ".docker" || part == ".npmrc" || part == ".pypirc" || part == ".netrc" || part == ".git-credentials" || part == "credentials.json" || part == "id_rsa" || part == "id_ed25519" || strings.HasPrefix(part, ".env") || strings.HasPrefix(part, "_mdx_") || strings.HasPrefix(part, ".multidex-") && part != ".multidex-project.json" {
+		if part == ".git" || strings.HasPrefix(part, "_mdx_") || strings.HasPrefix(part, ".multidex-") && part != ".multidex-project.json" {
 			return fmt.Errorf("file is not allowed in a container build context: %s", name)
 		}
 	}
-	for _, extension := range []string{".key", ".pem", ".p12", ".pfx"} {
-		if strings.HasSuffix(strings.ToLower(name), extension) {
-			return fmt.Errorf("private credential material is not allowed in the container context: %s", name)
-		}
+	if sensitiveBuildPath(name) {
+		return fmt.Errorf("file is not allowed in a container build context: %s", name)
 	}
 	return nil
 }
@@ -97,31 +111,29 @@ func prepareContainerRecipe(ctx context.Context, a Artifact, e PlanExecution, ro
 	if provider == "node" {
 		// The embedded parser only reads copied captured files. npm and node
 		// execution below happen in Docker, never on an arbitrary host PATH.
+		// Authored names never begin with _mdx_ (containerContextPath).
+		const publish = "_mdx_publish"
 		copy := a
-		copy.TreeDir = root
-		original := a
-		// compilePlannedNodeSource reads authored files relative to a.TreeDir;
-		// the exact source copies occupy src, so use a private publish sibling.
 		copy.TreeDir = filepath.Join(root, "src")
-		for _, file := range original.Files {
+		for _, file := range a.Files {
 			if interpretedRuntimeSource(file.Path) {
-				raw, err := readInterpretedSource(ctx, original, file.Path)
+				raw, err := readInterpretedSource(ctx, a, file.Path)
 				if err != nil {
 					return result, err
 				}
-				if err = write("src/publish/"+file.Path, raw); err != nil {
+				if err = write("src/"+publish+"/"+file.Path, raw); err != nil {
 					return result, err
 				}
 			}
 		}
-		compiled, _, err := compilePlannedNodeSource(ctx, copy, e, entry, "publish", func(string, ...string) (string, error) { return "", nil }, false)
+		compiled, _, err := compilePlannedNodeSource(ctx, copy, e, entry, publish, func(string, ...string) (string, error) { return "", nil }, false)
 		if err != nil {
 			return result, err
 		}
-		entry = strings.TrimPrefix(compiled, "publish/")
+		entry = strings.TrimPrefix(compiled, publish+"/")
 		// Use the publish directory as the only Node build input; original TS
 		// is not accidentally copied into the final image when source is omitted.
-		if err = os.Rename(filepath.Join(root, "src", "publish"), filepath.Join(root, "node-source")); err != nil {
+		if err = os.Rename(filepath.Join(root, "src", publish), filepath.Join(root, "node-source")); err != nil {
 			return result, err
 		}
 		if err = os.RemoveAll(filepath.Join(root, "src")); err != nil {
@@ -132,8 +144,7 @@ func prepareContainerRecipe(ctx context.Context, a Artifact, e PlanExecution, ro
 		}
 	}
 	if provider == "python" {
-		bootstrap := "import os,runpy,sys\nroot=os.path.dirname(os.path.abspath(__file__))\nsys.path[:0]=[os.path.join(root,'_vendor'),root]\nos.chdir(root)\nrunpy.run_path(os.path.join(root," + strconv.Quote(entry) + "),run_name='__main__')\n"
-		if err := write("src/_mdx_bootstrap.py", []byte(bootstrap)); err != nil {
+		if err := write("src/_mdx_bootstrap.py", []byte(pythonBootstrap(entry))); err != nil {
 			return result, err
 		}
 		entry = "_mdx_bootstrap.py"
@@ -174,6 +185,9 @@ func containerRuntimeAsset(provider, name string) bool {
 	return false // interpreted final image copies its necessary src tree instead
 }
 
+// containerProgram cannot meet a file of the project, which is copied beside it.
+const containerProgram = "_mdx_app"
+
 func linuxContainerRecipe(ctx context.Context, a Artifact, e PlanExecution, entry, root string, r containerRecipe) (containerRecipe, error) {
 	p := strings.TrimPrefix(e.Spec.ProviderID, "multidex.")
 	base := map[string]string{"web": "python:3.14-slim-bookworm", "node": "node:24-bookworm-slim", "python": "python:3.14-slim-bookworm", "php": "php:8.5-cli-bookworm", "go": "golang:1.26-bookworm", "jvm": "eclipse-temurin:25-jdk-noble", "rust": "rust:1-bookworm", "cpp": "gcc:15-bookworm"}[p]
@@ -188,7 +202,7 @@ func linuxContainerRecipe(ctx context.Context, a Artifact, e PlanExecution, entr
 	build.WriteString("FROM {{SDK}} AS build\nWORKDIR /src\nCOPY [\"src/\",\"/src/\"]\n")
 	cmd := []string{}
 	publish := "/src"
-	runtime := base
+	runtime, certificates := base, false
 	switch p {
 	case "web":
 		cmd = []string{"python", "-I", entry}
@@ -202,14 +216,11 @@ func linuxContainerRecipe(ctx context.Context, a Artifact, e PlanExecution, entr
 		if _, ok := fileByPath(a, "requirements.lock"); ok {
 			build.WriteString(dockerJSON("RUN", "python", "-I", "-m", "pip", "--isolated", "install", "--require-hashes", "--only-binary=:all:", "--no-compile", "--target", "_vendor", "-r", "requirements.lock"))
 		}
-		build.WriteString(dockerJSON("RUN", "python", "-I", "-c", "import pathlib,py_compile; [py_compile.compile(str(p),cfile='/tmp/mdx-check.pyc',doraise=True) for p in pathlib.Path('.').rglob('*.py')]"))
+		build.WriteString(dockerJSON("RUN", "python", "-I", "-c", "import pathlib,py_compile; [py_compile.compile(str(p),cfile='/tmp/mdx-check.pyc',doraise=True) for p in pathlib.Path('.').rglob('*.py') if p.parts[0]!='_vendor']"))
 		cmd = []string{"python", "-I", entry}
 	case "php":
-		for _, f := range a.Files {
-			if strings.HasSuffix(f.Path, ".php") {
-				build.WriteString(dockerJSON("RUN", "php", "-n", "-l", f.Path))
-			}
-		}
+		// One layer for all files: an image can have only some 125.
+		build.WriteString(dockerJSON("RUN", "sh", "-ec", "find . -type f -name '*.php' -print0 | xargs -0 -n 1 php -n -l"))
 		cmd = []string{"php", "-S", "0.0.0.0:3000", "-t", ".", entry}
 	case "go":
 		build.WriteString("ENV CGO_ENABLED=0 GOTOOLCHAIN=local\n")
@@ -217,17 +228,23 @@ func linuxContainerRecipe(ctx context.Context, a Artifact, e PlanExecution, entr
 		if entry != "." && !strings.HasPrefix(entry, "./") {
 			arg = "./" + entry
 		}
-		build.WriteString(dockerJSON("RUN", "go", "build", "-mod=readonly", "-trimpath", "-o", "/out/app", arg))
+		build.WriteString(dockerJSON("RUN", "go", "build", "-mod=mod", "-trimpath", "-o", "/out/"+containerProgram, arg))
 		publish = "/out"
-		runtime = "debian:bookworm-slim"
-		cmd = []string{"/app/app"}
+		runtime, certificates = "debian:bookworm-slim", true
+		cmd = []string{"/app/" + containerProgram}
 	case "dotnet":
 		project, err := containerDotnetProject(ctx, a, entry)
 		if err != nil {
 			return r, err
 		}
-		build.WriteString(dockerJSON("RUN", "dotnet", "restore", project, "--locked-mode"))
-		build.WriteString(dockerJSON("RUN", "dotnet", "publish", project, "--no-restore", "--configuration", "Release", "--no-self-contained", "--output", "/out"))
+		lockArg := []string{}
+		if rid := map[string]string{"amd64": "linux-x64", "arm64": "linux-arm64"}[e.Docker.Arch]; rid != "" {
+			if ridLock, ok := dotnetLockFile(a, project, rid); ok {
+				lockArg = []string{"-p:NuGetLockFilePath=" + ridLock}
+			}
+		}
+		build.WriteString(dockerJSON("RUN", append([]string{"dotnet", "restore", project, "--locked-mode"}, lockArg...)...))
+		build.WriteString(dockerJSON("RUN", append([]string{"dotnet", "publish", project, "--no-restore", "--configuration", "Release", "--no-self-contained", "--output", "/out"}, lockArg...)...))
 		script := "set -eu\nset -- /out/*.runtimeconfig.json\n[ \"$#\" -eq 1 ] && [ -f \"$1\" ]\nname=${1%.runtimeconfig.json}\nprintf '#!/bin/sh\\nexec dotnet /app/%s.dll \"$@\"\\n' \"${name##*/}\" > /out/mdx-start\nchmod 755 /out/mdx-start\n"
 		if err = writeFile(ctx, filepath.Join(root, "dotnet.sh"), []byte(script), true); err != nil {
 			return r, err
@@ -259,10 +276,10 @@ func linuxContainerRecipe(ctx context.Context, a Artifact, e PlanExecution, entr
 			return r, fmt.Errorf("Cargo.lock is required")
 		}
 		build.WriteString(dockerJSON("RUN", "cargo", "build", "--locked", "--release", "--manifest-path", manifest, "--target-dir", "/build"))
-		build.WriteString(dockerJSON("RUN", "sh", "-ec", "mkdir /out; find /build/release -maxdepth 1 -type f -perm /111 > /outputs; test $(wc -l < /outputs) -eq 1; cp \"$(cat /outputs)\" /out/app"))
+		build.WriteString(dockerJSON("RUN", "sh", "-ec", "mkdir /out; find /build/release -maxdepth 1 -type f -perm /111 > /outputs; test $(wc -l < /outputs) -eq 1; cp \"$(cat /outputs)\" /out/"+containerProgram))
 		publish = "/out"
-		runtime = "debian:bookworm-slim"
-		cmd = []string{"/app/app"}
+		runtime, certificates = "debian:bookworm-slim", true
+		cmd = []string{"/app/" + containerProgram}
 	case "cpp":
 		if path.Base(entry) == "CMakeLists.txt" {
 			entry = path.Dir(entry)
@@ -274,9 +291,9 @@ func linuxContainerRecipe(ctx context.Context, a Artifact, e PlanExecution, entr
 		build.WriteString(dockerJSON("RUN", "cmake", "-S", entry, "-B", "/build", "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_INSTALL_PREFIX=/out"))
 		build.WriteString(dockerJSON("RUN", "cmake", "--build", "/build", "--parallel", "2"))
 		build.WriteString(dockerJSON("RUN", "cmake", "--install", "/build"))
-		build.WriteString(dockerJSON("RUN", "sh", "-ec", "find /out -maxdepth 1 -type f -perm /111 > /outputs; test $(wc -l < /outputs) -eq 1; name=$(cat /outputs); if test \"$name\" != /out/app; then mv \"$name\" /out/app; fi"))
-		publish = "/out"
-		cmd = []string{"/app/app"}
+		build.WriteString(dockerJSON("RUN", "sh", "-ec", "find /out -maxdepth 1 -type f -perm /111 > /outputs; test $(wc -l < /outputs) -eq 1; mv \"$(cat /outputs)\" /out/"+containerProgram))
+		publish = "/out" // Keep gcc:15-bookworm for its libstdc++ ABI.
+		cmd = []string{"/app/" + containerProgram}
 	}
 	r.Bases["RUNTIME"] = runtime
 	build.WriteString("FROM {{RUNTIME}}\nWORKDIR /app\nENV PORT=3000\nEXPOSE 3000\n")
@@ -287,6 +304,9 @@ func linuxContainerRecipe(ctx context.Context, a Artifact, e PlanExecution, entr
 	}
 	if publish != "/src" {
 		build.WriteString("COPY [\"assets/\",\"/app/\"]\n")
+	}
+	if certificates { // the slim image has none, and no HTTPS request works without
+		build.WriteString("COPY --from=build [\"/etc/ssl/certs/ca-certificates.crt\",\"/etc/ssl/certs/ca-certificates.crt\"]\n")
 	}
 	build.WriteString(dockerJSON("CMD", cmd...))
 	r.Dockerfile = build.String()
@@ -308,7 +328,7 @@ func containerDotnetProject(ctx context.Context, a Artifact, entry string) (stri
 		}
 		entry = candidates[0]
 	}
-	if _, ok := fileByPath(a, path.Join(path.Dir(entry), "packages.lock.json")); !ok {
+	if !hasDotnetLock(a, path.Dir(entry)) {
 		return "", fmt.Errorf("packages.lock.json is required")
 	}
 	raw, err := readInterpretedSource(ctx, a, entry)

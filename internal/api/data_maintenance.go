@@ -208,6 +208,7 @@ func (s *Server) runStartupDataMaintenance(ctx context.Context) {
 		if dropped > 0 {
 			log.Printf("App build cleanup removed %d package files that nothing reads any more", dropped)
 		}
+		dropBuildLeftovers(ctx, workspace, now)
 	}
 	if err != nil && !errors.Is(err, context.Canceled) {
 		log.Printf("App build cleanup stopped: %v", err)
@@ -218,6 +219,24 @@ func (s *Server) runStartupDataMaintenance(ctx context.Context) {
 		var closed *agent.Error
 		if _, err := conversations.ArchiveInternalSessions(ctx); err != nil && !errors.Is(err, context.Canceled) && !(errors.As(err, &closed) && closed.Code == "closed") {
 			log.Printf("Internal session archive stopped: %v", err)
+		}
+	}
+}
+
+func dropBuildLeftovers(ctx context.Context, workspace *appbuild.Workspace, now time.Time) {
+	for _, clean := range []struct {
+		what string
+		run  func(context.Context, time.Time) (int, error)
+	}{
+		{"folders of interrupted builds", workspace.DropInterrupted},
+		{"archives that no build used for a month", workspace.DropDownloads},
+		{"container images that no build uses", workspace.DropImages},
+		{"container builds with an unknown outcome", workspace.SettleContainerBuilds},
+	} {
+		if removed, err := clean.run(ctx, now); err != nil && !errors.Is(err, context.Canceled) {
+			log.Printf("Cleanup of %s stopped: %v", clean.what, err)
+		} else if removed > 0 {
+			log.Printf("Cleanup removed %d %s", removed, clean.what)
 		}
 	}
 }
@@ -395,6 +414,7 @@ func (s *Server) drainDiscardedOwners(ctx context.Context) {
 			})
 			if discarded > 0 {
 				log.Printf("Discarded %d build artifacts of deleted conversations", discarded)
+				dropBuildLeftovers(ctx, workspace, time.Now())
 			}
 		}
 		if err != nil && !errors.Is(err, context.Canceled) {
