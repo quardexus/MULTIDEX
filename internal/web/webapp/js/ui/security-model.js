@@ -160,7 +160,10 @@ export function refusalKey(code) {
     case 'password_too_short': return ['security.password_short', 'At least 10 characters'];
     case 'password_too_long': return ['security.password_long', 'The password is too long'];
     case 'providers_unreadable': return ['security.error_providers', 'The saved providers cannot be changed on this computer. Nothing was changed.'];
-    default: return ['security.error_generic', 'The action failed. Nothing was changed.'];
+    case 'publisher_key_failed': return ['security.error_publisher_key', 'Provider keys were loaded, but the publisher key could not be written.'];
+    case 'forget_failed': return ['security.error_forget', 'Some unavailable secrets could not be forgotten. Status was refreshed.'];
+    case 'reset_failed': return ['security.error_reset', 'The settings reset did not finish cleanly. Status was refreshed.'];
+    default: return ['security.error_generic', 'The action failed or its outcome is unknown. Check the refreshed status.'];
   }
 }
 

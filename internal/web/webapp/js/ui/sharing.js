@@ -82,28 +82,33 @@ function initSourceTrustDialog() {
   });
 }
 
+let _sourceTrustQueue = Promise.resolve();
+
 function requestSourceTrustDecision(details) {
-  const source = details?.source;
-  const candidate = details?.candidate;
-  if (!source?.pubkey || !source?.fingerprint || !candidate?.sha256 ||
-      !candidate?.author_pubkey || !candidate?.author_fingerprint) return Promise.resolve('cancel');
-  // There can be only one install decision dialog. Resolve an older pending
-  // request safely before showing the new verified identity.
-  if (_sourceTrustResolve) settleSourceTrustDialog('cancel');
-  setText('sourceTrustName', source.name || t('sharing.unknown_source', 'Unknown source'));
-  setText('sourceTrustFingerprint', source.fingerprint);
-  // An attested publisher reads "@name".
-  bindPublisherName(document.getElementById('sourceTrustAuthor'), { account: candidate.author_account, name: candidate.author_name });
-  bindPublisherVerification(document.getElementById('sourceTrustIdentityNote'), { account: candidate.author_account, signatureVerified: true });
-  setText('sourceTrustAuthorFingerprint', candidate.author_fingerprint);
-  setText('sourceTrustCandidateDigest', candidate.sha256);
-  setText('sourceTrustURL', source.base_url || '—');
-  document.getElementById('sourceTrustChanged')?.classList.toggle('hidden', !source.key_changed);
-  const modal = document.getElementById('sourceTrustModal');
-  if (!modal) return Promise.resolve('cancel');
-  modal.classList.remove('hidden');
-  setTimeout(() => document.getElementById('sourceTrustCancel')?.focus(), 0);
-  return new Promise(resolve => { _sourceTrustResolve = resolve; });
+  const show = () => {
+    const source = details?.source;
+    const candidate = details?.candidate;
+    if (!source?.pubkey || !source?.fingerprint || !candidate?.sha256 ||
+        !candidate?.author_pubkey || !candidate?.author_fingerprint) return Promise.resolve('cancel');
+    setText('sourceTrustName', source.name || t('sharing.unknown_source', 'Unknown source'));
+    setText('sourceTrustFingerprint', source.fingerprint);
+    // An attested publisher reads "@name".
+    bindPublisherName(document.getElementById('sourceTrustAuthor'), { account: candidate.author_account, name: candidate.author_name });
+    bindPublisherVerification(document.getElementById('sourceTrustIdentityNote'), { account: candidate.author_account, signatureVerified: true });
+    setText('sourceTrustAuthorFingerprint', candidate.author_fingerprint);
+    const pkgLabel = candidate.name ? `${candidate.name}${candidate.version ? ` v${candidate.version}` : ''} · ` : '';
+    setText('sourceTrustCandidateDigest', `${pkgLabel}${candidate.sha256}`);
+    setText('sourceTrustURL', source.base_url || '—');
+    document.getElementById('sourceTrustChanged')?.classList.toggle('hidden', !source.key_changed);
+    const modal = document.getElementById('sourceTrustModal');
+    if (!modal) return Promise.resolve('cancel');
+    modal.classList.remove('hidden');
+    setTimeout(() => document.getElementById('sourceTrustCancel')?.focus(), 0);
+    return new Promise(resolve => { _sourceTrustResolve = resolve; });
+  };
+  const result = _sourceTrustQueue.then(show);
+  _sourceTrustQueue = result.catch(() => {});
+  return result;
 }
 
 export async function loadSharing() {

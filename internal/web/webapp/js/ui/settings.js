@@ -94,20 +94,31 @@ export function initSettings() {
   if (busPolicy) {
     busPolicy.addEventListener('change', async (event) => {
       const previous = busPolicy.dataset.value || 'open';
+      const desired = event.target.value;
       try {
-        await api('PUT', '/api/v1/settings', {bus_policy_mode: event.target.value});
-        busPolicy.dataset.value = event.target.value;
+        await api('PUT', '/api/v1/settings', {bus_policy_mode: desired});
+        busPolicy.dataset.value = desired;
+      } catch (err) {
+        busPolicy.value = previous;
+        try {
+          const current = await api('GET', '/api/v1/settings');
+          if (current?.bus_policy_mode) {
+            busPolicy.value = current.bus_policy_mode;
+            busPolicy.dataset.value = current.bus_policy_mode;
+          }
+        } catch (_) { /* retain the last known value if the host is offline */ }
+        showToast(`${t('settings.save_failed', 'Could not save the setting')}: ${err.message}`, 'error');
+        return;
+      }
+      try {
         const report = await api('GET', '/api/v1/bus/seed');
         const undeclared = (report.observed || []).filter(item => !item.declared).length;
-        if (event.target.value === 'declared' && undeclared) {
+        if (desired === 'declared' && undeclared) {
           showToast(`${undeclared} observed app connection(s) are not declared and will now be blocked.`, 'warning');
-        } else {
-          showToast(`App API policy: ${event.target.value}`, 'success');
+          return;
         }
-      } catch (err) {
-        event.target.value = previous;
-        showToast(`${t('settings.save_failed', 'Could not save the setting')}: ${err.message}`, 'error');
-      }
+      } catch (_) { /* policy is saved; seed report is advisory */ }
+      showToast(`App API policy: ${desired}`, 'success');
     });
   }
 
@@ -235,6 +246,14 @@ export function initSettings() {
         );
       } catch (err) {
         debugPort.value = previous;
+        try {
+          const current = await api('GET', '/api/v1/settings');
+          if (current && Object.hasOwn(current, 'debug_port')) {
+            const live = current.debug_port ? String(current.debug_port) : '';
+            debugPort.value = live;
+            debugPort.dataset.value = live;
+          }
+        } catch (_) { /* retain the last known value if the host is offline */ }
         showToast(`${t('settings.save_failed', 'Could not save the setting')}: ${err.message}`, 'error');
       }
     };
@@ -277,9 +296,13 @@ async function switchOnlyLocalhost(checkbox, restricted) {
     await api('PUT', '/api/v1/settings', { only_localhost: restricted });
   } catch (err) {
     // A rejected switch used to revert in silence, which read as a dead
-    // checkbox. Say what the server said.
+    // checkbox. Say what the server said and read back the live value.
     console.error('Failed to save setting:', err);
     checkbox.checked = !restricted;
+    try {
+      const current = await api('GET', '/api/v1/settings');
+      if (typeof current?.only_localhost === 'boolean') checkbox.checked = current.only_localhost;
+    } catch (_) { /* retain the last known value if the host is offline */ }
     showToast(`${t('settings.save_failed', 'Could not save the setting')}: ${err.message}`, 'error');
     return;
   }

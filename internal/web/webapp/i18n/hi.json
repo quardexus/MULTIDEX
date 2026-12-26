@@ -1390,5 +1390,9 @@
   "plexus.connections": "कनेक्शन",
   "plexus.connections_text": "उस डिवाइस का पता जोड़ें जिसे यह खुद नहीं ढूंढ सकता।",
   "plexus.add_address": "पता जोड़ें",
-  "plexus.address": "पता और पोर्ट"
+  "plexus.address": "पता और पोर्ट",
+  "profile.oauth_local_only_note": "Browser sign-in completes on the computer running Multidex.",
+  "security.error_publisher_key": "Provider keys were loaded, but the publisher key could not be written.",
+  "security.error_forget": "Some unavailable secrets could not be forgotten. Status was refreshed.",
+  "security.error_reset": "The settings reset did not finish cleanly. Status was refreshed."
 }

@@ -1390,5 +1390,9 @@
   "plexus.connections": "Połączenia",
   "plexus.connections_text": "Dodaj adres urządzenia, którego to nie może samo znaleźć.",
   "plexus.add_address": "Dodaj adres",
-  "plexus.address": "Adres i port"
+  "plexus.address": "Adres i port",
+  "profile.oauth_local_only_note": "Browser sign-in completes on the computer running Multidex.",
+  "security.error_publisher_key": "Provider keys were loaded, but the publisher key could not be written.",
+  "security.error_forget": "Some unavailable secrets could not be forgotten. Status was refreshed.",
+  "security.error_reset": "The settings reset did not finish cleanly. Status was refreshed."
 }

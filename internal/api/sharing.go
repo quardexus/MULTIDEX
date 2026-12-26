@@ -497,6 +497,10 @@ func (s *Server) handleP2PPeerInstall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	candidate := sourceCandidateFromSignature(sha, sigResult)
+	if manifest, err := qboxstore.ReadManifest(tmp); err == nil {
+		candidate.Name = manifest.Name
+		candidate.Version = manifest.Version
+	}
 	source, ok := s.authorizeResolvedSourceInstall(w, sourceIdentity, candidate, body.sourceDecision)
 	if !ok {
 		return
@@ -903,6 +907,10 @@ func (s *Server) downloadVerifiedRemotePackage(w http.ResponseWriter, r *http.Re
 		return verifiedRemotePackage{}, false
 	}
 	candidate := sourceCandidateFromSignature(digest, sigResult)
+	if manifest, err := qboxstore.ReadManifest(tmp); err == nil {
+		candidate.Name = manifest.Name
+		candidate.Version = manifest.Version
+	}
 	candidate.AuthorAccount = accountView(account)
 	source, ok := s.authorizeResolvedSourceInstall(w, sourceIdentity, candidate, decision)
 	if !ok {

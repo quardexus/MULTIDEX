@@ -1390,5 +1390,9 @@
   "plexus.connections": "연결",
   "plexus.connections_text": "이 기기가 스스로 찾지 못하는 기기의 주소를 추가하세요.",
   "plexus.add_address": "주소 추가",
-  "plexus.address": "주소와 포트"
+  "plexus.address": "주소와 포트",
+  "profile.oauth_local_only_note": "Browser sign-in completes on the computer running Multidex.",
+  "security.error_publisher_key": "Provider keys were loaded, but the publisher key could not be written.",
+  "security.error_forget": "Some unavailable secrets could not be forgotten. Status was refreshed.",
+  "security.error_reset": "The settings reset did not finish cleanly. Status was refreshed."
 }

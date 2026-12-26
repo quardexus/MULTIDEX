@@ -1390,5 +1390,9 @@
   "plexus.connections": "การเชื่อมต่อ",
   "plexus.connections_text": "เพิ่มที่อยู่ของอุปกรณ์ที่เครื่องนี้หาเองไม่พบ",
   "plexus.add_address": "เพิ่มที่อยู่",
-  "plexus.address": "ที่อยู่และพอร์ต"
+  "plexus.address": "ที่อยู่และพอร์ต",
+  "profile.oauth_local_only_note": "Browser sign-in completes on the computer running Multidex.",
+  "security.error_publisher_key": "Provider keys were loaded, but the publisher key could not be written.",
+  "security.error_forget": "Some unavailable secrets could not be forgotten. Status was refreshed.",
+  "security.error_reset": "The settings reset did not finish cleanly. Status was refreshed."
 }

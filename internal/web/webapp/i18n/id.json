@@ -1390,5 +1390,9 @@
   "plexus.connections": "Koneksi",
   "plexus.connections_text": "Tambahkan alamat perangkat yang tidak bisa ditemukan sendiri.",
   "plexus.add_address": "Tambah alamat",
-  "plexus.address": "Alamat dan port"
+  "plexus.address": "Alamat dan port",
+  "profile.oauth_local_only_note": "Browser sign-in completes on the computer running Multidex.",
+  "security.error_publisher_key": "Provider keys were loaded, but the publisher key could not be written.",
+  "security.error_forget": "Some unavailable secrets could not be forgotten. Status was refreshed.",
+  "security.error_reset": "The settings reset did not finish cleanly. Status was refreshed."
 }

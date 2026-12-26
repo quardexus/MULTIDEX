@@ -1390,5 +1390,9 @@
   "plexus.connections": "الاتصالات",
   "plexus.connections_text": "أضف عنوان جهاز لا يستطيع هذا الجهاز العثور عليه بنفسه.",
   "plexus.add_address": "إضافة عنوان",
-  "plexus.address": "العنوان والمنفذ"
+  "plexus.address": "العنوان والمنفذ",
+  "profile.oauth_local_only_note": "Browser sign-in completes on the computer running Multidex.",
+  "security.error_publisher_key": "Provider keys were loaded, but the publisher key could not be written.",
+  "security.error_forget": "Some unavailable secrets could not be forgotten. Status was refreshed.",
+  "security.error_reset": "The settings reset did not finish cleanly. Status was refreshed."
 }

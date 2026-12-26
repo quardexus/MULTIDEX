@@ -1390,5 +1390,9 @@
   "plexus.connections": "Соединения",
   "plexus.connections_text": "Добавьте адрес устройства, которое это не может найти само.",
   "plexus.add_address": "Добавить адрес",
-  "plexus.address": "Адрес и порт"
+  "plexus.address": "Адрес и порт",
+  "profile.oauth_local_only_note": "Вход через браузер завершается на компьютере, где запущен Multidex.",
+  "security.error_publisher_key": "Ключи провайдеров загружены, но ключ издателя не удалось записать.",
+  "security.error_forget": "Некоторые недоступные секреты не удалось забыть. Статус обновлён.",
+  "security.error_reset": "Сброс настроек завершился не полностью. Статус обновлён."
 }

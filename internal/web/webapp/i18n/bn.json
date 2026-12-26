@@ -1390,5 +1390,9 @@
   "plexus.connections": "সংযোগ",
   "plexus.connections_text": "এই ডিভাইস নিজে খুঁজে পায় না এমন ডিভাইসের ঠিকানা যোগ করুন।",
   "plexus.add_address": "ঠিকানা যোগ করুন",
-  "plexus.address": "ঠিকানা ও পোর্ট"
+  "plexus.address": "ঠিকানা ও পোর্ট",
+  "profile.oauth_local_only_note": "Browser sign-in completes on the computer running Multidex.",
+  "security.error_publisher_key": "Provider keys were loaded, but the publisher key could not be written.",
+  "security.error_forget": "Some unavailable secrets could not be forgotten. Status was refreshed.",
+  "security.error_reset": "The settings reset did not finish cleanly. Status was refreshed."
 }

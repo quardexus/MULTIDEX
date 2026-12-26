@@ -681,6 +681,8 @@ export function openImportDialog({opener = null} = {}) {
       const [key, fallback] = refusalKey(failure?.code || '');
       setText(error, tr(key, fallback));
       if (failure?.code === 'wrong_password') password.input.select();
+      void refreshSecurityStatus();
+      void loadProviderSettings();
     } finally {
       handle.setBusy(false);
       validate();

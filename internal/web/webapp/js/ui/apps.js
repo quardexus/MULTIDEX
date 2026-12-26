@@ -573,11 +573,21 @@ function renderAppsGrid(modules, groups, containerId) {
       card.classList.add('app-card--noninteractive');
       return;
     }
-    card.addEventListener('click', () => {
+    card.setAttribute('tabindex', '0');
+    card.setAttribute('role', 'button');
+    card.setAttribute('aria-label', moduleDisplayName(module));
+    const openCard = () => {
       // Opening can fail (capability mint, signature verification): show it
       // instead of losing it to an unhandled rejection.
       openAppView(card.dataset.name, parseInt(card.dataset.port), module)
         .catch(reportAppOpenError);
+    };
+    card.addEventListener('click', openCard);
+    card.addEventListener('keydown', (e) => {
+      if (e.target === card && (e.key === 'Enter' || e.key === ' ')) {
+        e.preventDefault();
+        openCard();
+      }
     });
   });
 }
@@ -654,9 +664,19 @@ function renderAppsListGrid(modules, groups, containerId) {
     const module = visibleModules.find(item => item.name === card.dataset.name);
     if ((isRunning || effectiveState(module) === 'starting') && card.dataset.frontend === 'true') {
       card.style.cursor = 'pointer';
-      card.addEventListener('click', () => {
+      card.setAttribute('tabindex', '0');
+      card.setAttribute('role', 'button');
+      card.setAttribute('aria-label', moduleDisplayName(module));
+      const openCard = () => {
         openAppView(card.dataset.name, parseInt(card.dataset.port), module)
           .catch(reportAppOpenError);
+      };
+      card.addEventListener('click', openCard);
+      card.addEventListener('keydown', (e) => {
+        if (e.target === card && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault();
+          openCard();
+        }
       });
     }
     // Start and Stop share one slot, so a quick transition can swap them under
