@@ -66,13 +66,12 @@ func memoryRecordCandidate(candidate historyCandidate) bool {
 	}
 }
 
-func (s *Service) freshMemoryHistory(sessionID string, scope HistoryScope, cursor MemoryCursorState, automatic bool) (*HistoryWindow, error) {
+func (s *Service) freshMemoryHistory(sessionID string, scope HistoryScope, cursor MemoryCursorState) (*HistoryWindow, error) {
 	candidates, _, err := s.visibleHistoryCandidates(sessionID, scope)
 	if err != nil {
 		return nil, err
 	}
 	ordered := make([]historyCandidate, 0, len(candidates))
-	tools := memoryHistoryTools(candidates)
 	for index := len(candidates) - 1; index >= 0; index-- {
 		if memoryRecordCandidate(candidates[index]) {
 			ordered = append(ordered, candidates[index])
@@ -92,11 +91,6 @@ func (s *Service) freshMemoryHistory(sessionID string, scope HistoryScope, curso
 		}
 	}
 	for index := start; index < len(ordered); index++ {
-		// Resolve old cursor identities before filtering, so a cursor saved on
-		// a control record still advances to the next useful source.
-		if automatic && !memoryAutomaticHistoryCandidate(ordered[index], tools) {
-			continue
-		}
 		candidateOffset := int64(0)
 		if index == start {
 			candidateOffset = offset
@@ -133,46 +127,6 @@ func memoryOwnerReadyLocked(parent *conversation, scope CallScope, kind string) 
 	return owner, true
 }
 
-func memoryAutomaticOwnerLocked(parent *conversation, scope CallScope, request MemoryOperationRequest, requireActive bool) (Turn, bool) {
-	if systemWorker(parent.meta) || !hasHostAutomaticMemory(parent.meta.Mode) || scope.Mode != parent.meta.Mode || parent.storageError != "" {
-		return Turn{}, false
-	}
-	for _, turn := range parent.turns {
-		if turn.ID != scope.TurnID || turn.Revision > parent.durable {
-			continue
-		}
-		switch request.Trigger {
-		case "before_turn":
-			if request.Kind == "recall" && scope.StepID == automaticMemoryTurnStep(turn.ID) &&
-				(!requireActive || turn.State == "running" && parent.active != nil && parent.active.id == turn.ID && !parent.live.Stopping && parent.active.cause == "") {
-				return turn, true
-			}
-		case "completed_turn":
-			if request.Kind == "record" && turn.State == "completed" && (!requireActive || parent.active == nil) {
-				return turn, true
-			}
-		case "after_compaction", "before_worker":
-			if request.Kind != "recall" || requireActive && (parent.active == nil || parent.active.id != turn.ID || parent.live.Stopping || parent.active.cause != "") {
-				return Turn{}, false
-			}
-			capability := "context.optimize"
-			if request.Trigger == "before_worker" {
-				capability = "workers.start"
-			}
-			for _, step := range turn.Steps {
-				if step.ID != scope.StepID || step.Intent == nil || step.Intent.Capability != capability || step.Revision > parent.durable {
-					continue
-				}
-				if request.Trigger == "after_compaction" && (parent.checkpoint == nil || parent.checkpoint.View.ParentTurnID != turn.ID || parent.checkpoint.View.ParentStepID != step.ID || !parent.checkpoint.View.Durable) {
-					return Turn{}, false
-				}
-				return turn, true
-			}
-		}
-	}
-	return Turn{}, false
-}
-
 func memoryRecordOwnerLocked(parent *conversation, scope CallScope, request MemoryOperationRequest, requireActive bool) (Turn, bool) {
 	if request.Trigger == memoryOperationExplicit {
 		if requireActive {
@@ -180,7 +134,7 @@ func memoryRecordOwnerLocked(parent *conversation, scope CallScope, request Memo
 		}
 		return memoryHistoricalOwnerLocked(parent, scope, request.Kind)
 	}
-	return memoryAutomaticOwnerLocked(parent, scope, request, requireActive)
+	return Turn{}, false // an operation of an older version, which nothing continues
 }
 
 func memoryHistoricalOwnerLocked(parent *conversation, scope CallScope, kind string) (Turn, bool) {
@@ -235,7 +189,8 @@ func (r *memoryRuntime) durableFenceLocked(record memoryOperationRecord) error {
 	if err != nil {
 		return err
 	}
-	if snapshot.GlobalRevision != record.View.Base.GlobalRevision ||
+	// A recall writes no note and reads the tree it began with: what others save meanwhile does not concern it.
+	if record.View.Kind != "recall" && snapshot.GlobalRevision != record.View.Base.GlobalRevision ||
 		snapshot.Dialog == nil || record.View.Base.Dialog == nil || snapshot.Dialog.Revision != record.View.Base.Dialog.Revision ||
 		snapshot.Dialog.Route != record.View.Base.Dialog.Route || snapshot.Dialog.Cache.Revision != record.View.Base.Dialog.Cache.Revision || snapshot.Dialog.Cursor.Revision != record.View.Base.Dialog.Cursor.Revision {
 		return &Error{Code: "conflict", Detail: "memory base, route, cache or cursor changed"}
@@ -369,38 +324,17 @@ func (s *Service) startMemoryOperation(ctx context.Context, scope CallScope, req
 			cursor = base.Dialog.Cursor
 		}
 		scopeValue := HistoryScope{}
-		if normalized.Trigger == "completed_turn" {
-			scopeValue.ThroughTurn = owner.Number
-		} else if owner.Context != nil {
+		if owner.Context != nil {
 			scopeValue = owner.Context.Scope
 		} else if owner.Number > 0 {
 			scopeValue.ThroughTurn = owner.Number - 1
 		}
 		candidate := activeUserMemoryWindow(owner, scopeValue)
 		var window *HistoryWindow
-		if normalized.Trigger == memoryOperationExplicit && owner.Text != "" {
-			// Explicit recording follows the current request. It must not drain
-			// an unrelated background backlog or lose already processed context.
-			window = &candidate
-		} else if normalized.Trigger != "completed_turn" && owner.Text != "" && cursor.SourceRef == memoryHistoryIdentity(candidate.Source) {
-			text, total, directErr := directHistoryWindow(owner.Text, cursor.Offset, 2048)
-			if directErr != nil {
-				return MemoryOperationView{}, directErr
-			}
-			candidate.Text, candidate.Offset, candidate.NextOffset, candidate.Total = text, cursor.Offset, cursor.Offset+int64(utf8.RuneCountInString(text)), total
-			candidate, _ = fitHistoryWindow(candidate)
-			if candidate.NextOffset > candidate.Offset {
-				window = &candidate
-			}
-		} else {
-			var sourceErr error
-			window, sourceErr = s.freshMemoryHistory(scope.SessionID, scopeValue, cursor, normalized.Trigger == "completed_turn")
-			if sourceErr != nil {
-				return MemoryOperationView{}, sourceErr
-			}
-			if window == nil && normalized.Trigger != "completed_turn" && owner.Text != "" && candidate.NextOffset > candidate.Offset {
-				window = &candidate
-			}
+		if owner.Text != "" {
+			window = &candidate // recording follows the current request
+		} else if window, err = s.freshMemoryHistory(scope.SessionID, scopeValue, cursor); err != nil {
+			return MemoryOperationView{}, err
 		}
 		source = window
 	}
@@ -422,9 +356,7 @@ func (s *Service) startMemoryOperation(ctx context.Context, scope CallScope, req
 		RequestID: normalized.RequestID, Kind: normalized.Kind, Trigger: normalized.Trigger, Mode: scope.Mode, State: "queued", Provider: provider, Model: model,
 		EnableEpoch: s.memory.epoch, Base: base, Jobs: []WorkerView{}, CreatedAt: now, Durable: true}
 	recordScope := HistoryScope{}
-	if normalized.Trigger == "completed_turn" {
-		recordScope.ThroughTurn = owner.Number
-	} else if owner.Context != nil {
+	if owner.Context != nil {
 		recordScope = owner.Context.Scope
 	} else if owner.Number > 0 {
 		recordScope.ThroughTurn = owner.Number - 1
@@ -538,7 +470,7 @@ func (s *Service) startMemoryWorker(ctx context.Context, record memoryOperationR
 	}
 	scope := memoryWorkerScope(record)
 	guard := s.memoryWorkerGuard(record.View.ID, state)
-	if record.Request.Trigger == "completed_turn" || record.Submission != nil {
+	if record.Submission != nil {
 		return s.startHistoricalJobGuarded(ctx, scope, request, "", guard)
 	}
 	return s.startJobGuarded(ctx, scope, request, guard)
@@ -1209,6 +1141,11 @@ func (s *Service) commitMemoryOperation(operationID string) (MemoryOperationView
 	if err != nil {
 		return cloneMemoryOperation(record.View), err
 	}
+	if record.View.Kind == "recall" {
+		if record, err = s.recallOnCurrentLocked(store, record); err != nil {
+			return cloneMemoryOperation(record.View), err
+		}
+	}
 	receipt, err := store.commitRetaining(record.Prepared.Commit, s.memory.pinsLocked())
 	if err != nil {
 		return cloneMemoryOperation(record.View), err
@@ -1231,6 +1168,26 @@ func (s *Service) commitMemoryOperation(operationID string) (MemoryOperationView
 	s.memory.operations[operationID] = record
 	s.memory.signalLocked(operationID)
 	return cloneMemoryOperation(record.View), nil
+}
+
+// recallOnCurrentLocked saves the prepared commit of a recall anew when others
+// saved notes since it began, so that a restart still finds its receipt.
+func (s *Service) recallOnCurrentLocked(store *MemoryStore, record memoryOperationRecord) (memoryOperationRecord, error) {
+	current, err := store.Snapshot(record.View.SessionID)
+	if err != nil || current.GlobalRevision == record.Prepared.Commit.ExpectedGlobalRevision {
+		return record, err
+	}
+	prepared := *record.Prepared
+	prepared.Commit.ExpectedGlobalRevision = current.GlobalRevision
+	if prepared.Commit, prepared.MutationSHA256, err = normalizeMemoryCommit(prepared.Commit); err != nil {
+		return record, err
+	}
+	record.Prepared = &prepared
+	if err := s.memory.disk.saveOperation(record); err != nil {
+		return record, err
+	}
+	s.memory.operations[record.View.ID] = record
+	return record, nil
 }
 
 func memoryFailureState(err error) string {
@@ -1306,9 +1263,6 @@ func (s *Service) prepareMemoryCommit(record memoryOperationRecord, windows []me
 			return prepared, "", &Error{Code: "invalid_memory_proposal", Detail: "memory record has no fresh history source"}
 		}
 		commit.Cache.Text = *proposal.NextCache
-		if record.Request.Trigger != memoryOperationExplicit && record.Request.Trigger != memoryOperationSubmission {
-			commit.Cursor = &MemoryCursorUpdate{ExpectedRevision: base.Dialog.Cursor.Revision, SourceRef: memoryHistoryIdentity(record.Source.Source), Offset: record.Source.NextOffset}
-		}
 		var provenance []MemoryProvenance
 		if record.Source != nil {
 			provenance = append(provenance, memoryHistoryProvenance(record.View.ID, *record.Source))

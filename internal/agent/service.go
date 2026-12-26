@@ -99,6 +99,7 @@ type Service struct {
 	publications  sync.Mutex
 	mu            sync.RWMutex
 	sessions      map[string]*conversation
+	retired       []string // finished conversations of service jobs that are still in sessions
 	deleted       map[string]bool
 	store         *diskStore
 	archive       *callArchive

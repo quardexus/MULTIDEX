@@ -310,11 +310,10 @@ func (r *memoryRuntime) advanceEpochLocked() error {
 	return nil
 }
 
-func (r *memoryRuntime) interruptLocked(cause string, automaticRecallOnly bool) error {
+func (r *memoryRuntime) interruptLocked(cause string) error {
 	now := time.Now().UTC()
 	for id, record := range r.operations {
-		if memoryOperationTerminal(record.View.State) || automaticRecallOnly &&
-			(record.View.Kind != "recall" || record.View.Trigger == memoryOperationExplicit) {
+		if memoryOperationTerminal(record.View.State) {
 			continue
 		}
 		if record.View.State == "committing" && record.Prepared != nil {
@@ -393,7 +392,7 @@ func (r *memoryRuntime) reconcilePreferenceLocked() (bool, error) {
 		if err := r.advanceEpochLocked(); err != nil {
 			return false, err
 		}
-		if err := r.interruptLocked("memory was disabled", false); err != nil {
+		if err := r.interruptLocked("memory was disabled"); err != nil {
 			return false, err
 		}
 	}
@@ -552,7 +551,7 @@ func (s *Service) SetMemoryEnabled(ctx context.Context, sessionID string, enable
 					s.memory.enabled = false
 					return MemoryStatus{}, &Error{Code: "storage", Detail: err.Error()}
 				}
-				if err := s.memory.interruptLocked("memory was disabled", false); err != nil {
+				if err := s.memory.interruptLocked("memory was disabled"); err != nil {
 					s.memory.enabled = false
 					return MemoryStatus{}, &Error{Code: "storage", Detail: err.Error()}
 				}
@@ -672,7 +671,7 @@ func (r *memoryRuntime) close() {
 	r.closed = true
 	r.stopRegroupLocked("conversation service closed")
 	if r.initialized {
-		_ = r.interruptLocked("conversation service closed", false)
+		_ = r.interruptLocked("conversation service closed")
 	}
 	stores := make([]*MemoryStore, 0, len(r.ownerStores)+1)
 	if r.store != nil {

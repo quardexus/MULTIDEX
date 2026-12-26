@@ -5,6 +5,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"sort"
 	"strings"
@@ -97,8 +98,28 @@ func (s *Service) ensureInstance(ctx context.Context, owner AgentOwner, spec Ins
 	if err := validateInstanceSpec(spec); err != nil {
 		return InstanceView{}, err
 	}
+	if spec.Effort != "" {
+		// A provider may take seconds to answer: nobody else waits for it.
+		s.instances.Lock()
+		view, found, err := s.existingInstance(owner, spec, open)
+		s.instances.Unlock()
+		if found || err != nil {
+			return view, err
+		}
+		if err := s.validateEffort(ctx, spec.Provider, spec.Model, spec.Effort); err != nil {
+			return InstanceView{}, err
+		}
+	}
 	s.instances.Lock()
 	defer s.instances.Unlock()
+	if view, found, err := s.existingInstance(owner, spec, open); found || err != nil {
+		return view, err
+	}
+	snapshot, err := s.createPrepared(ctx, spec.Flow, nil, owner, &spec)
+	return InstanceView{Snapshot: snapshot}, err
+}
+
+func (s *Service) existingInstance(owner AgentOwner, spec InstanceSpec, open bool) (InstanceView, bool, error) {
 	s.mu.RLock()
 	var conversations []*conversation
 	for _, conv := range s.sessions {
@@ -114,7 +135,7 @@ func (s *Service) ensureInstance(ctx context.Context, owner AgentOwner, spec Ins
 			continue
 		}
 		if !compatible {
-			return InstanceView{}, &Error{Code: "conflict", Detail: "instance key already has different defaults"}
+			return InstanceView{}, true, &Error{Code: "conflict", Detail: "instance key already has different defaults"}
 		}
 		var snapshot Snapshot
 		var err error
@@ -123,13 +144,9 @@ func (s *Service) ensureInstance(ctx context.Context, owner AgentOwner, spec Ins
 		} else {
 			snapshot, err = s.instanceHeader(id)
 		}
-		return InstanceView{Snapshot: snapshot, Replayed: true}, err
+		return InstanceView{Snapshot: snapshot, Replayed: true}, true, err
 	}
-	if err := s.validateEffort(ctx, spec.Provider, spec.Model, spec.Effort); err != nil {
-		return InstanceView{}, err
-	}
-	snapshot, err := s.createPrepared(ctx, spec.Flow, nil, owner, &spec)
-	return InstanceView{Snapshot: snapshot}, err
+	return InstanceView{}, false, nil
 }
 
 // SessionOwner identifies the immutable data namespace. A child inherits its
@@ -181,6 +198,10 @@ func (s *Service) ListInstances(owner AgentOwner) ([]InstanceView, error) {
 		conv.mu.Unlock()
 		if matches {
 			snapshot, err := s.instanceHeader(id)
+			var gone *Error
+			if errors.As(err, &gone) && gone.Code == "not_found" {
+				continue // deleted a moment ago
+			}
 			if err != nil {
 				return nil, err
 			}

@@ -695,6 +695,7 @@ func (s *Service) failWorkerBeforeAdmission(jobID, cause string, failure error) 
 	s.admissions.RUnlock()
 	if entry != nil {
 		s.publishWorker(view)
+		s.retireServiceSession(view.Child.SessionID)
 	}
 	s.finishWorkerRun(jobID)
 }
@@ -754,6 +755,7 @@ func (s *Service) waitWorkerChild(jobID, childID, turnID string) {
 	if entry != nil {
 		s.publishWorker(view)
 	}
+	s.retireServiceSession(childID)
 	s.finishWorkerRun(jobID)
 }
 
