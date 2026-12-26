@@ -30,7 +30,7 @@ This document catalogs the HTTP endpoints, Server-Sent Events (SSE) streams, MCP
 
 ## 1. Base URL, Binding & Authentication
 
-- **Default Base URL**: `http://127.0.0.1:8000` (port from `multidex.json`, advancing to the next free port when occupied).
+- **Default Base URL**: `http://127.0.0.1:8000` (port from `multistor/security/multidex-config.v2.json`, advancing to the next free port when occupied).
 - **Loopback Default**: when **Only localhost** (`only_localhost: true`) is active, Multidex listens strictly on `127.0.0.1`.
 - **Content Format**: JSON (`Content-Type: application/json`) for request/response payloads unless noted (file uploads use `multipart/form-data`, archive downloads return `application/octet-stream`, streams return `text/event-stream`).
 
@@ -58,9 +58,9 @@ This document catalogs the HTTP endpoints, Server-Sent Events (SSE) streams, MCP
 | Method | Path | Description |
 | --- | --- | --- |
 | `GET` | `/api/v1/health` | Liveness and readiness check |
-| `GET` | `/api/v1/status` | Host runtime status, port, Dexus engine state, active/total module counts |
-| `GET` | `/api/v1/version` | Multidex version, embedded Dexus version, platform, and `update_package` type |
-| `GET` | `/api/v1/settings` | Read host settings (`only_localhost`, `debug_port`, `mcp_port`, `mcp_permissions`, `api_policy`, `close_to_tray`, `autostart`, etc.) — never returns raw secrets |
+| `GET` | `/api/v1/status` | Host runtime status and installed module list |
+| `GET` | `/api/v1/version` | Multidex version, platform, and `update_package` type |
+| `GET` | `/api/v1/settings` | Read host settings (`only_localhost`, `debug_port`, `mcp_port`, `mcp_permissions`, `bus_policy_mode`, `close_to_tray`, `autostart_modules`, etc.) — never returns raw secrets |
 | `PUT` | `/api/v1/settings` | Update host settings |
 | `GET` | `/api/v1/ui/preferences` | Read shell UI preferences (theme, language, layout state) |
 | `PUT` | `/api/v1/ui/preferences` | Save shell UI preferences |
@@ -135,7 +135,7 @@ The capability bus (`internal/appbus`) routes structured tool calls, UI-frame ha
 | `GET` | `/api/v1/bus/registry` | List registered modules, virtual platform targets (`providers`, `cron`, `mdx`), declared tools, skills, and events |
 | `POST` | `/api/v1/bus/call` | Invoke a capability: `{"to":"<app>","tool":"<tool>","args":{...},"timeout_ms":30000,"meta":{"dedup_key":"...","plan_id":"...","dry_run":false}}` |
 | `POST` | `/api/v1/bus/emit` | Emit an application event (`{"event":"<name>","payload":{...}}`) |
-| `GET` | `/api/v1/bus/stream` | SSE stream of bus events and inbound UI-frame tool invocations |
+| `GET` | `/api/v1/bus/stream` | SSE stream of `bus_event` notifications (inbound UI-frame tool calls are delivered through `/api/v1/bus/inbox`) |
 | `POST` | `/api/v1/bus/ready` | Announce that an application frame is ready to handle UI-registered tools |
 | `DELETE` | `/api/v1/bus/ready` | Withdraw frame tool readiness |
 | `GET` | `/api/v1/bus/inbox` | Poll pending tool calls targeted at the caller's frame/backend |
@@ -178,14 +178,14 @@ Multidex exposes a **Model Context Protocol (MCP)** server over Streamable HTTP:
 
 | Tool Family | Required Permission | Purpose |
 | --- | --- | --- |
-| `instructions__read`, `apps__list`, `apps__describe` | `read` | Discover Multidex docs, installed apps, and app API contracts |
-| `sources__*`, `stacks__*`, `projects__*`, `apps__stage`, `apps__dependencies`, `apps__build`, `apps__build_status`, `development__workspace/call/status/wait/cancel/list` | `development` | Inspect/edit app sources, configure stacks, stage files, and build signed `.qbox` packages |
-| `<app>__<tool>` | `app_api` | Call any installed module's declared backend or UI tool |
+| `instructions__read`, `apps__list`, `apps__describe`, `sources__list/read/search/versions`, `stacks__list`, `projects__status`, `development__status/wait/list` | `read` | Documentation, discovery, source reads, environment catalogue, and owned plan/operation status |
+| `sources__open`, `apps__stage`, `apps__dependencies`, `apps__build`, `apps__build_status`, `projects__plan/configure`, `stacks__probe/attach/cancel`, `development__workspace/call/cancel` | `development` | Package sources, drafts, builds, project configuration, and environment probe/attach/cancel |
+| `<app>__<tool>` | `app_api` | Declared module API operations, including frame APIs |
 | `ui__windows`, `ui__call` | `app_ui` | List open application frames and invoke live UI inspection/interaction actions |
-| `apps__install` | `install` | Install a built `.qbox` artifact into Multidex |
+| `apps__install` | `install` | Installation of built packages; together with `development`, managed environment preparation (`stacks__prepare`), custom provider registration (`stacks__register/update/import`), and native builds/dependencies that run project scripts |
 | `main_agent__call` | `main_agent` | Interact with built-in agent sessions (`list`, `get`, `send`, `request`, `text`, `stop`, `catalog`, `models`) |
-| `host__call` (`settings.*`, `modules.*`, `shutdown`) | `host_control` | Read/update settings, start/stop/autostart modules, request shutdown |
-| `host__call` (`update.status`, `update.start`, `update.cancel`) | `maintenance` | Inspect or trigger Multidex host self-updates |
+| `host__call` (`settings.*`, `modules.start/stop/autostart/console`), `stacks__preferences` | `host_control` | Native settings, environment defaults, and module lifecycle controls |
+| `host__call` (`update.status`, `update.start`, `update.cancel`, `shutdown`), `stacks__remove` | `maintenance` | Signed host updates, unused environment removal, and application shutdown |
 
 ---
 
@@ -352,7 +352,7 @@ Disabled by default. Enable under **Settings → Debug port** only during diagno
 
 | Method | Path | Description |
 | --- | --- | --- |
-| `GET` | `/api/v1/debug/version`, `/health`, `/status`, `/logs`, `/profile`, `/downloads`, `/events`, `/trace` | Host version, health, logs, Go pprof profile, download receipts, SSE debug events, and traces |
+| `GET` | `/api/v1/debug/version`, `/health`, `/status`, `/logs`, `/profile`, `/downloads`, `/events` | Host version, health, logs, Go pprof profile, download receipts, and SSE debug events (`/trace` returns HTTP 503) |
 | `GET` / `PUT` | `/api/v1/debug/settings` | Read or modify host settings |
 | `GET` / `DELETE` | `/api/v1/debug/modules` & `/modules/{name}` | Inspect or remove modules |
 | `GET` / `POST` | `/api/v1/debug/bus/registry` & `/bus/call` | Inspect capability registry and invoke module tools directly |
@@ -388,12 +388,12 @@ const stopDrop = mdx.dragDrop.dropTarget(zone, { types: ['application/x-note'], 
 // Platform AI Providers & Module-Owned Agent Instances
 const providers = await mdx.providers();
 const reply = await mdx.runAgent({ provider: '...', instruction: '...', input: '...' });
-const inst = await mdx.agents.ensure({ key: 'assistant', title: 'Helper' });
-await mdx.agents.send(inst.id, { request_id: crypto.randomUUID(), text: 'Summarize today' });
+const inst = await mdx.agents.ensure({ key: 'assistant' });
+await mdx.agents.send(inst.id, { request_id: crypto.randomUUID(), text: 'Summarize today', provider: 'configured-provider-id' });
 const stopWatch = mdx.agents.watch(inst.id, (state) => { /* live updates */ });
 
 // App-Scoped Cron Timers
-await mdx.cron.put({ id: 'hourly-sync', cron: '0 * * * *', tool: 'sync', args: {} });
+await mdx.cron.put({ id: 'hourly-sync', schedule: '0 * * * *', to: 'weather', tool: 'sync', args: {} });
 const timers = await mdx.cron.list();
 await mdx.cron.remove('hourly-sync');
 ```

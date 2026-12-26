@@ -24,14 +24,9 @@ import (
 const (
 	renameHelperArg       = "--multidex-atomic-rename-helper"
 	renameHelperParentEnv = "MULTIDEX_ATOMIC_RENAME_PARENT"
-	// The helper is a disposable copy of the host executable, and the host can
-	// live on an SMB share: before the helper reaches its rename it has to page
-	// a ~30 MB image over the network. Live agent installs on a busy SMB host
-	// have exceeded the old 30-second budget before the helper reached init;
-	// the immediately repeated repair then succeeded from the warm image. Give
-	// one cold image load a full minute. A locked tree still returns promptly
-	// from the helper (and is covered by TestRenameRejectsLockedTreeWithinDeadline),
-	// while the context continues to bound a genuinely wedged redirector.
+	// The helper is a disposable copy of the host executable; on a slow network
+	// share, paging the image in before init can take tens of seconds. Give one
+	// cold image load a full minute while the context bounds a wedged redirector.
 	renameTimeout  = 60 * time.Second
 	renameAttempts = 6
 )

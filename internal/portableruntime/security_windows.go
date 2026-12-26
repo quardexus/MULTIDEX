@@ -26,9 +26,8 @@ import (
 // Every write goes through SetKernelObjectSecurity on one open handle, which
 // changes exactly that object. SetNamedSecurityInfo and SetSecurityInfo
 // re-propagate inheritable entries into every existing descendant on each
-// call, even when the DACL is unchanged: measured on this machine, one call on
-// the root of a 51 001-entry tree took 4.4 s, against 0 ms for the kernel call.
-// Children created later inherit the root's entries either way.
+// call, even when the DACL is unchanged. Children created later inherit the
+// root's entries either way.
 
 // privateFileAllAccess is FILE_ALL_ACCESS.
 const privateFileAllAccess = windows.ACCESS_MASK(0x1F01FF)

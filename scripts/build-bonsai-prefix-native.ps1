@@ -10,7 +10,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $env:EMSDK_QUIET = '1'
-$repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
+$repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 if (!$SourceRoot) { $SourceRoot = Join-Path $repo '.release-deps/kv-native-toolchain/wllama' }
 if (!$OutputDirectory) { $OutputDirectory = Join-Path $repo '.release-deps/bonsai-prefix-native' }
 if (!$DawnArchive) { $DawnArchive = Join-Path (Split-Path $EmsdkRoot -Parent) 'downloads/emdawnwebgpu_pkg-v20260317.182325.zip' }

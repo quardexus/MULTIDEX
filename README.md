@@ -29,7 +29,7 @@
 
 - **Local Application Catalog**: manage full local applications (web, native binaries, interpreted runtimes, or offline Docker containers) packaged as Ed25519-signed `.qbox` archives with immutable version history, custom groups, per-app launch profiles, and durable data isolation.
 - **GUI MCP Adapter**: turn installed local applications and their open UI frames into structured capabilities for external MCP clients (revisions `2025-03-26` through `2026-07-28`) and the built-in AI panel — governed by 8 operator-controlled permission groups and explicit action approvals.
-- **Multi-Provider AI Agent & In-App Builder**: connect cloud and local LLMs (OpenAI, Anthropic, Gemini, Ollama, LM Studio, OpenRouter, Groq, Mistral, DeepSeek, xAI, Together, Perplexity, built-in WebGPU Bonsai/WaveCut) or native coding-agent CLIs via [AgentKit](https://github.com/quardexus/agentkit) (Claude Code, Codex, Antigravity, Cursor); create, edit, version (Git), and package new apps across 10 managed stacks without polluting global `PATH`.
+- **Multi-Provider AI Agent & In-App Builder**: connect cloud and local LLMs (OpenAI, Anthropic, Gemini, Ollama, LM Studio, OpenRouter, Groq, Mistral, DeepSeek, xAI, Together, Perplexity, built-in WebGPU Bonsai/WaveCut) or native coding-agent CLIs via [AgentKit](https://github.com/quardexus/agentkit) (Claude Code, Codex, Antigravity, Cursor); create, edit, version (Git), and package new apps across 9 managed stacks (plus Docker container targets) without polluting global `PATH`.
 - **One Self-Contained Native Binary**: runs as a desktop WebView GUI, terminal pseudographic console (`--console` / `--tui`), foreground HTTP server (`--server`), or detached daemon (`--daemon` / `-d`) with an in-process [Dexus](https://github.com/quardexus/dexus) engine.
 - **Local-First Security & P2P Sharing**: loopback-only by default, OS key-store sealed secrets (Windows Credential Manager, macOS Keychain, Linux Secret Service), encrypted secret transfer files, mandatory Ed25519 package signatures, and peer-to-peer `.qbox` catalog sharing.
 
@@ -81,7 +81,7 @@ Every installed application is an Ed25519-signed `.qbox` archive containing a `m
 
 ```json
 {
-  "format_version": "2.0",
+  "format_version": "1.0",
   "name": "example-app",
   "version": "1.0.0",
   "display_name": "Example App",
@@ -154,7 +154,7 @@ See [MCP Module Development](docs/mcp-module-development.md) and [API Reference]
 │   ├── appbuild/         # Immutable candidate staging and multi-stack build pipelines
 │   ├── appbus/           # Capability registry, permissions, grants, approvals, receipts
 │   ├── appcontract/      # Package manifest and capability contract validators
-│   ├── config/           # Persistent multidex.json configuration and migrations
+│   ├── config/           # Persistent settings configuration and migrations
 │   ├── qboxstore/         # Local package archive, release channels and peer sharing
 │   ├── inference/        # Direct LLM, CLI agent, and built-in Bonsai/WaveCut adapters
 │   ├── installer/        # Signed .qbox extraction, verification, and activation

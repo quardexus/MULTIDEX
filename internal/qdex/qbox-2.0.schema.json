@@ -410,7 +410,7 @@
             "type": "string",
             "maxLength": 8192
           },
-          "maxItems": 256,
+          "maxItems": 255,
           "minItems": 0
         },
         "cwd": {
@@ -737,7 +737,7 @@
           "items": {
             "$ref": "#/$defs/artifact"
           },
-          "maxItems": 10000,
+          "maxItems": 4096,
           "minItems": 1
         },
         "launches": {

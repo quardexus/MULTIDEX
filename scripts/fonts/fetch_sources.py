@@ -26,15 +26,22 @@ for family in ['exo2', 'inter', 'orbitron', 'rajdhani', 'changa', 'anekbangla', 
     SOURCES[f'{family}-OFL.txt'] = f'{family}/OFL.txt'
 
 
-def fetch(item):
+def fetch(item, expected_sha=None):
     name, relative = item
     url = BASE + urllib.parse.quote(relative)
     target = CACHE / name
     if not target.exists():
         with urllib.request.urlopen(url, timeout=90) as response:
             data = response.read()
-        target.write_bytes(data)
+        digest = hashlib.sha256(data).hexdigest()
+        if expected_sha and digest != expected_sha:
+            raise SystemExit(f'Checksum mismatch for {name}: got {digest}, expected {expected_sha}')
+        tmp = target.with_name(f'.{name}.tmp')
+        tmp.write_bytes(data)
+        tmp.replace(target)
     digest = hashlib.sha256(target.read_bytes()).hexdigest()
+    if expected_sha and digest != expected_sha:
+        raise SystemExit(f'Checksum mismatch for {name}: got {digest}, expected {expected_sha}')
     print(name, target.stat().st_size, flush=True)
     return name, {'url': url, 'sha256': digest}
 
@@ -44,7 +51,7 @@ if __name__ == '__main__':
     manifest_file = Path(__file__).with_name('sources.json')
     expected = json.loads(manifest_file.read_text('utf-8')) if manifest_file.exists() else None
     with ThreadPoolExecutor(max_workers=4) as pool:
-        manifest = dict(pool.map(fetch, SOURCES.items()))
+        manifest = dict(pool.map(lambda item: fetch(item, (expected or {}).get(item[0], {}).get('sha256')), SOURCES.items()))
     # Original Orbitron/Rajdhani drawing masters are verified by exact SHA-256
     # from sources.json. Place them in .release-deps/font-sources or point
     # MULTIDEX_FONT_MASTERS_DIR to a directory holding the verified TTF masters.

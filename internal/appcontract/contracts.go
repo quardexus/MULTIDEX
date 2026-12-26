@@ -10,9 +10,10 @@ import (
 	"slices"
 )
 
-// Contracts is the manifest's api list. There is currently one Multidex
-// standard, so the runtime resolves exactly one declaration. The list reserves
-// separate complete declarations for future standards, not application releases.
+// Contracts is the manifest's api list. The runtime selects the newest
+// supported Multidex standard in the list (currently 1.1 over 1.0). The list
+// reserves separate complete declarations for future standards, not application
+// releases.
 type Contracts struct {
 	*Declaration
 }

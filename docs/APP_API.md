@@ -106,13 +106,14 @@ such as `providers` belong only in `uses`, not in package dependencies. See
 
 The manifest's `api` is a list of complete contracts, each identified by
 `version`, the version of the **Multidex standard** the application implements.
-It is independent of the package's top-level `version`. Currently only standard
-`1.0` exists: supply exactly one complete declaration with `version: "1.0"`.
-The shorthand `version: "1"` is also accepted and normalized in the validated
-working copy; signed source bytes are never rewritten. The list
-reserves separate contracts for future standards; it is not a list of tool or
-application release versions. Unsupported standards, duplicates and empty lists
-are rejected rather than merged or silently selected.
+It is independent of the package's top-level `version`. Supported standards are
+`1.0` and `1.1` (the shorthand `version: "1"` normalizes to `"1.0"` in the
+validated working copy; signed source bytes are never rewritten). Standard
+`1.1` adds the optional `console` contract for native terminal interfaces
+(`supported`, `mode: "native"`, `renderer: "pseudographic" | "plain"`,
+`endpoint`, and `features`). If a list contains both `1.0` and `1.1`, the
+runtime selects `1.1`. Unsupported standards, duplicate versions and empty lists
+are rejected rather than merged.
 
 Supply the runtime-appropriate transport explicitly, including `http_base` for
 HTTP. The host validates declarations and published compatibility; it does not

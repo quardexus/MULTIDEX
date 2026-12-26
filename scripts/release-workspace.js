@@ -64,8 +64,12 @@ function resolveReleaseGoWork(
       && path.resolve(env.RELEASE_GOWORK) !== path.resolve(prepared)) {
     throw new Error('publishing requires the prepared .release-deps/go.work workspace');
   }
+  if (!requirePrepared && env.GOWORK === 'off') {
+    return 'off';
+  }
   const candidates = (requirePrepared ? [prepared] : [
     env.RELEASE_GOWORK,
+    env.GOWORK,
     prepared,
     path.resolve(appRoot, '..', 'go.work'),
   ]).filter(value => value && value !== 'off').map(value => path.resolve(value));

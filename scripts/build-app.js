@@ -10,7 +10,7 @@ const {
   assertWindowsAppExecutable,
   resolveHostReleaseTarget,
 } = require('./release-platform');
-const { assertDexusModuleVersionParity } = require('./release-metadata');
+const { appVersionLdflag, assertDexusModuleVersionParity } = require('./release-metadata');
 const { clearWindowsAppResources, stampWindowsAppResources } = require('./windows-app-resource');
 const { prepareBuiltinEngine } = require('./builtin-engine');
 const { prepareWebAssets } = require('./web-assets');
@@ -44,13 +44,19 @@ const requirePrepared = process.argv.includes('--require-prepared-dependencies')
 const releaseDependencies = requirePrepared
   ? loadReleaseDependencyIdentity(appRoot, { allowSiblingFallback: false })
   : undefined;
+const releaseGoWork = resolveReleaseGoWork(appRoot, process.env, { requirePrepared });
+const siblingDexusUsed = releaseGoWork !== 'off'
+  && path.resolve(path.dirname(releaseGoWork)) === path.resolve(appRoot, '..');
 const embeddedDexusVersion = assertDexusModuleVersionParity(
   path.join(appRoot, 'go.mod'),
-  releaseDependencies ? path.join(releaseDependencies.dexus.checkout, 'version.json') : undefined,
+  releaseDependencies
+    ? path.join(releaseDependencies.dexus.checkout, 'version.json')
+    : (siblingDexusUsed ? undefined : null),
 );
 const securityLdflags = trustedBuildLdflags({ keys: trustedKeys, dexusVersion: embeddedDexusVersion });
-const effectiveLdflags = [ldflags, target.appLdflags, securityLdflags].filter(Boolean).join(' ');
-const releaseGoWork = resolveReleaseGoWork(appRoot, process.env, { requirePrepared });
+const hasVersionLdflag = /github\.com\/quardexus\/multidex\/internal\/config\.AppVersion=/.test(ldflags);
+const versionLdflag = hasVersionLdflag ? '' : appVersionLdflag(path.join(appRoot, 'internal', 'config', 'version.go'), version);
+const effectiveLdflags = [ldflags, versionLdflag, target.appLdflags, securityLdflags].filter(Boolean).join(' ');
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'multidex-app-build-'));
 const tempOutput = path.join(tempDir, path.basename(output));
 let engine, failure;
@@ -58,7 +64,7 @@ try {
   engine = prepareBuiltinEngine({
     appRoot,
     disabled: process.argv.includes('--no-builtin-engine'),
-    required: process.argv.includes('--require-builtin-engine'),
+    required: process.argv.includes('--require-builtin-engine') || Boolean(String(process.env.BONSAI_DIST || '').trim() && !process.argv.includes('--no-builtin-engine')),
     releaseDependencies,
   });
   const webAssets = prepareWebAssets(appRoot, releaseGoWork);
@@ -75,19 +81,29 @@ try {
     const stamped = stampWindowsAppResources({ appRoot, version, target });
     console.log(`Windows icon and version resources: ${stamped.label}`);
   }
-  const args = ['build', '-buildvcs=false'];
+  const args = ['build', '-buildvcs=false', '-trimpath'];
   if (tags) args.push('-tags', tags);
   if (effectiveLdflags) args.push(`-ldflags=${effectiveLdflags}`);
   args.push('-o', tempOutput, './cmd/app');
+  const buildEnv = { ...process.env, GOWORK: releaseGoWork, GOOS: target.goos, GOARCH: target.goarch };
+  delete buildEnv.UPDATE_SIGNING_KEY;
+  delete buildEnv.AUTHOR_SIGNING_KEY;
   execFileSync('go', args, {
     cwd: appRoot,
-    env: { ...process.env, GOWORK: releaseGoWork, GOOS: target.goos, GOARCH: target.goarch },
+    env: buildEnv,
     stdio: 'inherit',
   });
   assertWindowsAppExecutable(tempOutput, target, { version });
   if (engine.embedded) assertEmbeddedEngineArtifact(tempOutput, engine);
   fs.mkdirSync(path.dirname(output), { recursive: true });
-  fs.copyFileSync(tempOutput, output);
+  const stagedOutput = `${output}.tmp-${process.pid}`;
+  try {
+    fs.copyFileSync(tempOutput, stagedOutput);
+    fs.renameSync(stagedOutput, output);
+  } catch (copyError) {
+    fs.rmSync(stagedOutput, { force: true });
+    throw copyError;
+  }
   console.log(`Built: ${output}`);
 } catch (error) {
   failure = error;

@@ -84,7 +84,3 @@ I/O. Runtime does not invoke an external Git process or contact a remote.
 The repository is managed exclusively by Multidex: external `git gc`, packing,
 alternates or configuration changes are unsupported and rejected explicitly.
 Do not run manual repository maintenance on a live portable store.
-
-Tests include real developer-side `git fsck`, byte-exact migration, all artifact
-states, failure/retry/rollback, concurrent branches, OS lock recovery, source
-corruption, retained package identity, native repair and unchanged-file reuse.
