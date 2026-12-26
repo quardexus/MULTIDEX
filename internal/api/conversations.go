@@ -218,7 +218,7 @@ func (s *Server) handleConversationList(w http.ResponseWriter, r *http.Request) 
 	for _, session := range page.Sessions {
 		shown = append(shown, session.ID)
 	}
-	s.conversations.LearnThinking(shown)
+	s.conversations.Shown(shown)
 	jsonOK(w, map[string]interface{}{"sessions": page.Sessions, "total": page.Total, "next_cursor": page.NextCursor, "presentation": presentation, "default_instance_id": defaultInstance})
 }
 

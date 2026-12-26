@@ -204,11 +204,10 @@ func (c *callThinking) stopping() bool {
 	return c.closed
 }
 
-func (c *callThinking) close() {
+func (c *callThinking) stop() {
 	c.mu.Lock()
 	c.closed = true
 	c.mu.Unlock()
-	c.running.Wait()
 }
 
 // readThinking checks and lists the directory once: for every single call that

@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -126,7 +127,9 @@ type Service struct {
 	// purges their owned files after readiness.
 	deletedAtStartup        map[string]bool
 	deletionMaintenanceDone chan struct{}
-	earlier                 earlierThinking
+	earlier                 conversationQueue
+	ahead                   conversationQueue
+	openings                atomic.Int32   // first openings under way; reading ahead gives way
 	behind                  sync.WaitGroup // files that only speed up the next start
 	purgeLocks              sync.Map       // root ID -> *sync.Mutex, independent from admission
 	purgeRunning            sync.WaitGroup
@@ -192,7 +195,7 @@ func New(deps Deps) (*Service, error) {
 		cancel()
 		return nil, err
 	}
-	s := &Service{sessions: map[string]*conversation{}, deleted: deleted, store: store, archive: archive, deps: deps, ctx: ctx, cancel: cancel, workers: newWorkerRuntime(), memory: memory, approvals: approvals,
+	s := &Service{ahead: conversationQueue{again: readAheadAgain}, sessions: map[string]*conversation{}, deleted: deleted, store: store, archive: archive, deps: deps, ctx: ctx, cancel: cancel, workers: newWorkerRuntime(), memory: memory, approvals: approvals,
 		nativeRoot: filepath.Clean(deps.NativeWorkspaceRoot), nativeImports: newNativeImportRuntime(),
 		internalOpening: map[string]chan struct{}{}, internalOpenErrors: map[string]string{}, openedInternal: map[string]internalIndexEntry{}}
 	if deps.NativeWorkspaceRoot == "" {
@@ -696,6 +699,11 @@ func (s *Service) Get(id string, before uint64, limit int) (Snapshot, error) {
 	conv, err := s.lookup(id)
 	if err != nil {
 		return Snapshot{}, err
+	}
+	if s.ahead.take(id) {
+		s.openings.Add(1)
+		defer s.openings.Add(-1)
+		s.readAhead(id, storeReadFanout)
 	}
 	s.ensureConversationRecovery(id)
 	s.load(conv)
@@ -1637,6 +1645,8 @@ func (s *Service) Close() {
 	// Cancel capability probes before waiting for admissions that own this
 	// context. The gate remains the durable-write barrier below.
 	s.cancel()
+	s.earlier.stop()
+	s.ahead.stop()
 	s.admissions.Lock()
 	s.mu.Lock()
 	first := !s.closed
@@ -1650,7 +1660,8 @@ func (s *Service) Close() {
 		_ = s.archive.Close()
 	}
 	s.admissions.Unlock()
-	s.earlier.close()
+	s.earlier.worker.Wait()
+	s.ahead.worker.Wait()
 	s.behind.Wait()
 	s.purgeRunning.Wait()
 	if s.deletionMaintenanceDone != nil {

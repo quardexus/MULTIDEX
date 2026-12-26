@@ -141,10 +141,11 @@ func (a *callArchive) Close() error {
 	}
 	done, err := a.maintenanceDone, a.closeErr
 	a.mu.Unlock()
+	a.thinking.stop()
 	if done != nil {
 		<-done
 	}
-	a.thinking.close()
+	a.thinking.running.Wait()
 	return err
 }
 

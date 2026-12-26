@@ -69,6 +69,7 @@ type diskStore struct {
 	remove        func(string) error
 	purgeStep     func(string, string) error // tests only, before a rooted removal
 	purgeValidate func(string) error         // tests only, before legacy history validation
+	warmed        func(string)               // tests only, after a file was read ahead
 	// Worker job records opened, so tests can bound what startup reads.
 	workerReads atomic.Int64
 	// The worker journal root exists, so saves skip creating and stamping it.
@@ -86,8 +87,10 @@ type diskStore struct {
 
 // forEachIndex runs work for every index on at most storeReadFanout
 // goroutines. Callers store results by index, so ordering is unaffected.
-func forEachIndex(count int, work func(int)) {
-	readers := min(storeReadFanout, count)
+func forEachIndex(count int, work func(int)) { forEachIndexOf(storeReadFanout, count, work) }
+
+func forEachIndexOf(readers, count int, work func(int)) {
+	readers = min(readers, count)
 	if readers <= 1 {
 		for index := 0; index < count; index++ {
 			work(index)
