@@ -173,7 +173,16 @@ export function createPackageSaver(env = window) {
         }
       }
       if (exportURL) response = await env.fetch(exportURL, {cache: 'no-store'});
-      if (!response?.ok) throw fail('response_failed');
+      if (!response?.ok) {
+        const error = fail('response_failed');
+        if (exportURL && response?.headers?.get?.('content-type')?.includes('application/json')) {
+          try {
+            const reason = (await response.json())?.error;
+            if (typeof reason === 'string' && reason.trim()) error.message = reason.trim().slice(0, 512);
+          } catch { /* Preserve a generic error on a broken refusal. */ }
+        }
+        throw error;
+      }
       const rawSize = response.headers.get('X-Multidex-Package-Size');
       const expectedBytes = /^\d+$/.test(rawSize || '') ? Number(rawSize) : NaN;
       const digest = response.headers.get('X-Multidex-Package-SHA256');

@@ -30,6 +30,7 @@ export const eventWindowID = createRequestID();
 
 
 let _es = null;
+let _connectedOnce = false;
 let nativeEventWindowID = '';
 // Native identity comes from the trusted host binding, before opening this
 // document's first SSE. The backend derives and enforces the module scope.
@@ -112,9 +113,12 @@ function ensureEventSource() {
     _es.addEventListener(name, (e) => {
       let payload;
       try { payload = JSON.parse(e.data); } catch (_) { return; }
+      // A listener added after the first connection must still recognize a reconnect.
+      const initial = name === 'connected' && !_connectedOnce;
+      if (name === 'connected') _connectedOnce = true;
       // A listener may fail or unsubscribe itself; the others still hear.
       for (const handler of [...(_handlers[name] || [])]) {
-        try { handler({ payload }); } catch (error) { console.error(error); }
+        try { handler(name === 'connected' ? { payload, initial } : { payload }); } catch (error) { console.error(error); }
       }
     });
   });

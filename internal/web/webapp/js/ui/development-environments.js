@@ -113,13 +113,15 @@ export async function loadDevelopmentEnvironments() {
       if (disposed || request !== generation) return;
       recovered.forEach((result, index) => {
         const [key, item] = batch[index], operation = result.status === 'fulfilled' && result.value;
-        if (result.status === 'rejected' && result.reason?.status === 404 && uncertain.get(key) === item) {
+        // A lookup by request_id may race the original write. Only a missing
+        // operation with an already assigned id settles a cancellation.
+        if (item.operation_id && result.status === 'rejected' && result.reason?.status === 404 && uncertain.get(key) === item) {
           uncertain.delete(key);
           missingRequest = true;
           actionError ||= result.reason.message || text('unavailable', 'Development environments are unavailable');
           return;
         }
-        if (operation?.id && operation.request_id === item.request_id && (!item.operation_id || operation.id === item.operation_id)) {
+        if (operation?.id && operation.request_id === item.request_id && (item.operation_id ? operation.id === item.operation_id : !operation.origin || operation.origin === 'settings')) {
           catalog.operations = [...catalog.operations.filter(existing => existing.id !== operation.id), operation];
           uncertain.delete(key);
         }

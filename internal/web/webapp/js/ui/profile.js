@@ -4031,8 +4031,8 @@ export function initProfile() {
   listen('profile_changed', ({ payload }) => applyProfileEvent(payload));
   listen('profile_oauth_update', ({ payload }) => applyOAuthEvent(payload));
   listen('publisher_attestation', ({ payload }) => applyPublisherEvent(payload));
-  listen('connected', () => {
-    // The initial connection may precede registration of this listener.
+  listen('connected', ({initial} = {}) => {
+    if (initial) return; // boot already loads the profile
     const now = Date.now();
     if (now - lastReconnectSyncAt < RECONNECT_SYNC_COOLDOWN_MS) return;
     lastReconnectSyncAt = now;
