@@ -382,7 +382,11 @@ func (s *Service) runTools(ctx context.Context, conv *conversation, run *activeT
 			// restart. The obsolete finalization disappears only after success.
 			run.quotaLoop.FinalCode, run.quotaLoop.FinalDetail = savedLoop.FinalCode, savedLoop.FinalDetail
 		}
-		result, err := s.generate(callContext, conv, run, attempt, system, messages, true)
+		dispatch := messages
+		if recoverTools && corrections > 0 && !run.pause.asked && run.quotaResume == nil {
+			dispatch = withFormatRepair(conv, run, messages)
+		}
+		result, err := s.generate(callContext, conv, run, attempt, system, dispatch, true)
 		inputs := newRunInputs(conv, run, inputMark)
 		if len(inputs) > 0 {
 			planReview.userInput()
@@ -413,6 +417,9 @@ func (s *Service) runTools(ctx context.Context, conv *conversation, run *activeT
 			continue
 		}
 		automaticAttempted = false
+		if recoverTools && err == nil && result.FinishReason == "stop" {
+			result.Text = trimProviderToolTrailer(result.Text)
+		}
 		request, parseErr := parseToolReplyForTurn(result.Text, turn.Mode, conv, run)
 		truncatedCall := recoverTools && err == nil && (result.FinishReason == "length" || result.FinishReason == "max_tokens") && (request != nil || parseErr != nil || possibleToolReply(result.Text))
 		if truncatedCall {
@@ -552,7 +559,9 @@ func (s *Service) runTools(ctx context.Context, conv *conversation, run *activeT
 				if err := s.rejectToolStep(ctx, conv, run, &step, toolReplyFailure(code, rejected)); err != nil {
 					return result, err
 				}
-				messages = appendToolObservation(messages, step, "The rejected call was not executed. Correct it or choose another way to complete the user's request.")
+				if !formatRejection(step) {
+					messages = appendToolObservation(messages, step, "The rejected call was not executed. Correct it or choose another way to complete the user's request.")
+				}
 				actions++
 				if code == "tool_no_progress" {
 					if readRetries >= 2 {
@@ -566,7 +575,13 @@ func (s *Service) runTools(ctx context.Context, conv *conversation, run *activeT
 					continue
 				}
 				corrections++
-				if corrections >= 3 {
+				if formatRejection(step) {
+					// Different attempts can still make progress. Stop a repeating
+					// loop without spending the rest of the task on identical replies.
+					if corrections >= 3 && repeatedFormatFailure(conv, run) {
+						return exhausted(code, "Repeated invalid tool format. These attempts executed nothing.")
+					}
+				} else if corrections >= 3 {
 					return exhausted(code, rejected.Error())
 				}
 				continue
@@ -667,6 +682,11 @@ func (s *Service) runTools(ctx context.Context, conv *conversation, run *activeT
 				progressNotice = readNotice
 			} else if response.OK {
 				readRetries = 0
+			}
+		}
+		if recoverTools && checklistMilestone(step) {
+			if plan := taskPlanForRun(conv, run, turn.Mode); plan == nil || !plan.Active {
+				progressNotice = strings.TrimSpace(progressNotice + " Start the visible checklist with plan.update now. projects.plan selects the build stack only.")
 			}
 		}
 		if hint := s.lessonCandidateNotice(conv, step); hint != "" {

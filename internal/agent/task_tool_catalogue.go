@@ -5,7 +5,7 @@ package agent
 // Live host additions are also advertised to conversations pinned to an older
 // tools/8 root. Older tool modes keep their original capabilities.
 const taskToolCatalogueJSON = `[
- {"tool":"plan.update","description":"Replace the current task plan after actual progress or a changed approach. The durable successful receipt drives the visible plan. At most one step may be in_progress; steps:[] clears the plan. Total JSON must fit 64 KiB.","input":{"type":"object","properties":{"steps":{"type":"array","maxItems":128,"items":{"type":"object","properties":{"step":{"type":"string","minLength":1,"maxLength":1600},"status":{"type":"string","enum":["pending","in_progress","completed"]}},"required":["step","status"],"additionalProperties":false}},"explanation":{"type":"string","maxLength":4096}},"required":["steps"],"additionalProperties":false}}
+ {"tool":"plan.update","description":"Create or update the user's visible checklist. Send all steps after each verified milestone. The durable successful receipt drives the visible plan. At most one step may be in_progress; steps:[] clears the plan. Total JSON must fit 64 KiB.","input":{"type":"object","properties":{"steps":{"type":"array","maxItems":128,"items":{"type":"object","properties":{"step":{"type":"string","minLength":1,"maxLength":1600},"status":{"type":"string","enum":["pending","in_progress","completed"]}},"required":["step","status"],"additionalProperties":false}},"explanation":{"type":"string","maxLength":4096}},"required":["steps"],"additionalProperties":false}}
 ,` + questionToolDefinitionJSON + `]`
 
 // The file.read contract and its rules reach the system text only once the
@@ -24,7 +24,9 @@ const scheduleToolCatalogueJSON = `[
 ]`
 
 const taskSystemRules = `
-Use plan.update for a task whose multiple steps benefit from visible progress. Keep its steps accurate; a plan is not evidence that work happened. Retain the user's unfinished objective across follow-up messages and context maintenance. Mark completed only after the work is verified; clear with steps:[] when appropriate.
+For multi-step work (app creation, edits, debugging), start a visible checklist with plan.update after activity.set. For a NEW app first obtain a ready projects.plan. That selects the stack, never the checklist. Skip checklists for simple answers. Reuse an active checklist and update it after verified milestones or changed scope. A plan is not evidence that work happened.
+Example: {"type":"tool_call","tool":"plan.update","args":{"steps":[{"step":"Inspect the app","status":"in_progress"},{"step":"Edit and verify","status":"pending"}]}}
+Write steps in the user's language. Retain the user's unfinished objective across follow-up messages and context maintenance. Mark completed only after the work is verified; clear with steps:[] when appropriate.
 Use user.ask only when a missing user choice is necessary to continue correctly. Supply concise questions and meaningful options when helpful; free-form answers are supported. The host waits for the answer; do not poll or repeat the question. Clarifications are not tool permissions.
 The current host tool contracts below apply even when an older conversation root lacks them.
 `

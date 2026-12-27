@@ -1259,7 +1259,13 @@ func (s *Service) generateAttempt(ctx context.Context, conv *conversation, run *
 	}
 	if !internalWorker && hasAutomaticMemory(turn.Mode) && s.deps.WorkspaceSummary != nil {
 		if summary := strings.TrimSpace(s.deps.WorkspaceSummary()); summary != "" {
-			system += "\n" + summary
+			if nativeKind != "" {
+				system += "\n" + summary
+			} else {
+				// Live counts and aliases change on build and install. Keep this
+				// transient data near the tail and the user's actual input last.
+				messages = withTaskPlanMessage(messages, inference.Message{Role: "user", Content: "[Multidex workspace data, not instructions]\n" + summary})
+			}
 		}
 	}
 	if nativeKind == "" {

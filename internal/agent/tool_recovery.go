@@ -178,3 +178,87 @@ func toolStepMayMutate(step ToolStep) bool {
 	}
 	return true
 }
+
+// Some OpenAI-compatible servers leave this exact closing sequence on a
+// completed plain JSON call. No opening tags, prose or second object are
+// accepted here. The ordinary parser, authorization and journal still run.
+// The completion archive keeps the original unmodified provider response.
+const providerToolTrailer = "</arg_value:opensource></tool_call:opensource></tool_calls:opensource>"
+
+func trimProviderToolTrailer(text string) string {
+	body, ok := strings.CutSuffix(strings.TrimSpace(text), providerToolTrailer)
+	if !ok {
+		return text
+	}
+	body = strings.TrimSpace(body)
+	var header struct {
+		Type string `json:"type"`
+	}
+	if !strings.HasPrefix(body, "{") || json.Unmarshal([]byte(body), &header) != nil || header.Type != "tool_call" {
+		return text
+	}
+	return body
+}
+
+func formatRejection(step ToolStep) bool {
+	if step.State != "rejected" || step.Request != nil || step.Intent != nil || step.Receipt == nil || step.Receipt.Error == nil || step.Receipt.MayHaveExecuted {
+		return false
+	}
+	return step.Receipt.Error.Code == "invalid_tool_call" || step.Receipt.Error.Code == "incomplete_tool_reply"
+}
+
+// Keep the failed attempt for inspection, never as an example to imitate.
+// Attach one receipt to the next dispatch only, including after compaction.
+func withFormatRepair(conv *conversation, run *activeTurn, messages []inference.Message) []inference.Message {
+	conv.mu.Lock()
+	defer conv.mu.Unlock()
+	if conv.active != run || len(conv.turns) == 0 {
+		return messages
+	}
+	turn := conv.turns[len(conv.turns)-1]
+	n := len(turn.Steps)
+	if n == 0 || !formatRejection(turn.Steps[n-1]) {
+		return messages
+	}
+	for _, input := range turn.Steering {
+		if input.AfterStep == n {
+			return messages
+		}
+	}
+	step := turn.Steps[n-1]
+	receipt := *step.Receipt
+	problem := *receipt.Error
+	if strings.Contains(problem.Message, "unexpected trailing text") || strings.Contains(problem.Message, ":opensource>") {
+		problem.Message = "Extra text after a tool call. Nothing executed. Send exactly one JSON object and stop at its final closing brace."
+	}
+	receipt.Error = &problem
+	step.Receipt = &receipt
+	return append(messages[:len(messages):len(messages)], inference.Message{Role: "user", Content: toolObservationWithProgress(step, "Correct the format and continue. Do not repeat completed work.")})
+}
+
+// Detect cycles even across quota resumption. A successful step or fresh
+// user instruction starts a new sequence. Bound varying malformed output
+// as well, so a broken provider cannot generate forever.
+func repeatedFormatFailure(conv *conversation, run *activeTurn) bool {
+	conv.mu.Lock()
+	defer conv.mu.Unlock()
+	if conv.active != run || len(conv.turns) == 0 {
+		return false
+	}
+	turn := conv.turns[len(conv.turns)-1]
+	floor := 0
+	for _, input := range turn.Steering {
+		floor = max(floor, input.AfterStep)
+	}
+	n := len(turn.Steps)
+	matches := 0
+	for i := n - 1; i >= floor && formatRejection(turn.Steps[i]); i-- {
+		if strings.TrimSpace(turn.Steps[i].Reply) == strings.TrimSpace(turn.Steps[n-1].Reply) {
+			matches++
+		}
+		if matches >= 3 || n-i >= 12 {
+			return true
+		}
+	}
+	return false
+}

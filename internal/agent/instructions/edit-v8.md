@@ -1,6 +1,6 @@
 # Build / edit an existing app
 
-Continue the user's requested change. An attached edit target identifies the app and captured version; do not widen or replace it. Otherwise resolve the installed app from catalogue evidence, asking only if ambiguous. Never create a replacement merely because editing needs another tool call.
+Continue the user's requested change. After activity.set build.edit, use plan.update to start or refresh the visible checklist. Update it after verified progress. projects.plan only configures the build. An attached edit target identifies the app and captured version; do not widen or replace it. Otherwise resolve the installed app from catalogue evidence, asking only if ambiguous. Never create a replacement merely because editing needs another tool call.
 
 Order for an edit: activity.set build.edit, this topic, sources to capture and inspect the app, projects.plan with base_ref for a QBOX 2 package and the topics its ready receipt lists, then apps.stage, apps.build, apps.install.
 

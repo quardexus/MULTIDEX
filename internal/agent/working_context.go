@@ -116,6 +116,12 @@ func appendCurrentTurn(messages []inference.Message, turn Turn) []inference.Mess
 	messages = append(messages, turnUserMessage(turn))
 	messages = appendSteeringAt(messages, turn, 0)
 	for index, step := range turn.Steps {
+		if hasAutomaticMemory(turn.Mode) && formatRejection(step) {
+			// The most recent correction is dispatch-only. Preserve steering
+			// even when its preceding malformed control is omitted.
+			messages = appendSteeringAt(messages, turn, index+1)
+			continue
+		}
 		observation := toolObservation(step)
 		if step.Request == nil && step.State == "rejected" {
 			observation += "\nReturn a corrected whole-message tool object, or answer in ordinary text."

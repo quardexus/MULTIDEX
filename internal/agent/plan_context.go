@@ -111,3 +111,22 @@ func makeTaskPlanContext(plan *Plan) *taskPlanContext {
 	result.Reminder = inference.Message{Role: "user", Content: taskPlanContextPrefix + taskPlanReminderGuidance + string(raw)}
 	return result
 }
+
+// A stack choice may pause and resume on projects.status in another turn.
+// Never ask for a checklist before that choice, on failure or for simple chat.
+func checklistMilestone(step ToolStep) bool {
+	if step.Request == nil || step.Receipt == nil || !step.Receipt.OK || step.Receipt.MayHaveExecuted || step.State != "completed" {
+		return false
+	}
+	var value struct {
+		Mode  string `json:"mode"`
+		State string `json:"state"`
+	}
+	switch step.Request.Name {
+	case "activity.set":
+		return json.Unmarshal(step.Receipt.Result, &value) == nil && value.Mode == "build.edit"
+	case "projects.plan", "projects.configure", "projects.status":
+		return json.Unmarshal(step.Receipt.Result, &value) == nil && value.State == "ready"
+	}
+	return false
+}
