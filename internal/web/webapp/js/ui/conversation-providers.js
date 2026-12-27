@@ -120,8 +120,8 @@ function builtinVariantView(status, variantID, follow) {
     case 'downloading': return busy(!pct(current) && !(current.loaded_bytes > 0)
       ? t('agent.checking_cache') : `${t('agent.downloading')} ${pct(current)}%`, pct(current), {stopKind: 'download'});
     case 'queued': case 'loading': case 'recovering': return busy(`${t(variant ? 'agent.builtin_loading' : 'agent.downloading')} ${pct(current)}%`, pct(current), {stopKind: variant ? 'engine' : 'download'});
-    case 'downloaded': return {...view, text: t('agent.load_model'), action: 'download'};
-    case 'error': return {...view, state: 'error', text: t(current.downloaded ? 'agent.builtin_retry_load' : 'agent.builtin_retry'), action: 'download'};
+    case 'downloaded': return {...view, text: t('agent.load_model'), action: variant ? 'load' : 'download'};
+    case 'error': return {...view, state: 'error', text: t(current.downloaded ? 'agent.builtin_retry_load' : 'agent.builtin_retry'), action: variant && current.downloaded ? 'load' : 'download'};
     default: return {...view, text: variant ? `${t('agent.download')}${variant.bytes > 0 ? ' (' + sizeGB(variant.bytes) + ')' : ''}` : t('agent.download_27b'), action: 'download'};
   }
 }
@@ -253,6 +253,7 @@ export function initConversationProviders({onIntent = () => {}, onChange = () =>
     void catalogs.load(entry.id, model).catch(() => {});
   }
   function close() {
+    if (list?.contains?.(document.activeElement)) display?.focus?.({ preventScroll: true });
     picker?.classList.remove('open'); list?.classList.add('hidden'); display?.setAttribute('aria-expanded', 'false');
   }
   // The provider in use stays in the list even when the user left it out.

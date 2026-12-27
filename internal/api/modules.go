@@ -3732,6 +3732,10 @@ func (s *Server) handleGetModuleConfig(w http.ResponseWriter, r *http.Request) {
 	payload["type"] = moduleType
 	payload["group_id"] = s.groups.Resolve(name, moduleType)
 	payload["groups"] = s.moduleGroupViews()
+	if s.moduleLineages != nil {
+		receipt, ok := s.moduleLineages.entry(name)
+		payload["managed"] = ok && !receipt.Tombstoned
+	}
 	jsonOK(w, payload)
 }
 
@@ -3746,6 +3750,7 @@ func (s *Server) handlePutModuleConfig(w http.ResponseWriter, r *http.Request) {
 		Type    string          `json:"type"`
 		GroupID string          `json:"group_id"`
 		Groups  json.RawMessage `json:"groups"`
+		Managed bool            `json:"managed"` // Read-only projection. Only the receipt below determines ownership.
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	decoder := json.NewDecoder(r.Body)

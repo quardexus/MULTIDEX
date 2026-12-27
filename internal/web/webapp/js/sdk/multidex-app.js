@@ -64,7 +64,7 @@
       // No idle heartbeat: an unused hidden document may expire. A subsequent
       // request or visibility change reauthenticates that same document.
       if (Date.now() - lastActivity < 25 * 60_000) void renewCredential();
-    }, Math.max(0, credentialExpiry() - Date.now() - 60_000));
+    }, Math.max(30_000, credentialExpiry() - Date.now() - 60_000));
   }
 
   function renewCredential() {
@@ -216,9 +216,23 @@
     new Headers(options.headers || undefined).forEach((value, name) => merged.set(name, value));
     merged.set('X-Multidex-App-Token', credential);
     lastActivity = Date.now();
-    if (resourceBase) input = input instanceof Request ? new Request(target.href, input) : target.href;
+    if (resourceBase) {
+      if (input instanceof Request) {
+        // Rebuild on the scoped URL without losing the body or duplicating a
+        // streaming upload. Chromium requires duplex for a ReadableStream.
+        const request = new Request(input, options);
+        input = new Request(target.href, {
+          method: request.method, headers: merged, body: request.body, signal: request.signal,
+          ...(request.body ? {duplex: 'half'} : {}), credentials: 'omit', redirect: request.redirect,
+          cache: request.cache, mode: request.mode, referrerPolicy: request.referrerPolicy,
+          integrity: request.integrity,
+        });
+        options = {};
+      } else input = target.href;
+    }
     const response = await rawFetch(input, {...options, headers: merged, credentials: 'omit'});
-    if (response.status === 401) { credentialRejected = true; void renewCredential(); }
+    if (response.status === 401 && (!target.pathname.startsWith(nativeRoot) && !target.pathname.startsWith(moduleRoot) ||
+        response.headers?.get('X-Multidex-Frame-Rejected') === '1')) { credentialRejected = true; void renewCredential(); }
     return response; // An application request is never replayed after auth failure.
   };
 
@@ -241,13 +255,14 @@
       }
       if (target.origin === launchURL.origin && isScopedPath(target.pathname)) {
         scopedXHR.add(this);
+        xhrRequests.get(this).moduleBackend = target.pathname.startsWith(nativeRoot) || target.pathname.startsWith(moduleRoot);
         if (resourceBase) url = target.href;
       }
     } catch (_) { /* XMLHttpRequest reports its own malformed URL error */ }
     if (!observedXHR.has(this) && this.addEventListener) {
       observedXHR.add(this);
       this.addEventListener('loadend', () => {
-        if (scopedXHR.has(this) && this.status === 401) { credentialRejected = true; void renewCredential(); }
+        if (scopedXHR.has(this) && this.status === 401 && (!xhrRequests.get(this)?.moduleBackend || this.getResponseHeader?.('X-Multidex-Frame-Rejected') === '1')) { credentialRejected = true; void renewCredential(); }
       });
     }
     return rawXHROpen.call(this, method, url, ...rest);
@@ -308,7 +323,8 @@
       credentials: 'same-origin',
     });
     if (response.ok && responseType === 'blob') return response.blob();
-    const payload = await response.json().catch(() => ({}));
+    if (response.status === 204) return {};
+    const payload = response.ok ? await response.json() : await response.json().catch(() => ({}));
     if (!response.ok) {
       return {ok: false, error: {code: 'transport_error', message: payload.error || `HTTP ${response.status}`, retryable: response.status >= 500}, transport_status: response.status};
     }
@@ -560,6 +576,35 @@
     return deliverCompletion(item, entry);
   }
 
+  // PollSession lets a holder advance past its claims. Keep the result
+  // locally until acknowledgement, independently of subsequent long polls.
+  // Calls of the same tool retain order, while status/cancel can run now.
+  const running = new Set(), byTool = new Map();
+  function dispatch(item) {
+    const id = item.request_id, tool = item.envelope?.payload?.tool;
+    if (running.has(id)) return;
+    running.add(id);
+    const run = async () => {
+      if (stopped || renewalRetired) return;
+      let attempts = 0;
+      while (!stopped && !renewalRetired) {
+        try {
+          if (await invoke(item)) return;
+        } catch {
+          // Only the saved bytes can be retried after an ambiguous write.
+          if (!pendingCompletions.has(id)) return;
+        }
+        if (++attempts > 1) await new Promise(resolve => setTimeout(resolve, Math.min(5000, attempts * 250)));
+      }
+    };
+    const job = (byTool.get(tool) || Promise.resolve()).then(run).finally(() => {
+      running.delete(id);
+      pendingCompletions.delete(id);
+      if (byTool.get(tool) === job) byTool.delete(tool);
+    });
+    byTool.set(tool, job);
+  }
+
   async function poll() {
     while (!stopped) {
       try {
@@ -569,36 +614,9 @@
           await new Promise(resolve => setTimeout(resolve, 1000));
           continue;
         }
-        const items = payload.items || [];
-        if (!items.length) {
-          // All earlier requests were already completed/acked (possibly the
-          // result reached the server but its HTTP response was lost).
-          cursor = Number(payload.cursor || cursor);
-          pendingCompletions.clear();
-          continue;
-        }
-        let shouldBackoff = false;
-        for (const item of items) {
-          // A batch can outlive its frame while an earlier handler awaits.
-          // Retirement/pagehide must not start another external effect.
-          if (stopped || renewalRetired) break;
-          const id = item.request_id;
-          const done = await invoke(item);
-          if (done) {
-            const seq = Number(item.seq || 0);
-            if (seq > cursor) cursor = seq;
-          } else {
-            const entry = pendingCompletions.get(id);
-            if (entry) {
-              entry.attempts = (entry.attempts || 0) + 1;
-              if (entry.attempts >= 2 || entry.replaced4xx) shouldBackoff = true;
-            }
-            break;
-          }
-        }
-        if (shouldBackoff && !stopped && !renewalRetired) {
-          await new Promise(resolve => setTimeout(resolve, 500));
-        }
+        if (stopped || renewalRetired) break;
+        for (const item of payload.items || []) dispatch(item);
+        cursor = Math.max(cursor, Number(payload.cursor || 0));
       } catch {
         if (needsRenewal() && !await renewCredential() && !credentialUsable()) break;
         await new Promise(resolve => setTimeout(resolve, 1000));

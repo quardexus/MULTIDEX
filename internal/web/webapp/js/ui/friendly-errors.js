@@ -1,6 +1,6 @@
 import { t } from '../i18n.js';
 
-const STORAGE_EXHAUSTED_RE = /no space available|no space left on device|not enough space|quotaexceeded|quota exceeded|\benospc\b|disk full/i;
+const STORAGE_EXHAUSTED_RE = /no space available|no space left on device|not enough space|quotaexceedederror|\benospc\b|disk full/i;
 const BUILTIN_STORAGE_HINT_RE = /shard_download_failed|\.gguf\b|filesystemsyncaccesshandle/i;
 const BUILTIN_DISCONNECTED_RE = /built-in engine (?:page disconnected|process exited)/i;
 const SHARD_NETWORK_RE = /failed to fetch|networkerror|network error|err_internet_disconnected|err_network|err_name_not_resolved|err_connection_|err_timed_out|typeerror:\s*load failed/i;
@@ -73,7 +73,7 @@ export function formatBuiltinFailure(variant, rawError, translate = t) {
 export function formatFriendlyError(error, translate = t) {
   const raw = extractErrorMessage(error);
   if (!raw) return '';
-  if (STORAGE_EXHAUSTED_RE.test(raw)) {
+  if (error?.name === 'QuotaExceededError' || STORAGE_EXHAUSTED_RE.test(raw)) {
     if (BUILTIN_STORAGE_HINT_RE.test(raw)) {
       return translate('agent.builtin_failure_storage', 'There is not enough storage for the model. Free space, then retry.');
     }

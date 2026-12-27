@@ -129,6 +129,11 @@ function buildConfigForm(cfg, windows = null) {
     buildArgsEditor(Array.isArray(cfg.args) ? cfg.args : []),
   ));
 
+  if (cfg.managed === true) {
+    for (const input of form.querySelectorAll('#cfg-command, #cfg-workdir, .cfg-argument-value')) input.readOnly = true;
+    for (const button of form.querySelectorAll('.cfg-args-editor button')) button.disabled = true;
+  }
+
   form.appendChild(buildLaunchSection(
     t('cfg.env', 'Environment'),
     t('cfg.env_desc', 'Visible variables passed only to this app. PORT is reserved and supplied by Dexus.'),

@@ -129,6 +129,11 @@ function renderSettings() {
     root.dataset.envInitialized = 'true';
   }
   // A late answer must not take away what is being typed.
+  const previousAuthor = root.querySelector('#agentAuthorName');
+  const authorDraft = previousAuthor && typeof previousAuthor.defaultValue === 'string' && !previousAuthor.readOnly && !previousAuthor.disabled &&
+    previousAuthor.value !== previousAuthor.defaultValue ? previousAuthor.value : null;
+  const authorFocused = previousAuthor && document.activeElement === previousAuthor;
+  const presetValue = root.querySelector('#agentPresetSelect')?.value;
   const form = openProviderForm(root);
   const focused = form?.contains(document.activeElement) ? document.activeElement : null;
   if (!form) disposePickers();
@@ -231,6 +236,7 @@ function renderSettings() {
     opt.textContent = preset.label;
     og.appendChild(opt);
   });
+  if (presetValue && PRESETS[Number(presetValue)]) presetSel.value = presetValue;
   presetPicker = createSelectPicker(presetSel, {label: t('agent.add_provider', 'Add provider')});
   provPanel.querySelector('#agentPresetAdd')?.addEventListener('click', () => {
     const preset = PRESETS[Number(presetSel.value)];
@@ -305,6 +311,14 @@ function renderSettings() {
 
   renderConversationMemorySettings(root);
   root.appendChild(idPanel);
+  const newAuthor = idPanel.querySelector('#agentAuthorName');
+  if (newAuthor && !newAuthor.disabled && !newAuthor.readOnly) {
+    if (authorDraft !== null) newAuthor.value = authorDraft;
+    if (authorFocused) {
+      newAuthor.focus({ preventScroll: true });
+      newAuthor.setSelectionRange?.(previousAuthor.selectionStart, previousAuthor.selectionEnd);
+    }
+  }
   const ctxPanel = document.createElement('div');
   ctxPanel.className = 'panel';
   ctxPanel.innerHTML = `
@@ -557,7 +571,10 @@ function showProviderForm(panel, cfg) {
   if (cfg.locked) form.querySelector('#apKey').focus({preventScroll: true});
 
   form.querySelector('#apCancel').addEventListener('click', () => { typePicker?.close(); form.classList.add('hidden'); });
-  form.querySelector('#apSave').addEventListener('click', async () => {
+  const saveProvider = form.querySelector('#apSave');
+  saveProvider.addEventListener('click', async () => {
+    if (saveProvider.disabled || !isCurrentForm()) return;
+    saveProvider.disabled = true;
     try {
       const maxTokensRaw = form.querySelector('#apMaxTokens').value.trim();
       const timeoutRaw = form.querySelector('#apTimeout').value.trim();
@@ -583,6 +600,7 @@ function showProviderForm(panel, cfg) {
         timeout_seconds: Math.round(timeoutMinutesValue * 60),
         extra_headers: parseHeadersInput(form.querySelector('#apHeaders').value),
       });
+      if (!isCurrentForm()) return;
       showToast(t('agent.provider_saved', 'Provider saved'), 'success');
       typePicker?.close();
       form.classList.add('hidden');
@@ -590,6 +608,7 @@ function showProviderForm(panel, cfg) {
       renderSettings();
 
     } catch (e) { showToast(formatFriendlyError(e, t), 'error'); }
+    finally { saveProvider.disabled = false; }
   });
 }
 

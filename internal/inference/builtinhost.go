@@ -4787,6 +4787,16 @@ const hostedEnginePage = `<!doctype html>
 <div id="s">starting…</div>
 <script type="module">
 const say = (m) => { document.getElementById('s').textContent = m; };
+// OPFS is best-effort by default. Only a window can request persistence.
+// Never gate worker readiness on the browser answering or granting it.
+async function retainModelCache() {
+  try {
+    const storage = navigator.storage;
+    if (typeof storage?.persist !== 'function' || await storage.persisted?.()) return;
+    await storage.persist();
+  } catch (_) { /* A restricted WebView can still use ordinary OPFS. */ }
+}
+void retainModelCache();
 // boot identifies the Multidex process that spawned this window; every
 // engine endpoint requires it, so a window orphaned by a dead parent gets
 // 410 from the next instance on the same fixed port instead of hijacking

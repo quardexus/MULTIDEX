@@ -345,6 +345,12 @@ static BOOL MDXSameFile(struct stat a, struct stat b) {
 }
 - (void)setPhase:(NSString *)phase transaction:(MDXPackageTransaction *)transaction {
   if (transaction->terminal) return;
+  // Choosing a destination is a user decision without a deadline.
+  if ([phase isEqualToString:@"choosing_destination"]) {
+    [transaction->timer setFireDate:[NSDate distantFuture]];
+  } else if ([transaction->phase isEqualToString:@"choosing_destination"]) {
+    [transaction->timer setFireDate:[NSDate dateWithTimeIntervalSinceNow:180]];
+  }
   [transaction->phase release]; transaction->phase = [phase copy];
   [self emit:transaction state:@"pending" code:nil];
 }

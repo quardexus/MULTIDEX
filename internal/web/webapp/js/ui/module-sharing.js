@@ -64,16 +64,11 @@ async function downloadModule(btn) {
   });
   btn.disabled = true;
   try {
-    const resp = await fetch(`/api/v1/sharing/export/${encodeURIComponent(name)}`, { cache: 'no-store' });
-    if (!resp.ok) {
-      const detail = await resp.json().catch(() => null);
-      throw new Error(detail?.error || `HTTP ${resp.status}`);
-    }
-    const dispo = resp.headers.get('Content-Disposition') || '';
-    const m = dispo.match(/filename="?([^";]+)"?/);
-    const suggested = ((m && m[1]) || `${name}.qbox`).replace(/\.qdex$/i, '.qbox');
-    const filename = /\.qbox$/i.test(suggested) ? suggested : `${suggested}.qbox`;
-    showResult(await savePackageResponse(resp, filename, { onState: feedback.onState }));
+    const version = btn.dataset.version;
+    const filename = version ? `${name}-${version}.qbox` : `${name}.qbox`;
+    showResult(await savePackageResponse(null, filename, {
+      exportURL: `/api/v1/sharing/export/${encodeURIComponent(name)}`, onState: feedback.onState,
+    }));
   } catch (err) {
     showToast(`${t(err.code === 'save_busy' ? 'package_save.busy' : 'package_save.failed')}: ${err.message}`, 'error');
   } finally {

@@ -1,6 +1,7 @@
 // A click is a request, not a saved-file receipt. Native messages are correlated
 // to one blob and retained until the native operation reaches a known outcome.
 const MAX_BYTES = 100 * 1024 * 1024;
+const MAX_CONTAINER_BYTES = 32 * 1024 ** 3 + 512 * 1024 ** 2;
 const NATIVE_WAIT_MS = 120000;
 const MAX_BROWSER_BLOBS = 4;
 
@@ -115,6 +116,10 @@ export function createPackageSaver(env = window) {
         return;
       }
       if (receipt.state === 'pending') {
+        env.clearTimeout(op.timer);
+        if (receipt.phase !== 'choosing_destination' && !op.unknown) {
+          op.timer = env.setTimeout(() => unknown('receipt_timeout'), NATIVE_WAIT_MS);
+        }
         publish({ state: op.unknown ? 'unknown' : 'pending', code: op.snapshot?.code || '', ...metadata });
         return;
       }
@@ -140,37 +145,71 @@ export function createPackageSaver(env = window) {
     return result;
   }
 
-  async function savePackageResponse(response, filename, { onState } = {}) {
+  async function savePackageResponse(response, filename, { onState, exportURL } = {}) {
     if (pending) throw fail('save_busy');
-    if (!response?.ok) throw fail('response_failed');
     if (typeof filename !== 'string' || filename.length > 180 || !/\.qbox$/i.test(filename) || /[\\/:\0\r\n]/.test(filename)) throw fail('filename_invalid');
-    const rawSize = response.headers.get('X-Multidex-Package-Size');
-    const expectedBytes = /^\d+$/.test(rawSize || '') ? Number(rawSize) : NaN;
-    const digest = response.headers.get('X-Multidex-Package-SHA256');
-    if (!Number.isSafeInteger(expectedBytes) || expectedBytes < 22 || expectedBytes > MAX_BYTES || !/^[a-f0-9]{64}$/.test(digest || '')) throw fail('package_metadata_invalid');
-    // Reserve before the asynchronous body read, preventing two overlapping
-    // clicks from racing past the single-operation guard.
+    const handler = nativeSaveHandler(env);
+    const picker = typeof env.showSaveFilePicker === 'function';
+    if (exportURL && !/^\/api\/v1\/sharing\/export\/[a-z0-9][a-z0-9-]*$/.test(exportURL) &&
+        !/^\/api\/v1\/modules\/[a-z0-9][a-z0-9-]*\/versions\/[a-zA-Z0-9_+.%~-]+\/download(?:\?channel=[a-zA-Z0-9._%-]+)?$/.test(exportURL)) throw fail('export_url_invalid');
     const reading = {};
     pending = reading;
-    let blob;
     try {
-      blob = await response.blob();
-      if (blob.size !== expectedBytes) throw fail('package_size_mismatch');
-      if (typeof env.showSaveFilePicker === 'function') {
+      if (exportURL && !picker && !handler) {
+        // Let the browser stream the attachment. A request is not a receipt.
+        const link = env.document.createElement('a');
+        link.href = exportURL; link.download = filename; link.click();
+        return { state: 'requested' };
+      }
+      let handle;
+      if (picker) {
         try {
-          const handle = await env.showSaveFilePicker({ suggestedName: filename,
+          // Keep user activation. The archive may take minutes to produce.
+          handle = await env.showSaveFilePicker({ suggestedName: filename,
             types: [{ description: 'QBOX', accept: { 'application/octet-stream': ['.qbox'] } }] });
-          const writable = await handle.createWritable();
-          try { await writable.write(blob); await writable.close(); }
-          catch (error) { try { await writable.abort?.(); } catch {} throw error; }
-          return { state: 'completed', bytes: blob.size };
         } catch (error) {
           if (error?.name === 'AbortError') return { state: 'cancelled' };
           throw error;
         }
       }
-      const handler = env.webkit?.messageHandlers?.mdxPackageSave;
-      if (handler && typeof handler.postMessage === 'function') return await nativeSave(handler, blob, filename, digest, onState);
+      if (exportURL) response = await env.fetch(exportURL, {cache: 'no-store'});
+      if (!response?.ok) throw fail('response_failed');
+      const rawSize = response.headers.get('X-Multidex-Package-Size');
+      const expectedBytes = /^\d+$/.test(rawSize || '') ? Number(rawSize) : NaN;
+      const digest = response.headers.get('X-Multidex-Package-SHA256');
+      const stream = handle && response.body?.getReader;
+      if (!Number.isSafeInteger(expectedBytes) || expectedBytes < 22 ||
+          expectedBytes > (stream ? MAX_CONTAINER_BYTES : MAX_BYTES) || !/^[a-f0-9]{64}$/.test(digest || '')) throw fail('package_metadata_invalid');
+      if (stream) {
+        const writable = await handle.createWritable();
+        let reader, bytes = 0;
+        try {
+          reader = response.body.getReader();
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            bytes += value.byteLength;
+            if (bytes > expectedBytes) throw fail('package_size_mismatch');
+            await writable.write(value);
+          }
+          if (bytes !== expectedBytes) throw fail('package_size_mismatch');
+          await writable.close();
+          return { state: 'completed', bytes };
+        } catch (error) {
+          try { await reader?.cancel(); } catch {}
+          try { await writable.abort(); } catch {}
+          throw error;
+        } finally { reader?.releaseLock?.(); }
+      }
+      const blob = await response.blob();
+      if (blob.size !== expectedBytes) throw fail('package_size_mismatch');
+      if (handle) {
+        const writable = await handle.createWritable();
+        try { await writable.write(blob); await writable.close(); }
+        catch (error) { try { await writable.abort?.(); } catch {} throw error; }
+        return { state: 'completed', bytes: blob.size };
+      }
+      if (handler) return await nativeSave(handler, blob, filename, digest, onState);
       if (browserBlobs.size >= MAX_BROWSER_BLOBS || browserBytes + blob.size > MAX_BYTES) throw fail('save_busy');
       const url = env.URL.createObjectURL(blob);
       const anchor = env.document.createElement('a');
@@ -178,8 +217,6 @@ export function createPackageSaver(env = window) {
       browserBlobs.set(url, blob.size); browserBytes += blob.size;
       try { anchor.click(); }
       catch (error) { browserBlobs.delete(url); browserBytes -= blob.size; release(url); throw error; }
-      // Browsers without a completion API retain bounded object URLs until
-      // pagehide. Neither a click nor elapsed time is a completed-file proof.
       return { state: 'requested' };
     } finally {
       if (pending === reading) pending = null;

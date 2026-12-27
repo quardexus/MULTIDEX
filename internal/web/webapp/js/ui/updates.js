@@ -27,6 +27,20 @@ let _announcedVersion = null;
 let _localVersion = null;
 let _targetVersion = null;
 let _progressEpoch = 0;
+let _hiddenProgress = false;
+function updateDismissLabel(downloading) {
+  const button = document.getElementById('updateSkip');
+  if (!button) return;
+  const key = downloading ? 'modal.cancel' : 'update.later';
+  if (button.dataset) button.dataset.i18n = key;
+  button.textContent = t(key, downloading ? 'Cancel' : 'Later');
+}
+
+function dismissUpdate() {
+  if (_modalMode === 'notes' || !_updating) return postponeUpdate();
+  _hiddenProgress = true;
+  hideUpdateModal();
+}
 let _statusRequest = 0;
 let _lastProgress = '';
 let _restartWatch = null;
@@ -45,7 +59,7 @@ export function initUpdates() {
   if (btn) btn.addEventListener('click', startUpdate);
 
   const close = document.getElementById('updateModalClose');
-  if (close) close.addEventListener('click', postponeUpdate);
+  if (close) close.addEventListener('click', dismissUpdate);
 
   const skip = document.getElementById('updateSkip');
   if (skip) skip.addEventListener('click', postponeUpdate);
@@ -57,7 +71,7 @@ export function initUpdates() {
   document.addEventListener?.('mdx:lang-changed', renderNotesView);
   document.getElementById('updateModal')?.addEventListener('keydown', event => {
     if (_modalMode !== 'notes') return;
-    if (event.key === 'Escape') { event.preventDefault(); void postponeUpdate(); }
+    if (event.key === 'Escape') { event.preventDefault(); void dismissUpdate(); }
     if (event.key === 'Tab') {
       const close = document.getElementById('updateModalClose');
       const notes = document.getElementById('updateNotes');
@@ -84,6 +98,7 @@ async function syncUpdateStatus() {
   try {
     const state = await api('GET', '/api/v1/update');
     if (request !== _statusRequest || epoch !== _progressEpoch || !state) return;
+    if (!_updating && !_lastProgress && ['error', 'cancelled'].includes(state.stage)) return;
     if (state.stage === 'idle') {
       // Reconnect can miss the final launching event while the server exits.
       if (_targetVersion && state.current === _targetVersion && state.current !== _localVersion) {
@@ -155,10 +170,12 @@ function onSelfUpdate(p) {
   const progress = JSON.stringify([p.stage, p.version, p.done, p.total, p.error]);
   if (progress === _lastProgress) return;
   _lastProgress = progress;
+  if (p.stage === 'error' || p.stage === 'cancelled') _hiddenProgress = false;
+  updateDismissLabel(p.stage === 'downloading');
   if (p.version) _targetVersion = p.version;
   if (p.stage !== 'error' && p.stage !== 'cancelled') {
     if (p.version) _announcedVersion = p.version;
-    document.getElementById('updateModal')?.classList.remove('hidden');
+    if (!_hiddenProgress) document.getElementById('updateModal')?.classList.remove('hidden');
     const message = document.getElementById('updateMessage');
     if (_modalMode !== 'notes' && message && p.version) message.textContent = `${t('update.new_version', 'New version available:')} v${p.version}`;
     const btn = document.getElementById('updateBtn');
@@ -482,6 +499,8 @@ async function startUpdate() {
   if (btn) { btn.disabled = true; btn.style.opacity = '0.6'; }
   if (btnText) btnText.textContent = t('update.updating', 'Updating...');
   _updating = true;
+  _hiddenProgress = false;
+  updateDismissLabel(true);
   _cancelling = false;
   _launching = false;
 

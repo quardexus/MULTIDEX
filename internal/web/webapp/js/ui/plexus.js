@@ -169,6 +169,8 @@ function draw(force = false) {
   if (!body || !settings?.allowed) return;
   const next = JSON.stringify([settings, status, [...expanded], Math.floor(Date.now() / 60000)]);
   if (!force && next === drawn) return;
+  const oldPort = body.querySelector?.('#plexusPort');
+  if (!force && oldPort && oldPort === document.activeElement && oldPort.value !== String(settings.port)) return;
   drawn = next;
   const focused = body.contains(document.activeElement) ? document.activeElement.dataset.focus : document.activeElement === document.body ? lastUsed : '';
   lastUsed = '';

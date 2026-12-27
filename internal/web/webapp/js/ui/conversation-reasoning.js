@@ -197,6 +197,8 @@ export function createConversationReasoning({api, t, visible, preserveLayout}) {
           const prefix = await schedule(() => reader.readPrefix(owner, entry.id, valid));
           if (!valid() || !prefix) return;
           if (prefix.unknown_tail) throw new Error(t('chat.result_changed'));
+          entry.stalled = entry.finished && !prefix.sealed && entry.prefix?.seq === prefix.seq
+            ? (entry.stalled || 0) + 1 : 0;
           entry.prefix = prefix; entry.checked = true; entry.nextProbeAt = Date.now() + 1000;
           if (prefix.sealed && prefix.fields.reasoning > 0 && prefix.fields.terminal > 0 && prefix.fields.terminal <= 4096) {
             const part = await schedule(() => reader.readWindow(owner, entry.id, prefix, 'terminal', 0, valid));
@@ -249,7 +251,7 @@ export function createConversationReasoning({api, t, visible, preserveLayout}) {
             entry.checked = false; entry.nextProbeAt = 0;
             queueMicrotask(() => { void sync(entry); });
           } else if (entry.error) later(entry, Math.max(1, entry.retryAt - Date.now()));
-          else if (!entry.prefix?.sealed) later(entry, 1000);
+          else if (!entry.prefix?.sealed && !(entry.finished && entry.stalled >= 3)) later(entry, 1000);
         }
       }
     }

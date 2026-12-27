@@ -277,10 +277,10 @@ export function createConversationWorkspace({composer, controls, api, t, route, 
     void fallbackRoute.setSelection(job?.fallback);
     form.classList.remove('hidden'); fields.text.focus({preventScroll:true});
   }
-  async function mutate(id, method, body) {
+  async function mutate(id, method, body, submitting = false) {
     if(readonly||busy)return;
     const owner=sessionID,token=++epoch;busy=true;loading=false;render();
-    try {await api(method,path(owner)+(id?'/'+encodeURIComponent(id):''),body);if(current(owner,token)){status='';form.classList.add('hidden');modelRoute.reset();fallbackRoute.reset();await refresh();}}
+    try {await api(method,path(owner)+(id?'/'+encodeURIComponent(id):''),body);if(current(owner,token)){status='';if(submitting){form.classList.add('hidden');modelRoute.reset();fallbackRoute.reset();}await refresh();}}
     catch(error){if(current(owner,token)){status=error.message||String(error);onError(status);}}
     finally{if(current(owner,token)){busy=false;render();}}
   }
@@ -292,7 +292,7 @@ export function createConversationWorkspace({composer, controls, api, t, route, 
     const body={...Object.fromEntries(Object.entries(fields).map(([key,field])=>[key,field.value])),...modelRoute.getSelection(),...timingPatch,fallback};
     if(editingJob?.exhausted&&Object.keys(timingPatch).length)body.enabled=true;
     if(!editing)body.id=draftID;
-    void mutate(editing,editing?'PUT':'POST',body);
+    void mutate(editing,editing?'PUT':'POST',body,true);
   });
   return {
     update(value, selectedID=value?.id||'') {

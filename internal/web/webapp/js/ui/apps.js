@@ -334,13 +334,15 @@ function updateInstallButton() {
 async function runInstallWorker() {
   installWorkerRunning = true;
   let installed = 0;
-  let failed = 0;
+  let failed = 0, cancelled = 0;
 
   try {
     while (installQueue.length > 0) {
       const file = installQueue.shift();
       updateInstallButton();
-      if (await installOnePackage(file)) installed++;
+      const result = await installOnePackage(file);
+      if (result === true) installed++;
+      else if (result === null) cancelled++;
       else failed++;
     }
   } finally {
@@ -350,12 +352,12 @@ async function runInstallWorker() {
     setButtonBusy(document.getElementById('btn-install-dex'), false);
   }
 
-  if (installed + failed > 1) {
+  if (installed + failed + cancelled > 1 && installed + failed > 0) {
     const total = installed + failed;
     const summary = failed > 0
       ? `Done: ${installed}/${total} installed, ${failed}/${total} failed`
       : `All ${total} packages installed`;
-    showToast(summary, failed > 0 ? 'warning' : 'success');
+    showToast(cancelled ? summary + ' · ' + t('modal.cancel', 'Cancel') + ': ' + cancelled : summary, failed > 0 ? 'warning' : 'success');
   }
   setTimeout(refreshAppsState, 600);
 }
@@ -370,7 +372,7 @@ async function uploadDexPackage(file, execution = null, providerOnly = false, ex
 	if (expectedProviderVersion) form.append('expected_provider_version', expectedProviderVersion);
   if (execution) { form.append('target', execution.target); form.append('expected_sha256', execution.expected_sha256); }
   const resp = await fetch(providerOnly ? '/api/v1/development/stacks/providers/import' : '/api/v1/modules/install', { method: 'POST', headers: csrfHeaders(), body: form });
-  const data = await resp.json().catch(() => ({}));
+  const data = resp.ok ? await resp.json() : await resp.json().catch(() => ({}));
   if (!resp.ok) {
     const error = new Error(data.error || `HTTP ${resp.status}`);
     error.status = resp.status;
@@ -394,12 +396,12 @@ async function installOnePackage(file, providerOnly = false) {
       break;
     } catch (error) {
 	  if (error?.status === 428 && error?.code === 'provider_update_required' && !expectedProviderVersion) {
-		if (!await confirmDialog({title:t('development.update_provider','Update stack provider'), message:`${error.details.provider_id}: ${error.details.current_version} → ${error.details.version}`, confirmLabel:t('update.update','Update'), cancelLabel:t('modal.cancel','Cancel'), destructive:false, icon:'update'})) { dismissInstalling(true); return false; }
+		if (!await confirmDialog({title:t('development.update_provider','Update stack provider'), message:`${error.details.provider_id}: ${error.details.current_version} → ${error.details.version}`, confirmLabel:t('update.update','Update'), cancelLabel:t('modal.cancel','Cancel'), destructive:false, icon:'update'})) { dismissInstalling(true); return null; }
 		expectedProviderVersion = error.details.current_version; continue;
 	  }
       if (error?.status === 428 && error?.code === 'execution_target_required' && !execution) {
         execution = await choosePackageExecution(error.details);
-        if (!execution) { dismissInstalling(true); return false; }
+        if (!execution) { dismissInstalling(true); return null; }
         continue;
       }
       if (error?.status !== 428 || error?.code !== 'author_trust_required') throw error;
@@ -407,8 +409,8 @@ async function installOnePackage(file, providerOnly = false) {
       const decision = await requestAuthorTrustDecision(error.details, file.name);
       if (decision !== 'trust_and_install') {
         dismissInstalling(true);
-        showToast(`Installation cancelled: ${file.name}`, 'info');
-        return false;
+        showToast(`${t('modal.cancel', 'Cancel')}: ${file.name}`, 'info');
+        return null;
       }
       const author = error.details?.author;
       const trusted = await api('POST', '/api/v1/p2p/authors', {
@@ -1129,16 +1131,9 @@ async function exportVersion(name, version, url, button, channel = '') {
   });
   setButtonBusy(button, true, exporting);
   try {
-    const resp = await fetch(archivedVersionURL(url, channel), { cache: 'no-store' });
-    if (!resp.ok) {
-      const detail = await resp.json().catch(() => null);
-      throw new Error(detail?.error || `HTTP ${resp.status}`);
-    }
-    const dispo = resp.headers.get('Content-Disposition') || '';
-    const match = dispo.match(/filename="?([^";]+)"?/);
-    const suggested = ((match && match[1]) || `${name}-${version}.qbox`).replace(/\.qdex$/i, '.qbox');
-    const filename = /\.qbox$/i.test(suggested) ? suggested : `${suggested}.qbox`;
-    showResult(await savePackageResponse(resp, filename, { onState: feedback.onState }));
+    showResult(await savePackageResponse(null, `${name}-${version}.qbox`, {
+      exportURL: archivedVersionURL(url, channel), onState: feedback.onState,
+    }));
   } catch (error) {
     // The picker throws AbortError when the user closes it — not a failure.
     if (error?.name !== 'AbortError') showToast(`${t(error.code === 'save_busy' ? 'package_save.busy' : 'package_save.failed')}: ${error.message}`, 'error');

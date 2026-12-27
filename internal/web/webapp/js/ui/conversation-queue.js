@@ -125,6 +125,12 @@ export function createConversationQueue({composer,api,t,onChange,onError,onEffor
       snapshot=value;
       visible=shown;
       if(revision!==value?.queue_revision){revision=value?.queue_revision;items=Array.isArray(value?.queue)?value.queue:value?.queue?.items||[];}
+      const requestID = pending.get(id)?.body?.request_id;
+      if (requestID && (items.some(item => item.request_id === requestID && item.durable === true) ||
+          [value?.active, ...(Array.isArray(value?.turns) ? value.turns : [])].some(turn =>
+            turn?.request_id === requestID && turn.revision > 0 && turn.revision <= value.durable_revision))) {
+        pending.delete(id); persist();
+      }
       observeSteers(value);
       render();
     },

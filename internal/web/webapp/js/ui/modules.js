@@ -196,7 +196,7 @@ function moduleRowHTML(m) {
       <button class="btn btn--sm btn-permissions" data-module="${esc(m.name)}" data-i18n-title="engine.btn_permissions" title="${permissions}"><span class="btn-label" data-i18n="engine.btn_permissions">${permissions}</span><span class="permission-count"${pendingPermissions > 0 ? '' : ' hidden'}>${esc(pendingPermissions)}</span></button>
       <button class="btn btn--sm btn-logs"><span class="btn-label">${t('engine.btn_logs', 'Logs')}</span></button>
       <button class="btn btn--sm btn-versions"${isBusy ? ' disabled' : ''}><span class="btn-label">${t('engine.btn_versions', 'Versions')}</span></button>
-      <button class="btn btn--sm btn-download" data-app="${esc(m.name)}" title="${download}" aria-label="${download}"${isBusy ? ' disabled' : ''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></button>
+      <button class="btn btn--sm btn-download" data-app="${esc(m.name)}" data-version="${esc(m.version || '')}" title="${download}" aria-label="${download}"${isBusy ? ' disabled' : ''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></button>
     </div>
   </td>
   <td class="module-cell-sharing"><input type="checkbox" class="module-share" data-app="${esc(m.name)}" aria-label="${esc(`${t('sharing.title', 'Sharing')}: ${moduleDisplayName(m)}`)}"></td>
@@ -278,11 +278,13 @@ async function fetchAndShowLogs(name) {
   content.textContent = t('home.loading', 'Loading...');
   try {
     const data = await api('GET', `/api/v1/modules/${encodeURIComponent(name)}/logs`);
+    if (name !== currentLogsModule) return;
     const lines = data.logs || [];
     content.textContent = lines.length ? lines.join('\n') : '(no logs yet)';
     content.scrollTop = content.scrollHeight;
   } catch (e) {
-    content.textContent = `Error: ${formatFriendlyError(e, t)}`;
+    if (name !== currentLogsModule) return;
+    content.textContent = formatFriendlyError(e, t);
   }
 }
 

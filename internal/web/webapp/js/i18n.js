@@ -169,6 +169,8 @@ async function setLang(next, persist = true) {
   if (request !== _langRequest) return;
   if (!loaded) {
     if (_langLoaded) {
+      const selector = document.getElementById('languageSetting');
+      if (selector) selector.value = _lang;
       console.warn(`Failed to load translations for "${requestedLang}"; keeping "${_lang}".`);
       return;
     }

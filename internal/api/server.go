@@ -338,7 +338,7 @@ func (s *Server) cachedProducts() ([]qboxstore.Product, error) {
 		if !s.productsRefreshing {
 			s.productsRefreshing = true
 			gen := s.productsGen
-			go s.refreshProductsCache(gen)
+			s.startProductsRefreshLocked(gen)
 		}
 	}
 	scanned := s.scannedSignalLocked()
@@ -366,7 +366,7 @@ func (s *Server) warmProductsCache() {
 		s.productsRefreshing = true
 		gen := s.productsGen
 		_ = s.scannedSignalLocked()
-		go s.refreshProductsCache(gen)
+		s.startProductsRefreshLocked(gen)
 	}
 }
 
@@ -378,6 +378,16 @@ func (s *Server) scannedSignalLocked() chan struct{} {
 	return s.productsScanned
 }
 
+// Called with productsMu held. Shutdown must join the scan, including a
+// rescan scheduled after an invalidation, before the store can be removed.
+func (s *Server) startProductsRefreshLocked(gen int) {
+	s.maintenance.mu.Lock()
+	defer s.maintenance.mu.Unlock()
+	if !s.maintenance.spawn(func(context.Context) { s.refreshProductsCache(gen) }) {
+		s.productsRefreshing = false
+	}
+}
+
 func (s *Server) refreshProductsCache(gen int) {
 	products, err := s.store.ListProducts(false)
 	s.productsMu.Lock()
@@ -387,7 +397,7 @@ func (s *Server) refreshProductsCache(gen int) {
 		// ownership of the single refresh slot and immediately scan the current
 		// generation; otherwise the first post-install reader sees a hole and
 		// only the second reader starts recovery.
-		go s.refreshProductsCache(s.productsGen)
+		s.startProductsRefreshLocked(s.productsGen)
 		return
 	}
 	s.productsRefreshing = false

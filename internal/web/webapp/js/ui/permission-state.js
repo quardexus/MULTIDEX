@@ -51,7 +51,15 @@ export function createPermissionStore({api, listen, now=Date.now, schedule=setTi
   const listeners = new Set(), decisions = new Map(), batches = new Map(), stops = [];
   const emit = () => { for (const fn of listeners) fn(snapshot); };
   const batchReceipt = (bundle,allow,source) => source?.bundle_decisions?.some(row=>row.app===bundle.app && row.revision===bundle.revision && row.allow===allow && row.count===bundle.items.length && Number.isFinite(Date.parse(row.decided_at)));
-  function settleBatches() { for(const [app,state] of batches) if(state.unverified && batchReceipt(state.bundle,state.allow,snapshot)) batches.delete(app); }
+  // The host validates the exact revision atomically. Only a matching receipt
+  // proves success. An unchanged pending request allows another explicit choice.
+  const stillPending = (bundle, source) => source?.bundles?.some(row =>
+    row.app === bundle.app && row.revision === bundle.revision && canonical(row) === canonical(bundle));
+  function settleBatches() {
+    for (const [app, state] of batches) {
+      if (!state.busy && (batchReceipt(state.bundle, state.allow, snapshot) || (state.unverified && stillPending(state.bundle, snapshot)))) batches.delete(app);
+    }
+  }
   const unresolvedFor=(kind,entry)=>[...batches.values()].some(state=>state.unverified && state.bundle.items.some(row=>permissionEntryKey(row.kind==='consent'?'consent':'grant',row)===permissionEntryKey(kind,entry)));
 
   function armExpiry() {
@@ -189,11 +197,14 @@ export function createPermissionStore({api, listen, now=Date.now, schedule=setTi
         try { recovered=await refresh(); } catch (_) {}
         if (recovered===snapshot && batchReceipt(bundle,allow,recovered)) return;
         if (failure.status===409) throw Error('permissions.changed');
+        if (recovered && recovered===snapshot && stillPending(bundle,recovered)) {
+          throw Object.assign(Error('permissions.batch_unverified'), {pendingConfirmed:true});
+        }
         throw Error('permissions.batch_unverified');
       }
       try { await refresh(); } catch (_) {}
     } catch (failure) {
-      batches.set(bundle.app,{busy:false,error:failure.message || String(failure),revision:bundle.revision,allow,bundle,unverified:failure.message==='permissions.batch_unverified'});
+      batches.set(bundle.app,{busy:false,error:failure.message || String(failure),revision:bundle.revision,allow,bundle,unverified:failure.message==='permissions.batch_unverified' && !failure.pendingConfirmed});
       throw failure;
     } finally {
       for (const key of keys) if (decisions.get(key)?.busy) decisions.delete(key);

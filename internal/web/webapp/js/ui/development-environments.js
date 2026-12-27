@@ -103,6 +103,7 @@ export async function loadDevelopmentEnvironments() {
     if (catalog && next.revision < catalog.revision) throw new Error(text('stale_revision', 'The host returned an older environment revision. Refresh after recovery.'));
     catalog = next; loadError = '';
     const hadUncertain = uncertain.size > 0;
+    let missingRequest = false;
     for (const [key, item] of uncertain) if (catalog.operations.some(operation => operation.request_id === item.request_id && (item.operation_id ? operation.id === item.operation_id : operation.origin === 'settings'))) uncertain.delete(key);
     const missing = [...uncertain];
     if (missing.length) {
@@ -112,13 +113,19 @@ export async function loadDevelopmentEnvironments() {
       if (disposed || request !== generation) return;
       recovered.forEach((result, index) => {
         const [key, item] = batch[index], operation = result.status === 'fulfilled' && result.value;
+        if (result.status === 'rejected' && result.reason?.status === 404 && uncertain.get(key) === item) {
+          uncertain.delete(key);
+          missingRequest = true;
+          actionError ||= result.reason.message || text('unavailable', 'Development environments are unavailable');
+          return;
+        }
         if (operation?.id && operation.request_id === item.request_id && (!item.operation_id || operation.id === item.operation_id)) {
           catalog.operations = [...catalog.operations.filter(existing => existing.id !== operation.id), operation];
           uncertain.delete(key);
         }
       });
     }
-    if (hadUncertain && !uncertain.size) actionError = '';
+    if (hadUncertain && !missingRequest && !uncertain.size) actionError = '';
     persistRequests(); render();
   } catch (error) {
     if (disposed || request !== generation) return;

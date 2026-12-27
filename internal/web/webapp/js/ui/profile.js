@@ -182,7 +182,6 @@ let initialized = false;
 let titleMenuOpen = false;
 let dialogOpenGen = 0;
 let pendingTitleFocus = null;
-let sseConnections = 0;
 let lastReconnectSyncAt = 0;
 const RECONNECT_SYNC_COOLDOWN_MS = 2000;
 let profileSnapshotRequest = 0;
@@ -4033,10 +4032,7 @@ export function initProfile() {
   listen('profile_oauth_update', ({ payload }) => applyOAuthEvent(payload));
   listen('publisher_attestation', ({ payload }) => applyPublisherEvent(payload));
   listen('connected', () => {
-    sseConnections += 1;
-    // Initial boot already calls loadProfile(false); only reconcile after an SSE reconnect
-    // so profile changes missed while disconnected update the sidebar even when the popup is closed.
-    if (sseConnections <= 1) return;
+    // The initial connection may precede registration of this listener.
     const now = Date.now();
     if (now - lastReconnectSyncAt < RECONNECT_SYNC_COOLDOWN_MS) return;
     lastReconnectSyncAt = now;
