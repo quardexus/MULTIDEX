@@ -3446,7 +3446,7 @@ select option { font-weight: 400; }
   color: rgb(var(--mdx-ink));
   font-family: Orbitron, sans-serif;
   font-size: 12px;
-  line-height: 1.3;
+  line-height: 16px;
   letter-spacing: .08em;
   text-transform: uppercase;
 }
@@ -3455,7 +3455,7 @@ select option { font-weight: 400; }
   color: var(--muted);
   font-family: Rajdhani, sans-serif;
   font-size: 11px;
-  line-height: 1.25;
+  line-height: 14px;
 }
 .agent-history-count-brackets {
   white-space: nowrap;
@@ -3573,7 +3573,7 @@ select option { font-weight: 400; }
   color: var(--muted);
   cursor: pointer;
 }
-.agent-history-delete svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.agent-history-delete svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .agent-history-delete:hover:not(:disabled) { color: var(--danger); background: rgba(var(--mdx-danger), .1); border-color: rgba(var(--mdx-danger), .25); }
 .agent-history-delete:focus-visible { outline: 2px solid var(--neon-1); outline-offset: 1px; }
 .agent-history-delete:disabled { opacity: .45; cursor: wait; }
@@ -3604,7 +3604,7 @@ select option { font-weight: 400; }
   display: inline-flex;
   align-items: center;
   min-width: 0;
-  height: 19px;
+  height: 20px;
   padding: 0 7px;
   border-radius: 999px;
   font-family: 'IBM Plex Mono', monospace;
@@ -3658,8 +3658,8 @@ select option { font-weight: 400; }
 }
 .agent-history-status::before {
   content: '';
-  width: 5px;
-  height: 5px;
+  width: 6px;
+  height: 6px;
   flex: 0 0 auto;
   border-radius: 50%;
   background: currentColor;
@@ -3676,7 +3676,7 @@ select option { font-weight: 400; }
   font-family: Rajdhani, sans-serif;
   font-size: 14px;
   font-weight: 650;
-  line-height: 1.3;
+  line-height: 18px;
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -3687,6 +3687,7 @@ select option { font-weight: 400; }
   color: var(--muted);
   font-family: 'IBM Plex Mono', monospace;
   font-size: 9px;
+  line-height: 12px;
 }
 .agent-history-provider {
   min-width: 0;
@@ -3706,7 +3707,7 @@ select option { font-weight: 400; }
   color: rgb(var(--mdx-danger));
   font-family: Rajdhani, sans-serif;
   font-size: 10px;
-  line-height: 1.25;
+  line-height: 13px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
