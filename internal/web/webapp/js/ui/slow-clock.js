@@ -19,7 +19,14 @@ function tick(now) {
 export function onSlowClock(move) {
   movers.add(move);
   if (!timer && !frame) { last = performance.now(); frame = requestAnimationFrame(tick); }
-  return () => { movers.delete(move); };
+  return () => {
+    if (!movers.delete(move) || movers.size) return;
+    // tick queues the next timer before notifying subscribers. The last
+    // subscriber may leave inside tick or while a frame awaits the display.
+    if (timer) clearTimeout(timer);
+    if (frame) cancelAnimationFrame(frame);
+    timer = frame = 0;
+  };
 }
 
 // What ends by itself, a transition for example, is left alone: held, it would never end.
