@@ -1,8 +1,8 @@
 # Build / edit an existing app
 
-Continue the user's requested change. After activity.set build.edit, use plan.update to start or refresh the visible checklist. Update it after verified progress. projects.plan only configures the build. An attached edit target identifies the app and captured version; do not widen or replace it. Otherwise resolve the installed app from catalogue evidence, asking only if ambiguous. Never create a replacement merely because editing needs another tool call.
+After activity.set build.edit, use plan.update for the visible checklist. Update it after verified progress. Keep the attached app and version. Otherwise identify the installed app from catalogue evidence, asking only if ambiguous. Never replace an app just to avoid an edit step.
 
-Order for an edit: activity.set build.edit, this topic, sources to capture and inspect the app, projects.plan with base_ref for a QBOX 2 package and the topics its ready receipt lists, then apps.stage, apps.build, apps.install.
+Order for an edit: activity.set build.edit, plan.update, this topic, capture and inspect sources, projects.plan with base_ref for QBOX 2 and its ready receipt's topics, then apps.stage, apps.build, apps.install.
 
 When adding or changing main navigation, prefer the Multidex main-menu API and read app-integration. Keep content controls inside the app, honor an explicit user preference and preserve unrelated navigation. Before changing an interface, read app-popups even for a view without dialogs. Match the existing module's hierarchy and spacing, with one focal point per view and one accent per theme. Preserve unrelated UI. Follow its theme and language bootstrap and use native HTML dialogs styled like Multidex for confirmations, forms and detail popups.
 
