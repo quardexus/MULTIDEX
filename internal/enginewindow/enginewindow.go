@@ -44,8 +44,7 @@ func Run(url, title, userDataFolder string, requireLoopback bool) {
 	}
 	defer w.Destroy()
 	if parsed, err := neturl.Parse(url); err == nil && parsed.Query().Get("debug_f32") == "1" {
-		// Diagnostic-only compatibility probe. Hide shader-f16 before the page
-		// creates its worker so the embedded engine follows its real no-f16 path.
+		// FP32 fallback: hide shader-f16 before the page creates its worker.
 		w.Init(`(() => {
   const gpu = navigator.gpu;
   if (!gpu || gpu.__multidexDebugF32) return;
@@ -80,7 +79,7 @@ func Run(url, title, userDataFolder string, requireLoopback bool) {
   });
   Object.defineProperty(navigator, 'gpu', { configurable: true, value: debugGpu });
 })();`)
-		log.Printf("builtin engine diagnostic mode: shader-f16 hidden; forcing webgpu-f32 selection")
+		log.Printf("builtin engine FP32 fallback: shader-f16 hidden; forcing webgpu-f32 selection")
 	}
 	w.SetTitle(title)
 	w.SetSize(420, 260, webview.HintNone)

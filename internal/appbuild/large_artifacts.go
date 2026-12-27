@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"time"
 
 	"github.com/quardexus/multidex/internal/qdex"
 	"github.com/quardexus/multidex/internal/securematerial"
@@ -139,7 +140,7 @@ func (w *Workspace) containerDirectory() (string, error) {
 	if err := realDirectory(w.root); err != nil {
 		return "", err
 	}
-	dir := filepath.Join(w.root, "container-images")
+	dir := filepath.Join(w.root, containerImagesDirectory)
 	if err := os.Mkdir(dir, 0700); err != nil && !errors.Is(err, os.ErrExist) {
 		return "", err
 	}
@@ -168,6 +169,11 @@ func (w *Workspace) captureContainerImage(ctx context.Context, a Artifact, f Fil
 			return nil, err
 		}
 		if err := verifyContainerPath(ctx, dest, f); err != nil {
+			return nil, err
+		}
+		// DropImages looks at the age until the record names the image.
+		now := time.Now()
+		if err := os.Chtimes(dest, now, now); err != nil {
 			return nil, err
 		}
 		return containerPointer(f), nil

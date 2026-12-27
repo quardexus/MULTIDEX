@@ -98,6 +98,21 @@ type CallResponse struct {
 	MayHaveExecuted bool `json:"-"`
 }
 
+// TargetFailed reports that the target itself answered with an error, so the
+// call was delivered and its failure is known.
+func (r CallResponse) TargetFailed() bool {
+	if r.OK || r.Error == nil || !r.MayHaveExecuted {
+		return false
+	}
+	switch r.Error.Code {
+	case "tool_error":
+		return !strings.HasPrefix(r.Error.Message, UnusableResult)
+	case "provider_error", "current_unavailable", "unknown_target", "invalid_arguments": // the host's providers app
+		return true
+	}
+	return false
+}
+
 type CallError struct {
 	Code       string `json:"code"`
 	Message    string `json:"message"`

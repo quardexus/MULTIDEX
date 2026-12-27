@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/quardexus/multidex/internal/installer"
 	"github.com/quardexus/multidex/internal/qboxstore"
 )
 
@@ -34,7 +35,24 @@ func run(root, pkg, name, version string) error {
 	if root == "" || pkg == "" || name == "" || version == "" {
 		return fmt.Errorf("root, package, name and version are required")
 	}
-	if _, err := os.Stat(filepath.Join(root, name, qboxstore.ChannelStable, version)); !os.IsNotExist(err) {
+	manifest, err := qboxstore.ReadManifest(pkg)
+	if err != nil {
+		return fmt.Errorf("read package manifest: %w", err)
+	}
+	if manifest.Name != name || manifest.Version != version {
+		return fmt.Errorf("package contains %s %s, expected %s %s", manifest.Name, manifest.Version, name, version)
+	}
+	if sig, err := installer.VerifySignature(pkg); err != nil {
+		return fmt.Errorf("package signature verification failed: %w", err)
+	} else if !sig.Present || !sig.Valid {
+		return fmt.Errorf("package signature verification failed: %s", sig.Reason)
+	}
+	for _, channel := range []string{qboxstore.ChannelStable, qboxstore.ChannelBeta, qboxstore.ChannelNightly} {
+		if _, err := os.Stat(filepath.Join(root, name, channel, version)); !os.IsNotExist(err) {
+			return fmt.Errorf("%s %s is already in the store (%s); publish a new version", name, version, channel)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(root, name, fmt.Sprintf("%s-%s.qbox", name, version))); !os.IsNotExist(err) {
 		return fmt.Errorf("%s %s is already in the store; publish a new version", name, version)
 	}
 	store, err := qboxstore.New(root)

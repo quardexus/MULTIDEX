@@ -67,7 +67,7 @@ func (h *agentDevelopmentTools) call(ctx context.Context, scope agent.CallScope,
 	case "apps.build":
 		return h.server.agentAppsBuild(ctx, h.workspace, scope, args, contract, commit)
 	case "apps.build_status":
-		return h.server.agentAppsBuildStatus(ctx, h.workspace, scope, args)
+		return h.server.agentAppsBuildStatus(ctx, h.workspace, scope, args, contract, commit)
 	case "apps.stage":
 		return h.server.agentAppsStage(ctx, h.workspace, scope, args, contract, commit)
 	case "apps.install":

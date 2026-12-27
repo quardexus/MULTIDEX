@@ -71,8 +71,10 @@ func newClaudeQuestionBridge(ctx context.Context, threadID, prompt string, handl
 		outbound: make(chan []byte, 16), pending: map[string]context.CancelFunc{}, seen: map[string]bool{}}
 }
 
+const claudeInitializeRequest = "multidex-initialize"
+
 func (bridge *claudeQuestionBridge) initializeFrame() map[string]any {
-	return map[string]any{"type": "control_request", "request_id": "multidex-initialize", "request": map[string]any{"subtype": "initialize"}}
+	return map[string]any{"type": "control_request", "request_id": claudeInitializeRequest, "request": map[string]any{"subtype": "initialize"}}
 }
 
 func (bridge *claudeQuestionBridge) userFrame() map[string]any {
@@ -193,7 +195,7 @@ func (bridge *claudeQuestionBridge) observe(line []byte) error {
 	}
 	switch event.Type {
 	case "control_response":
-		if event.Response.RequestID == "multidex-initialize" && !bridge.initialized {
+		if event.Response.RequestID == claudeInitializeRequest && !bridge.initialized {
 			if event.Response.Subtype != "success" {
 				return bridge.fail(fmt.Errorf("Claude control initialization failed"))
 			}

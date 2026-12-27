@@ -74,6 +74,7 @@ func prepareAgyAttachmentInputs(ctx context.Context, workDir string, messages, d
 	if err := prepareNativeWorkspace(workDir); err != nil {
 		return out, err
 	}
+	cleanStaleAgyInputs(workDir, removeArtifact)
 	dir, err := os.MkdirTemp(workDir, ".multidex-agy-inputs-")
 	if err != nil {
 		return out, err
@@ -206,4 +207,38 @@ func (r agyAttachmentReader) Read(p []byte) (int, error) {
 		return 0, err
 	}
 	return r.r.Read(p)
+}
+
+// cleanStaleAgyInputs removes leftover .multidex-agy-inputs-* directories left
+// in a conversation workspace by an earlier killed call.
+func cleanStaleAgyInputs(workDir string, removeArtifact func(string) error) {
+	if workDir == "" {
+		return
+	}
+	if removeArtifact == nil {
+		removeArtifact = os.RemoveAll
+	}
+	entries, err := os.ReadDir(workDir)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if !strings.HasPrefix(entry.Name(), ".multidex-agy-inputs-") {
+			continue
+		}
+		dir := filepath.Join(workDir, entry.Name())
+		info, err := os.Lstat(dir)
+		if err != nil || !info.IsDir() || cliInputReparsePoint(info) {
+			continue
+		}
+		if files, err := os.ReadDir(dir); err == nil {
+			for _, f := range files {
+				p := filepath.Join(dir, f.Name())
+				if fi, err := os.Lstat(p); err == nil && fi.Mode().IsRegular() && !cliInputReparsePoint(fi) {
+					_ = os.Chmod(p, 0600)
+				}
+			}
+		}
+		_ = removeArtifact(dir)
+	}
 }

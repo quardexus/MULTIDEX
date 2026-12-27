@@ -61,11 +61,7 @@ bounds; restore (including a return to maximized) updates widget/controller
 bounds and notifies parent position before showing the retained page. Normal
 resizing does not toggle visibility. Initialization checks `IsIconic`, not
 `IsWindowVisible`, so a deliberately hidden engine host keeps its existing
-behavior. This is a tentative mitigation for the intermittent black iframe
-observed after restoring the desktop window; it does not reload or navigate
-pages, switch application tabs, or explicitly suspend the browser. External
-host windows remain responsible for their own message/visibility lifecycle.
-Keep this delta when updating the pinned wrapper. It follows Microsoft's
+behavior. Keep this delta when updating the pinned wrapper. It follows Microsoft's
 [WebView2 controller visibility guidance](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2controller#put_isvisible).
 
 For mixed-DPI multi-monitor resizing on Windows, the owned Win32 window lets
@@ -109,28 +105,18 @@ Prompt cancellation remains distinct from an accepted empty string, and text
 stays UTF-8. Keep these local delegate and teardown changes when updating the
 pinned core.
 
-Native Cocoa unit regressions exercise retention and completion/teardown state
-without displaying sheets. They do not replace live validation of picker
-actions, dialog buttons, focus or appearance.
-
 The desktop host explicitly installs a native application/Edit main menu after
 its graceful application-Quit callback is registered. If AppKit already supplied
-a main menu, the bridge retains that menu and appends only an owned Edit submenu.
-It preserves existing items, labels, targets, actions and order; any existing edit
-action or standard edit shortcut blocks augmentation instead of taking over that
-command. No Quit/Application item is added to an existing menu. Hidden workers,
-external windows and foreign application delegates remain excluded. Edit actions
-use nil-target responder selectors and standard Command key equivalents;
-validation remains AppKit's responsibility. Teardown removes only the appended
-item from the retained original menu, before clearing the Quit handler, and does
-not change a foreign replacement menu. The original full-menu path remains for
-an initially nil main menu. This local opt-in bridge and its Cocoa eligibility
-check must survive upstream updates. Native fixtures cover the actual initial
-AppKit menu without clearing it, an Application-only menu, conflicts, detached
-items and replacement ownership, plus deferred termination without visible
-windows. A prohibited raw helper can have a nil initial menu; its receipt states
-that explicitly. Installed keyboard focus and text editing still require live
-acceptance.
+a main menu, the bridge retains that menu and checks each standard shortcut
+separately, adding only missing commands (Settings, Hide, Quit, Close, Undo,
+Redo, Cut, Copy, Paste, Select All, Minimize) into the appropriate submenus.
+Hidden workers, external windows and foreign application delegates remain
+excluded. Edit actions use nil-target responder selectors and standard Command
+key equivalents; validation remains AppKit's responsibility. Teardown removes
+only the items added by the bridge from the retained original menu, before
+clearing the Quit handler, and does not change a foreign replacement menu. The
+original full-menu path remains for an initially nil main menu. Keep this local
+bridge and its Cocoa eligibility check when updating the pinned core.
 
 Cocoa uses `NSStatusItem` and a native menu, leaving the pinned window and
 application delegates in place. The added Dock reopen callback restores the

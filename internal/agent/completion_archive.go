@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -87,18 +89,15 @@ func (j *completionJournal) flush() error {
 	end := 0
 	for end < len(text) {
 		ch, width := utf8.DecodeRuneInString(text[end:])
-		if ch == utf8.RuneError && width == 1 {
-			if !utf8.FullRuneInString(text[end:]) {
-				break
-			}
-			return j.remember(fmt.Errorf("invalid UTF-8 in provider stream"))
+		if ch == utf8.RuneError && width == 1 && !utf8.FullRuneInString(text[end:]) {
+			break // the rest of this letter is still to come
 		}
 		end += width
 	}
 	if end == 0 {
 		return nil
 	}
-	if err := j.admit(func() error { return j.writer.Append(j.field, text[:end]) }); err != nil {
+	if err := j.admit(func() error { return j.writer.Append(j.field, readableUTF8(text[:end])) }); err != nil {
 		return j.remember(err)
 	}
 	j.pending.Reset()
@@ -106,6 +105,9 @@ func (j *completionJournal) flush() error {
 	j.lastFlush = time.Now()
 	return nil
 }
+
+// readableUTF8 replaces the bytes of a provider that are no text.
+func readableUTF8(text string) string { return strings.ToValidUTF8(text, "\uFFFD") }
 
 func (j *completionJournal) capture(field, text string) (bool, error) {
 	j.mu.Lock()
@@ -207,11 +209,18 @@ func (j *completionJournal) finish(result inference.Result, completionErr error)
 		j.flushTimer = nil
 	}
 	if err := j.flush(); err == nil {
-		if j.pending.Len() > 0 || len(j.tails) > 0 {
-			j.remember(fmt.Errorf("incomplete UTF-8 at provider stream end"))
-		} else {
-			j.remember(j.admit(func() error { return j.writer.Append("final", result.Text) }))
+		if j.pending.Len() > 0 {
+			if j.tails == nil {
+				j.tails = map[string]string{}
+			}
+			j.tails[j.field] = j.pending.String()
 		}
+		for _, field := range slices.Sorted(maps.Keys(j.tails)) { // the stream ended inside a letter
+			j.remember(j.admit(func() error { return j.writer.Append(field, readableUTF8(j.tails[field])) }))
+		}
+	}
+	if j.err == nil {
+		j.remember(j.admit(func() error { return j.writer.Append("final", result.Text) }))
 	}
 	if j.err == nil {
 		applied := "recorded"
@@ -383,6 +392,7 @@ func (s *Service) completeArchivedValidated(ctx context.Context, conv *conversat
 		}
 	}
 	result, completionErr := s.complete(ctx, request)
+	result.Text = readableUTF8(result.Text)
 	if validate != nil {
 		completionErr = validate(result, completionErr)
 	}

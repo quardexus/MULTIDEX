@@ -66,9 +66,7 @@ func nativeArchiveSupportedProvider(provider string) bool {
 }
 
 // nativeKindFor maps a turn's provider to the CLI kind that keeps a native
-// session. Managed GUI sessions have a separate non-UUID lifecycle; ACP v1
-// registry/config agents keep opaque ACP session IDs through the same binding
-// mechanism.
+// session. ACP agents keep their own opaque session IDs in the same binding.
 func nativeKindFor(provider string) string {
 	switch provider {
 	case "cli:claude":
@@ -257,7 +255,7 @@ func cloneNativeBinding(b nativeBinding) nativeBinding {
 }
 
 func validNativeBinding(b nativeBinding, kind string) bool {
-	if b.Schema != nativeBindingSchema || b.Kind != kind || b.Generation == 0 || !filepath.IsAbs(b.CWD) ||
+	if b.Schema != nativeBindingSchema || b.Kind != kind || b.Generation == 0 || !absoluteAnywhere(b.CWD) ||
 		b.NativeID != "" && !validNativeBindingSessionID(kind, b.NativeID) || b.Fingerprint.Protocol == "" || len(b.Retired) > nativeRetiredLimit {
 		return false
 	}
@@ -291,6 +289,13 @@ func validNativeBinding(b nativeBinding, kind string) bool {
 		}
 	}
 	return true
+}
+
+// absoluteAnywhere accepts paths of other systems too: a data folder can be moved
+// from one to another. A chat from there starts a new session in its new place.
+func absoluteAnywhere(path string) bool {
+	return filepath.IsAbs(path) || strings.HasPrefix(path, "/") || strings.HasPrefix(path, `\\`) ||
+		len(path) > 2 && path[1] == ':' && (path[2] == '\\' || path[2] == '/')
 }
 
 func validNativeBindingSessionID(kind, id string) bool {

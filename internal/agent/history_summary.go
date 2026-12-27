@@ -21,6 +21,7 @@ type historyIndex struct {
 	SessionID     string               `json:"session_id"`
 	MetaSHA256    string               `json:"meta_sha256"`
 	DirectoryTime int64                `json:"directory_time"`
+	Turns         int                  `json:"turns,omitempty"` // turn files, to tell a new turn from another change of the folder
 	First         historyFileStamp     `json:"first"`
 	Last          historyFileStamp     `json:"last"`
 	Summary       historySummaryFields `json:"summary"`
@@ -60,6 +61,7 @@ func (f historySummaryFields) summary() *SessionSummary {
 }
 
 func historyMetaHash(meta sessionMeta) string {
+	meta.System = "" // follows the running version, not the conversation
 	raw, _ := json.Marshal(meta)
 	return sha256Hex(raw)
 }
@@ -110,14 +112,14 @@ func (s *diskStore) historySummary(meta sessionMeta) (*SessionSummary, error) {
 	var cachedCount *int
 	if len(cached) != 0 && json.Unmarshal(cached, &index) == nil &&
 		(index.Schema == "mdx-agent-history-index/2" || index.Schema == "mdx-agent-history-index/1") &&
-		index.SessionID == meta.ID && index.MetaSHA256 == historyMetaHash(meta) && index.DirectoryTime == info.ModTime().UnixNano() &&
+		index.SessionID == meta.ID && (index.DirectoryTime == info.ModTime().UnixNano() || index.Turns == len(names)) &&
 		index.First.Name == names[0] && index.Last.Name == names[len(names)-1] {
 		first, firstErr := historyStamp(directory, index.First.Name)
 		last, lastErr := historyStamp(directory, index.Last.Name)
 		if firstErr == nil && lastErr == nil && first == index.First && last == index.Last && validHistorySummaryState(index.Summary.State) && len(index.Summary.Title) <= 160 &&
 			len(index.Summary.Provider) <= 256 && len(index.Summary.Model) <= 256 && len(index.Summary.Effort) <= 32 &&
 			!index.Summary.LastActive.IsZero() && (index.Summary.MessageCount == nil || *index.Summary.MessageCount >= 0) {
-			if index.Schema == "mdx-agent-history-index/2" {
+			if index.Schema == "mdx-agent-history-index/2" && index.MetaSHA256 == historyMetaHash(meta) {
 				return index.Summary.summary(), nil
 			}
 			if index.Summary.MessageCount != nil {
@@ -149,7 +151,7 @@ func (s *diskStore) historySummary(meta sessionMeta) (*SessionSummary, error) {
 		count := *cachedCount
 		summary.MessageCount = &count
 	}
-	s.persistHistorySummary(meta, summary, names[0], names[len(names)-1])
+	s.persistHistorySummary(meta, summary, names[0], names[len(names)-1], len(names))
 	return &summary, nil
 }
 
@@ -182,9 +184,9 @@ func (s *Service) persistHistory(conv *conversation) {
 		conv.mu.Unlock()
 		return
 	}
-	meta, summary, first, last := conv.meta, summaryLocked(conv), conv.turns[0].Number, conv.turns[len(conv.turns)-1].Number
+	meta, summary, turns, first, last := conv.meta, summaryLocked(conv), len(conv.turns), conv.turns[0].Number, conv.turns[len(conv.turns)-1].Number
 	conv.mu.Unlock()
-	s.store.persistHistorySummary(meta, summary, fmt.Sprintf("%012d.json", first), fmt.Sprintf("%012d.json", last))
+	s.store.persistHistorySummary(meta, summary, fmt.Sprintf("%012d.json", first), fmt.Sprintf("%012d.json", last), turns)
 }
 
 // persistHistoryBehind does it once the caller has given the write gate back.
@@ -201,7 +203,7 @@ func (s *Service) persistHistoryBehind(conv *conversation) {
 	})
 }
 
-func (s *diskStore) persistHistorySummary(meta sessionMeta, summary SessionSummary, firstName, lastName string) {
+func (s *diskStore) persistHistorySummary(meta sessionMeta, summary SessionSummary, firstName, lastName string, turns int) {
 	directory := filepath.Join(s.root, meta.ID)
 	info, err := os.Stat(directory)
 	if err != nil {
@@ -215,7 +217,7 @@ func (s *diskStore) persistHistorySummary(meta sessionMeta, summary SessionSumma
 	if err != nil {
 		return
 	}
-	index := historyIndex{Schema: "mdx-agent-history-index/2", SessionID: meta.ID, MetaSHA256: historyMetaHash(meta), DirectoryTime: info.ModTime().UnixNano(), First: first, Last: last, Summary: historyFields(summary)}
+	index := historyIndex{Schema: "mdx-agent-history-index/2", SessionID: meta.ID, MetaSHA256: historyMetaHash(meta), DirectoryTime: info.ModTime().UnixNano(), Turns: turns, First: first, Last: last, Summary: historyFields(summary)}
 	raw, err := json.Marshal(index)
 	if err != nil || len(raw) > 16<<10 {
 		return

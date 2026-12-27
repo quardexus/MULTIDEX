@@ -56,8 +56,10 @@ const (
 	maxMemoryReplyBytes     = 6 << 10
 	maxMemorySearchBytes    = 1 << 20
 	maxMemorySearchMatches  = 20
-	// One Search page reads at most this many notes; its cursor continues.
-	maxMemorySearchNotes = 256
+	// One Search page reads at most this many notes and names at most this many
+	// that cannot be read; its cursor continues.
+	maxMemorySearchNotes      = 256
+	maxMemorySearchUnreadable = 4
 )
 
 type MemoryProvenance struct {
@@ -259,4 +261,7 @@ type MemorySearchPage struct {
 	NextCursor     string              `json:"next_cursor,omitempty"`
 	Complete       bool                `json:"complete"`
 	ScannedBytes   int64               `json:"scanned_bytes"`
+	// Unreadable names notes the search had to leave out: their files are missing
+	// or were changed outside Multidex.
+	Unreadable []string `json:"unreadable_notes,omitempty"`
 }

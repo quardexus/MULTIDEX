@@ -25,12 +25,6 @@ type conversationPresentation struct {
 	TurnID    string `json:"turn_id,omitempty"`
 }
 
-// WithConversationDirectory gives embedders an explicit durable conversation root.
-// An empty path retains the installation's regular multistor location.
-func WithConversationDirectory(directory string) ServerOption {
-	return func(s *Server) { s.conversationDirectory = directory }
-}
-
 func (s *Server) initConversations() {
 	if s.agentSchedules != nil {
 		s.agentSchedules.Close()
@@ -79,7 +73,7 @@ func (s *Server) initConversations() {
 	if err != nil {
 		log.Printf("Conversation storage unavailable: %v", err)
 	} else {
-		s.agentSchedules, err = openAgentSchedules(filepath.Join(directory, "schedules.json"), service, s.applicationInstalled)
+		s.agentSchedules, err = openAgentSchedules(filepath.Join(directory, "schedules.json"), service, s.agentOwnerInstalled)
 		if err != nil {
 			log.Printf("Agent scheduler unavailable: %v", err)
 		}
@@ -119,6 +113,7 @@ func (s *Server) registerConversationRoutes(mux *http.ServeMux, prefix string) {
 		"GET " + prefix + "/sessions/{id}/history/read":        s.handleHistoryRead,
 		"GET " + prefix + "/sessions/{id}/jobs":                s.handleWorkerList,
 		"GET " + prefix + "/sessions/{id}/jobs/{job}":          s.handleWorkerGet,
+		"POST " + prefix + "/sessions/{id}/jobs/{job}/stop":    s.handleWorkerStop,
 		"GET " + prefix + "/sessions/{id}/context":             s.handleConversationContext,
 	}
 	for pattern, handler := range agentWorkspaceRoutes(s) {
@@ -166,11 +161,10 @@ func conversationError(w http.ResponseWriter, err error) {
 			status = http.StatusUnsupportedMediaType
 		case "not_found":
 			status = http.StatusNotFound
-		case "busy", "conflict", "read_only":
+		case "busy", "conflict", "read_only", "duplicate_request", "protected", "disabled", "exhausted", "external_agent",
+			"capability_unsupported", "unsupported_attachment", "steer_unavailable", "steer_route_mismatch", "steer_profile_mismatch":
 			status = http.StatusConflict
-		case "capability_unsupported", "unsupported_attachment", "steer_unavailable", "steer_route_mismatch", "steer_effort_unavailable":
-			status = http.StatusConflict
-		case "storage", "closed", "policy_unavailable":
+		case "storage", "closed", "unavailable", "tools_unavailable", "policy_unavailable":
 			status = http.StatusServiceUnavailable
 		}
 		jsonStatus(w, status, failure)

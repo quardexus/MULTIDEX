@@ -859,7 +859,7 @@ function renderSidebarButton() {
   syncCompactBrandDOM();
 }
 
-export function loadProfile(forceRefresh = false, { refreshProviders = false } = {}) {
+export function loadProfile(forceRefresh = false, { refreshProviders = false, _retried = false } = {}) {
   const forceProviders = Boolean(forceRefresh || refreshProviders);
   if (
     profileSnapshotFlight
@@ -876,7 +876,11 @@ export function loadProfile(forceRefresh = false, { refreshProviders = false } =
   try {
     const query = forceRefresh ? '?refresh=1' : (forceProviders ? '?providers=1' : '');
     const snap = await api('GET', `/api/v1/profile${query}`);
-    if (sequence !== profileSnapshotRequest || revision !== profileStateRevision) return null;
+    if (sequence !== profileSnapshotRequest) return null;
+    if (revision !== profileStateRevision) {
+      if (!_retried) return loadProfile(false, { refreshProviders: forceProviders, _retried: true });
+      return null;
+    }
     applySnapshot(snap);
     return snap;
   } catch (err) {
@@ -1091,12 +1095,20 @@ function buildOAuthSection() {
     ]);
   });
 
-  return el('div', { className: 'mdx-profile-oauth' }, [
+  const isLoopback = ['127.0.0.1', 'localhost', '[::1]'].includes(window.location?.hostname || '');
+  const children = [
     el('div', { className: 'mdx-profile-divider' }, [
       el('span', { textContent: t('profile.or', 'or') }),
     ]),
     el('div', { className: 'mdx-profile-oauth-list' }, buttons),
-  ]);
+  ];
+  if (!isLoopback) {
+    children.push(el('p', {
+      className: 'mdx-profile-desc mdx-profile-oauth-local-note',
+      textContent: t('profile.oauth_local_only_note', 'Browser sign-in completes on the computer running Multidex.'),
+    }));
+  }
+  return el('div', { className: 'mdx-profile-oauth' }, children);
 }
 
 function buildUsernameField({ id, initialValue = '', onChangeValid = null }) {

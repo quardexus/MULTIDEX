@@ -347,12 +347,21 @@ export function initConversationPanel() {
     if (selected === queue.session && !input.value) setDraft(queue.text);
     else if (!drafts.get(queue.session)) drafts.set(queue.session, queue.text);
   }
+  const BUILTIN_PENDING_KEY = 'mdx-chat-builtin-pending';
+  function saveQueuedNativeDrafts() {
+    try {
+      const items = [...queuedNatives.values()].map(q => ({ session: q.session, text: q.text }));
+      if (items.length) localStorage.setItem(BUILTIN_PENDING_KEY, JSON.stringify(items));
+      else localStorage.removeItem(BUILTIN_PENDING_KEY);
+    } catch (_) {}
+  }
   function dropQueuedNative(queue, {restore = true, renderNow = true} = {}) {
     if (!queue) return false;
     const active = queuedNatives.get(queue.session) === queue;
     queue.cancelled = true;
     queue.bubble?.remove();
     if (active) queuedNatives.delete(queue.session);
+    saveQueuedNativeDrafts();
     syncBuiltinWatch();
     if (restore) restoreQueuedNative(queue);
     if (renderNow && active) render(controller.state);
@@ -430,7 +439,7 @@ export function initConversationPanel() {
     const owner = selected;
     if (queuedNatives.has(owner)) return;
     const queue = {id: ++nativeQueueSeq, text, attachments: fileIDs, route: {...route}, variant: nativeVariant(route), session: owner, prepared: false, flushing: false, cancelled: false, bubble: null, queuedAt: Date.now()};
-    queuedNatives.set(owner, queue); syncBuiltinWatch(); setDraft(''); render(controller.state);
+    queuedNatives.set(owner, queue); saveQueuedNativeDrafts(); syncBuiltinWatch(); setDraft(''); render(controller.state);
     try {
       const accepted = await providers.prepareBuiltin(queue.route, {isCancelled: () => !isQueuedActive(queue)});
       if (!isQueuedActive(queue)) return;
@@ -536,11 +545,16 @@ export function initConversationPanel() {
   function setMaximized(value) {
     maximized = value;
     panel.classList.toggle('agent-panel--max', value);
+    const sidebar = document.getElementById?.('sidebar');
+    const main = document.querySelector?.('.main-content');
+    if (sidebar) sidebar.inert = value;
+    if (main) main.inert = value;
     const button = el('agent-maximize');
     button.dataset.i18nTitle = value ? 'agent.collapse' : 'agent.expand';
     button.title = t(button.dataset.i18nTitle);
   }
   function open(value, focus = false) {
+    const hadFocusInside = !value && panel.contains(document.activeElement);
     if (!value) setMaximized(false);
     if (!value) scroll.invalidate();
     if (!value && mode === 'history') modeChat();
@@ -548,7 +562,9 @@ export function initConversationPanel() {
       try { localStorage.setItem('agent-panel-open', value ? '1' : '0'); } catch (_) {}
     }
     panel.classList.toggle('open', value);
+    panel.inert = !value;
     el('agent-fab').classList.toggle('hidden', value);
+    if (hadFocusInside) el('agent-fab')?.focus?.({ preventScroll: true });
     controller.visible(value);
     fullText.wake();
     providers.setVisible(value);
@@ -1234,6 +1250,19 @@ export function initConversationPanel() {
   // its own sessionStorage and starts blank; loading history waits for opening.
   void controller.list();
   render(controller.state);
+  // Restore any text that waited for a built-in model load when the page closed.
+  try {
+    const savedPending = readLocalJSON(BUILTIN_PENDING_KEY, []);
+    if (Array.isArray(savedPending) && savedPending.length) {
+      localStorage.removeItem(BUILTIN_PENDING_KEY);
+      for (const item of savedPending) {
+        if (!item?.text) continue;
+        if (item.session && !drafts.has(item.session)) drafts.set(item.session, item.text);
+        else if (!input.value) setDraft(item.text);
+      }
+    }
+  } catch (_) {}
+  panel.inert = !panel.classList.contains('open');
   try { if (localStorage.getItem('agent-panel-open') === '1') open(true, true); } catch (_) {}
   const instance = {
     open: () => open(true, true), controller,

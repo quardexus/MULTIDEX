@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -20,7 +21,7 @@ const memoryOperationPolicy = "memory-operation/1"
 func normalizeMemoryOperationRequest(request MemoryOperationRequest) (MemoryOperationRequest, string, error) {
 	validTrigger := request.Trigger == memoryOperationExplicit || request.Trigger == memoryOperationSubmission || request.Trigger == "completed_turn" || request.Trigger == "after_compaction" || request.Trigger == "before_worker" || request.Trigger == "before_turn"
 	if !legacyIDPattern.MatchString(request.RequestID) || !validTrigger ||
-		(request.Kind != "record" && request.Kind != "recall") || !utf8.ValidString(request.Objective) || len(request.Objective) > 4096 {
+		(request.Kind != "record" && request.Kind != "recall") || !utf8.ValidString(request.Objective) || utf8.RuneCountInString(request.Objective) > 4096 {
 		return MemoryOperationRequest{}, "", &Error{Code: "invalid", Detail: "memory operation request is invalid or too large"}
 	}
 	if request.Kind == "record" && request.Objective != "" || request.Kind == "recall" && strings.TrimSpace(request.Objective) == "" {
@@ -65,13 +66,12 @@ func memoryRecordCandidate(candidate historyCandidate) bool {
 	}
 }
 
-func (s *Service) freshMemoryHistory(sessionID string, scope HistoryScope, cursor MemoryCursorState, automatic bool) (*HistoryWindow, error) {
+func (s *Service) freshMemoryHistory(sessionID string, scope HistoryScope, cursor MemoryCursorState) (*HistoryWindow, error) {
 	candidates, _, err := s.visibleHistoryCandidates(sessionID, scope)
 	if err != nil {
 		return nil, err
 	}
 	ordered := make([]historyCandidate, 0, len(candidates))
-	tools := memoryHistoryTools(candidates)
 	for index := len(candidates) - 1; index >= 0; index-- {
 		if memoryRecordCandidate(candidates[index]) {
 			ordered = append(ordered, candidates[index])
@@ -91,11 +91,6 @@ func (s *Service) freshMemoryHistory(sessionID string, scope HistoryScope, curso
 		}
 	}
 	for index := start; index < len(ordered); index++ {
-		// Resolve old cursor identities before filtering, so a cursor saved on
-		// a control record still advances to the next useful source.
-		if automatic && !memoryAutomaticHistoryCandidate(ordered[index], tools) {
-			continue
-		}
 		candidateOffset := int64(0)
 		if index == start {
 			candidateOffset = offset
@@ -132,46 +127,6 @@ func memoryOwnerReadyLocked(parent *conversation, scope CallScope, kind string) 
 	return owner, true
 }
 
-func memoryAutomaticOwnerLocked(parent *conversation, scope CallScope, request MemoryOperationRequest, requireActive bool) (Turn, bool) {
-	if systemWorker(parent.meta) || !hasHostAutomaticMemory(parent.meta.Mode) || scope.Mode != parent.meta.Mode || parent.storageError != "" {
-		return Turn{}, false
-	}
-	for _, turn := range parent.turns {
-		if turn.ID != scope.TurnID || turn.Revision > parent.durable {
-			continue
-		}
-		switch request.Trigger {
-		case "before_turn":
-			if request.Kind == "recall" && scope.StepID == automaticMemoryTurnStep(turn.ID) &&
-				(!requireActive || turn.State == "running" && parent.active != nil && parent.active.id == turn.ID && !parent.live.Stopping && parent.active.cause == "") {
-				return turn, true
-			}
-		case "completed_turn":
-			if request.Kind == "record" && turn.State == "completed" && (!requireActive || parent.active == nil) {
-				return turn, true
-			}
-		case "after_compaction", "before_worker":
-			if request.Kind != "recall" || requireActive && (parent.active == nil || parent.active.id != turn.ID || parent.live.Stopping || parent.active.cause != "") {
-				return Turn{}, false
-			}
-			capability := "context.optimize"
-			if request.Trigger == "before_worker" {
-				capability = "workers.start"
-			}
-			for _, step := range turn.Steps {
-				if step.ID != scope.StepID || step.Intent == nil || step.Intent.Capability != capability || step.Revision > parent.durable {
-					continue
-				}
-				if request.Trigger == "after_compaction" && (parent.checkpoint == nil || parent.checkpoint.View.ParentTurnID != turn.ID || parent.checkpoint.View.ParentStepID != step.ID || !parent.checkpoint.View.Durable) {
-					return Turn{}, false
-				}
-				return turn, true
-			}
-		}
-	}
-	return Turn{}, false
-}
-
 func memoryRecordOwnerLocked(parent *conversation, scope CallScope, request MemoryOperationRequest, requireActive bool) (Turn, bool) {
 	if request.Trigger == memoryOperationExplicit {
 		if requireActive {
@@ -179,7 +134,7 @@ func memoryRecordOwnerLocked(parent *conversation, scope CallScope, request Memo
 		}
 		return memoryHistoricalOwnerLocked(parent, scope, request.Kind)
 	}
-	return memoryAutomaticOwnerLocked(parent, scope, request, requireActive)
+	return Turn{}, false // an operation of an older version, which nothing continues
 }
 
 func memoryHistoricalOwnerLocked(parent *conversation, scope CallScope, kind string) (Turn, bool) {
@@ -234,7 +189,8 @@ func (r *memoryRuntime) durableFenceLocked(record memoryOperationRecord) error {
 	if err != nil {
 		return err
 	}
-	if snapshot.GlobalRevision != record.View.Base.GlobalRevision ||
+	// A recall writes no note and reads the tree it began with: what others save meanwhile does not concern it.
+	if record.View.Kind != "recall" && snapshot.GlobalRevision != record.View.Base.GlobalRevision ||
 		snapshot.Dialog == nil || record.View.Base.Dialog == nil || snapshot.Dialog.Revision != record.View.Base.Dialog.Revision ||
 		snapshot.Dialog.Route != record.View.Base.Dialog.Route || snapshot.Dialog.Cache.Revision != record.View.Base.Dialog.Cache.Revision || snapshot.Dialog.Cursor.Revision != record.View.Base.Dialog.Cursor.Revision {
 		return &Error{Code: "conflict", Detail: "memory base, route, cache or cursor changed"}
@@ -337,13 +293,7 @@ func (s *Service) startMemoryOperation(ctx context.Context, scope CallScope, req
 		}
 	}
 	s.memory.retainOperationsIfDueLocked(time.Now().UTC())
-	activeOperations := 0
-	for _, existing := range s.memory.operations {
-		if !memoryOperationTerminal(existing.View.State) {
-			activeOperations++
-		}
-	}
-	if activeOperations >= maxActiveMemoryOperations {
+	if s.memory.activeForOwnerLocked(scope.SessionID) >= maxActiveMemoryOperations {
 		return MemoryOperationView{}, &Error{Code: "busy", Detail: "memory operation queue is full"}
 	}
 	parent.mu.Lock()
@@ -374,38 +324,17 @@ func (s *Service) startMemoryOperation(ctx context.Context, scope CallScope, req
 			cursor = base.Dialog.Cursor
 		}
 		scopeValue := HistoryScope{}
-		if normalized.Trigger == "completed_turn" {
-			scopeValue.ThroughTurn = owner.Number
-		} else if owner.Context != nil {
+		if owner.Context != nil {
 			scopeValue = owner.Context.Scope
 		} else if owner.Number > 0 {
 			scopeValue.ThroughTurn = owner.Number - 1
 		}
 		candidate := activeUserMemoryWindow(owner, scopeValue)
 		var window *HistoryWindow
-		if normalized.Trigger == memoryOperationExplicit && owner.Text != "" {
-			// Explicit recording follows the current request. It must not drain
-			// an unrelated background backlog or lose already processed context.
-			window = &candidate
-		} else if normalized.Trigger != "completed_turn" && owner.Text != "" && cursor.SourceRef == memoryHistoryIdentity(candidate.Source) {
-			text, total, directErr := directHistoryWindow(owner.Text, cursor.Offset, 2048)
-			if directErr != nil {
-				return MemoryOperationView{}, directErr
-			}
-			candidate.Text, candidate.Offset, candidate.NextOffset, candidate.Total = text, cursor.Offset, cursor.Offset+int64(utf8.RuneCountInString(text)), total
-			candidate, _ = fitHistoryWindow(candidate)
-			if candidate.NextOffset > candidate.Offset {
-				window = &candidate
-			}
-		} else {
-			var sourceErr error
-			window, sourceErr = s.freshMemoryHistory(scope.SessionID, scopeValue, cursor, normalized.Trigger == "completed_turn")
-			if sourceErr != nil {
-				return MemoryOperationView{}, sourceErr
-			}
-			if window == nil && normalized.Trigger != "completed_turn" && owner.Text != "" && candidate.NextOffset > candidate.Offset {
-				window = &candidate
-			}
+		if owner.Text != "" {
+			window = &candidate // recording follows the current request
+		} else if window, err = s.freshMemoryHistory(scope.SessionID, scopeValue, cursor); err != nil {
+			return MemoryOperationView{}, err
 		}
 		source = window
 	}
@@ -427,9 +356,7 @@ func (s *Service) startMemoryOperation(ctx context.Context, scope CallScope, req
 		RequestID: normalized.RequestID, Kind: normalized.Kind, Trigger: normalized.Trigger, Mode: scope.Mode, State: "queued", Provider: provider, Model: model,
 		EnableEpoch: s.memory.epoch, Base: base, Jobs: []WorkerView{}, CreatedAt: now, Durable: true}
 	recordScope := HistoryScope{}
-	if normalized.Trigger == "completed_turn" {
-		recordScope.ThroughTurn = owner.Number
-	} else if owner.Context != nil {
+	if owner.Context != nil {
 		recordScope = owner.Context.Scope
 	} else if owner.Number > 0 {
 		recordScope.ThroughTurn = owner.Number - 1
@@ -461,15 +388,6 @@ func (s *Service) startMemoryOperation(ctx context.Context, scope CallScope, req
 		go s.executeMemoryOperation(view.ID)
 	}
 	return cloneMemoryOperation(view), nil
-}
-
-func treeHasNoNotes(tree MemoryTreePage) bool {
-	for _, entry := range tree.Entries {
-		if entry.Source != nil {
-			return false
-		}
-	}
-	return true
 }
 
 func (s *Service) memoryOperationRecord(id string) (memoryOperationRecord, error) {
@@ -552,8 +470,8 @@ func (s *Service) startMemoryWorker(ctx context.Context, record memoryOperationR
 	}
 	scope := memoryWorkerScope(record)
 	guard := s.memoryWorkerGuard(record.View.ID, state)
-	if record.Request.Trigger == "completed_turn" || record.Submission != nil {
-		return s.startHistoricalJobGuarded(ctx, scope, request, "", guard)
+	if record.Submission != nil {
+		return s.startHistoricalJobGuarded(ctx, scope, request, guard)
 	}
 	return s.startJobGuarded(ctx, scope, request, guard)
 }
@@ -798,6 +716,21 @@ func memoryFirstNoteRequested(record memoryOperationRecord) bool {
 	return requested
 }
 
+// rememberPhrases are the ways to ask for a note, by language: the words before a
+// fact, and a statement about oneself that ends with a request to remember it.
+var rememberPhrases = []struct{ before, about, after, negations []string }{
+	{ // English
+		before: []string{"remember:", "remember that ", "remember this fact:", "remember this preference:", "remember this durable fact:", "remember this durable preference:"},
+		about:  []string{"my name is ", "call me ", "i prefer "},
+		after:  []string{"remember that", "remember this", "remember it", "remember"}, negations: []string{" not", "n't", "n’t", " never"},
+	},
+	{ // Russian
+		before: []string{"запомни:", "запомни, что ", "запомни что ", "запомни, "},
+		about:  []string{"меня зовут ", "называй меня ", "я предпочитаю "},
+		after:  []string{"запомни"}, negations: []string{" не"},
+	},
+}
+
 func memoryFirstNoteRange(record memoryOperationRecord) (int, int, bool) {
 	if !memoryFirstNoteRecord(record) || len(record.Context) > 0 || record.Source == nil || record.Source.Offset != 0 ||
 		record.Source.Source.Kind != "turn_user" || !record.Source.Source.Sealed || record.Source.Source.Completeness != "exact" {
@@ -805,29 +738,34 @@ func memoryFirstNoteRange(record memoryOperationRecord) (int, int, bool) {
 	}
 	text := strings.ToLower(record.Source.Text)
 	end := utf8.RuneCountInString(text)
-	prefixOffset := 0
-	if strings.HasPrefix(text, "please ") {
-		text, prefixOffset = text[len("please "):], len("please ")
-	}
-	for _, prefix := range []string{"remember:", "remember that ", "remember this fact:", "remember this preference:", "remember this durable fact:", "remember this durable preference:",
-		"запомни:", "запомни, что ", "запомни что ", "запомни, "} {
-		if strings.HasPrefix(text, prefix) {
-			return prefixOffset + utf8.RuneCountInString(prefix), end, true
+	request, polite := strings.CutPrefix(text, "please ")
+	offset := len(text) - len(request)
+	for _, phrases := range rememberPhrases {
+		for _, prefix := range phrases.before {
+			if strings.HasPrefix(request, prefix) {
+				return offset + utf8.RuneCountInString(prefix), end, true
+			}
 		}
 	}
-	// Recognize the reported direct name/preference form with a trailing
-	// imperative only in a complete, single-line user statement. Quoted text,
-	// indentation, negation and arbitrary trailing mentions are not commands.
-	if prefixOffset == 0 && record.Source.NextOffset == record.Source.Total && !strings.ContainsAny(text, "\r\n") &&
-		(strings.HasPrefix(text, "меня зовут ") || strings.HasPrefix(text, "называй меня ") || strings.HasPrefix(text, "я предпочитаю ")) {
-		for _, suffix := range []string{", запомни.", ", запомни!", ", запомни", " запомни.", " запомни!", " запомни"} {
-			if strings.HasSuffix(text, suffix) {
-				fact := strings.TrimSuffix(text, suffix)
-				if strings.HasSuffix(fact, " не") {
-					return 0, 0, false
-				}
-				return 0, utf8.RuneCountInString(fact), true
+	// The request at the end counts only in a complete, single-line statement.
+	// Quoted text, indentation, negation and trailing mentions are not commands.
+	if polite || record.Source.NextOffset != record.Source.Total || strings.ContainsAny(text, "\r\n") {
+		return 0, 0, false
+	}
+	said := strings.TrimSuffix(strings.TrimSuffix(text, "."), "!")
+	for _, phrases := range rememberPhrases {
+		if !slices.ContainsFunc(phrases.about, func(prefix string) bool { return strings.HasPrefix(said, prefix) }) {
+			continue
+		}
+		for _, words := range phrases.after {
+			fact, asked := strings.CutSuffix(said, " "+words)
+			if !asked {
+				continue
 			}
+			if slices.ContainsFunc(phrases.negations, func(no string) bool { return strings.HasSuffix(fact, no) }) {
+				return 0, 0, false
+			}
+			return 0, utf8.RuneCountInString(strings.TrimSuffix(fact, ",")), true
 		}
 	}
 	return 0, 0, false
@@ -1203,6 +1141,11 @@ func (s *Service) commitMemoryOperation(operationID string) (MemoryOperationView
 	if err != nil {
 		return cloneMemoryOperation(record.View), err
 	}
+	if record.View.Kind == "recall" {
+		if record, err = s.recallOnCurrentLocked(store, record); err != nil {
+			return cloneMemoryOperation(record.View), err
+		}
+	}
 	receipt, err := store.commitRetaining(record.Prepared.Commit, s.memory.pinsLocked())
 	if err != nil {
 		return cloneMemoryOperation(record.View), err
@@ -1225,6 +1168,26 @@ func (s *Service) commitMemoryOperation(operationID string) (MemoryOperationView
 	s.memory.operations[operationID] = record
 	s.memory.signalLocked(operationID)
 	return cloneMemoryOperation(record.View), nil
+}
+
+// recallOnCurrentLocked saves the prepared commit of a recall anew when others
+// saved notes since it began, so that a restart still finds its receipt.
+func (s *Service) recallOnCurrentLocked(store *MemoryStore, record memoryOperationRecord) (memoryOperationRecord, error) {
+	current, err := store.Snapshot(record.View.SessionID)
+	if err != nil || current.GlobalRevision == record.Prepared.Commit.ExpectedGlobalRevision {
+		return record, err
+	}
+	prepared := *record.Prepared
+	prepared.Commit.ExpectedGlobalRevision = current.GlobalRevision
+	if prepared.Commit, prepared.MutationSHA256, err = normalizeMemoryCommit(prepared.Commit); err != nil {
+		return record, err
+	}
+	record.Prepared = &prepared
+	if err := s.memory.disk.saveOperation(record); err != nil {
+		return record, err
+	}
+	s.memory.operations[record.View.ID] = record
+	return record, nil
 }
 
 func memoryFailureState(err error) string {
@@ -1300,9 +1263,6 @@ func (s *Service) prepareMemoryCommit(record memoryOperationRecord, windows []me
 			return prepared, "", &Error{Code: "invalid_memory_proposal", Detail: "memory record has no fresh history source"}
 		}
 		commit.Cache.Text = *proposal.NextCache
-		if record.Request.Trigger != memoryOperationExplicit && record.Request.Trigger != memoryOperationSubmission {
-			commit.Cursor = &MemoryCursorUpdate{ExpectedRevision: base.Dialog.Cursor.Revision, SourceRef: memoryHistoryIdentity(record.Source.Source), Offset: record.Source.NextOffset}
-		}
 		var provenance []MemoryProvenance
 		if record.Source != nil {
 			provenance = append(provenance, memoryHistoryProvenance(record.View.ID, *record.Source))

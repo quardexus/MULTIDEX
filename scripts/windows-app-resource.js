@@ -85,6 +85,7 @@ function stampWindowsAppResources({ appRoot, version, target }) {
   const childEnv = { ...process.env, GOWORK: resolveReleaseGoWork(appRoot) };
   delete childEnv.UPDATE_SIGNING_KEY;
   delete childEnv.AUTHOR_SIGNING_KEY;
+  let lastError = '';
   for (const attempt of attempts) {
     try {
       execFileSync(attempt.command, attempt.args, {
@@ -96,11 +97,13 @@ function stampWindowsAppResources({ appRoot, version, target }) {
         throw new Error('no .syso produced');
       }
       return { output, label: attempt.label };
-    } catch (_) {
+    } catch (error) {
+      lastError = String(error?.stderr || error?.message || error).trim().slice(0, 500);
       fs.rmSync(output, { force: true });
     }
   }
-  throw new Error(`could not stamp Windows version resources; install ${GOVERSIONINFO_PACKAGE}`);
+  const detail = lastError ? ` (${lastError})` : '';
+  throw new Error(`could not stamp Windows version resources; install ${GOVERSIONINFO_PACKAGE}${detail}`);
 }
 
 module.exports = {

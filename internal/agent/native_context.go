@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -66,6 +67,23 @@ const nativeFactsPrefix = "Multidex host policy for Smart Memory in this convers
 // agyIntakeBudget keeps an Antigravity bootstrap under the CLI's per-message
 // intake with room for the transport preamble and the transcript's labels.
 const agyIntakeBudget = inference.AntigravityIntakeBytes - 8192
+
+const (
+	defaultNativeWindow    = 200_000 // tokens, while no answer has named the model's window
+	minNativeHistoryBudget = 64 << 10
+)
+
+// nativePromptTooLong recognizes how the CLIs say that an input does not fit.
+func nativePromptTooLong(detail string) bool {
+	detail = strings.ReplaceAll(strings.ToLower(detail), "_", " ")
+	for _, words := range []string{"prompt is too long", "prompt too long", "input is too long", "input too long", "too many tokens",
+		"context window", "context length", "maximum context"} {
+		if strings.Contains(detail, words) {
+			return true
+		}
+	}
+	return false
+}
 
 func nativeFingerprintFor(tools bool, turn Turn, system string, target *EditTarget) nativeFingerprint {
 	policy := "ordinary"
@@ -243,10 +261,10 @@ func nativeTranscriptBytes(system string, messages []inference.Message) int {
 
 // fitNativeBootstrap keeps a bootstrap under the CLI's intake. It replaces the
 // largest earlier messages, largest first, by markers that name the withheld
-// size and where the text can still be read; the first message and the whole
-// current turn (from index current) stay intact. It returns the fitted copy
-// and what was withheld; a context that still does not fit is left to the
-// provider's own error.
+// size and where the text can still be read, and then leaves out the oldest ones;
+// the first message and the whole current turn (from index current) stay intact.
+// It returns the fitted copy and what was withheld; a current turn that does not
+// fit is left to the provider's own error.
 func fitNativeBootstrap(system string, messages []inference.Message, current, budget int, protected ...int) ([]inference.Message, int, int) {
 	total := nativeTranscriptBytes(system, messages)
 	if total <= budget {
@@ -255,14 +273,7 @@ func fitNativeBootstrap(system string, messages []inference.Message, current, bu
 	fitted := append([]inference.Message(nil), messages...)
 	var candidates []int
 	for index := 1; index < current && index < len(fitted); index++ {
-		keep := false
-		for _, pinned := range protected {
-			if index == pinned {
-				keep = true
-				break
-			}
-		}
-		if keep {
+		if slices.Contains(protected, index) {
 			continue
 		}
 		if len(nativeWithheldMarker(len(fitted[index].Content), fitted[index].Role)) < len(fitted[index].Content) {
@@ -285,7 +296,47 @@ func fitNativeBootstrap(system string, messages []inference.Message, current, bu
 		count++
 		bytes += size
 	}
-	return fitted, count, bytes
+	if total <= budget {
+		return fitted, count, bytes
+	}
+	short, dropped := dropOldestMessages(fitted, current, total-budget, protected)
+	for _, index := range dropped {
+		if fitted[index].Content == messages[index].Content { // not counted above
+			count++
+			bytes += len(messages[index].Content)
+		}
+	}
+	return short, count, bytes
+}
+
+// dropOldestMessages leaves out as many of the oldest earlier messages as free the
+// excess, and none when even all of them would not.
+func dropOldestMessages(messages []inference.Message, current, excess int, protected []int) ([]inference.Message, []int) {
+	excess += len(nativeDroppedMarker(len(messages))) + 16
+	var dropped []int
+	for index := 1; index < min(current, len(messages)) && excess > 0; index++ {
+		if !slices.Contains(protected, index) {
+			dropped = append(dropped, index)
+			excess -= len(messages[index].Content) + 16
+		}
+	}
+	if excess > 0 {
+		return messages, nil
+	}
+	short := make([]inference.Message, 0, len(messages)-len(dropped)+1)
+	for index, message := range messages {
+		if index == dropped[0] {
+			short = append(short, inference.Message{Role: "user", Content: nativeDroppedMarker(len(dropped))})
+		}
+		if _, left := slices.BinarySearch(dropped, index); !left {
+			short = append(short, message)
+		}
+	}
+	return short, dropped
+}
+
+func nativeDroppedMarker(count int) string {
+	return fmt.Sprintf("[withheld: the %d oldest messages of this conversation, which is longer than a new session takes. Do not guess what they contained: search the history of this conversation, or ask the user.]", count)
 }
 
 func nativeWithheldMarker(size int, role string) string {

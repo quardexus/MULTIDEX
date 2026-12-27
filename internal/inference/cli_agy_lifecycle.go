@@ -12,17 +12,6 @@ import (
 	"time"
 )
 
-// waitAgyTerminalExit is called only after a terminal result event: a nonempty
-// SUCCESS, or an explicit AGY failure that stays a failure while its AGY_ERROR
-// diagnostic reaches stderr. The grace period lets the native CLI flush its
-// store and exit normally; it never decides whether generation finished, and
-// a failed result is never turned into success here. A stalled shutdown is confined
-// to this invocation's existing process-tree guard, not other native sessions.
-func waitAgyTerminalExit(ctx context.Context, launch agentLaunch, cancel context.CancelFunc, releaseGuard func()) error {
-	_, err := waitAgyTerminalExitWithin(ctx, launch, cancel, releaseGuard, agentCommandStopTimeout)
-	return err
-}
-
 // agyNativeExitGrace is the shutdown grace of a native AGY conversation. AGY
 // still flushes its conversation store after the terminal result (changelog
 // 1.1.24 and 1.1.28); cutting that short can lose the turn the next resume
@@ -53,9 +42,10 @@ func (launch agyDrainedLaunch) Wait() error {
 	return launch.agentLaunch.Wait()
 }
 
-// waitAgyTerminalExitWithin is waitAgyTerminalExit with an explicit grace. It
-// also reports whether Multidex stopped the process instead of the process
-// exiting on its own: after the grace, or because the caller canceled.
+// waitAgyTerminalExitWithin is called after a terminal result event. The grace lets
+// the CLI flush its store and exit; it never decides whether the turn succeeded.
+// stopped tells that Multidex ended the process, after the grace or because the
+// caller canceled. Only this call's own process tree is stopped.
 func waitAgyTerminalExitWithin(ctx context.Context, launch agentLaunch, cancel context.CancelFunc, releaseGuard func(), grace time.Duration) (stopped bool, _ error) {
 	defer func() {
 		cancel()

@@ -38,12 +38,15 @@ var tempEntryPatterns = []struct {
 	pattern *regexp.Regexp
 	kind    tempEntryKind
 }{
-	{regexp.MustCompile(`^multidex-cli-worker-[0-9]+$`), tempOwnDirectory},
+	{regexp.MustCompile(`^multidex-(cli-worker|acp-isolated|container-build)-[0-9]+$`), tempOwnDirectory},
+	{regexp.MustCompile(`^mdx-(build|composer-probe)-[0-9]+$`), tempOwnDirectory},
 	{regexp.MustCompile(`^multidex-codex-home-[0-9]+$`), tempOwnDirectory},
 	{regexp.MustCompile(`^multidex-security-[0-9]+$`), tempOwnDirectory},
+	{regexp.MustCompile(`^multidex-tray-[0-9A-Za-z]+$`), tempOwnDirectory},
 	{regexp.MustCompile(`^mdx-go-[0-9]+$`), tempOwnDirectory},
 	{regexp.MustCompile(`^multidex-[a-z][a-z0-9-]*-instructions-[0-9]+\.md$`), tempOwnFile},
-	{regexp.MustCompile(`^multidex-(install|remote)-[0-9]+\.qbox$`), tempOwnFile},
+	{regexp.MustCompile(`^multidex-(install|remote|provider)-[0-9]+\.qbox$`), tempOwnFile},
+	{regexp.MustCompile(`^qbox-upload-[0-9]+\.qbox$`), tempOwnFile},
 	{regexp.MustCompile(`^multidex-legacy-dexus-[0-9]+\.yml$`), tempOwnFile},
 	{regexp.MustCompile(`^dexus-single-[0-9]+\.yml$`), tempOwnFile},
 	// Child processes inherit this directory as their TMP. Their leftovers are

@@ -255,6 +255,8 @@ type sourceDecision struct {
 // stable publisher key identity; neither a source label nor an author name is
 // an authority-bearing value.
 type sourceCandidate struct {
+	Name              string `json:"name,omitempty"`
+	Version           string `json:"version,omitempty"`
 	SHA256            string `json:"sha256"`
 	AuthorName        string `json:"author_name"`
 	AuthorPubkey      string `json:"author_pubkey"`

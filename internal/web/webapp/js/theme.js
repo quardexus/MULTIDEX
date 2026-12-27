@@ -13,6 +13,7 @@ const TAB_FRAMES = '#app-frames iframe';
 const APP_FRAMES = `${TAB_FRAMES}, #mdx-background-frames iframe`;
 
 let _theme = DEFAULT_THEME;
+let _userChoseTheme = false;
 const loadedFrames = new WeakSet();
 
 export function currentTheme() { return _theme; }
@@ -36,7 +37,9 @@ export function initTheme() {
 // Called by the settings theme picker; persists the choice and repaints the
 // shell. Names outside the contract allowlist are ignored.
 export function setTheme(next) {
-  if (!THEMES.has(next) || next === _theme) return;
+  if (!THEMES.has(next)) return;
+  _userChoseTheme = true;
+  if (next === _theme) return;
   applyTheme(next);
   void persistUIPreference({ ui_theme: _theme });
 }
@@ -52,6 +55,7 @@ function applyTheme(next) {
 // origin-scoped local cache; when the host has none yet, a theme chosen only
 // locally moves to it once.
 export function adoptHostTheme(hostTheme) {
+  if (_userChoseTheme) return;
   if (THEMES.has(hostTheme)) {
     if (hostTheme !== _theme) applyTheme(hostTheme);
     return;

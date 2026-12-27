@@ -405,6 +405,8 @@ function runShellAction(payload) {
   throw new Error('Shell UI scope supports only query, scroll, or click');
 }
 
+const MAX_CLIENT_SNAPSHOT_BYTES = 96 * 1024;
+
 function boundedTerminal(payload, ok, value, code = '') {
   const identity = {
     window_id: windowID,
@@ -416,12 +418,14 @@ function boundedTerminal(payload, ok, value, code = '') {
     ? { ...identity, ok: true, result: value }
     : { ...identity, ok: false, code: code || 'failed', error: clip(value, MAX_ERROR) };
   try {
-    if (jsonBytes(body) <= MAX_RESULT_BYTES) return body;
+    const limit = ok ? MAX_CLIENT_SNAPSHOT_BYTES : MAX_RESULT_BYTES;
+    if (jsonBytes(body) <= limit) return body;
   } catch (_) {}
   body = {
     ...identity,
     ok: false,
-    error: `UI action result exceeds ${MAX_RESULT_BYTES} bytes`,
+    code: 'result_too_large',
+    error: `UI action result exceeds ${MAX_CLIENT_SNAPSHOT_BYTES} bytes`,
   };
   return body;
 }
@@ -431,10 +435,14 @@ async function postTerminal(payload, ok, value, code = '') {
   const body = boundedTerminal(payload, ok, value, code);
   try {
     await api('POST', `/api/v1/debug-ui/actions/${actionID}/result`, body);
-  } catch (_) {
-    // Jobs are intentionally at-most-once. Live-SSE disconnect handling marks
-    // an unfinished read as unknown and an unfinished mutation as ambiguous;
-    // never repeat a visible interaction merely because its result was lost.
+  } catch (err) {
+    // Result delivery is not an interaction: send one compact error if the
+    // success payload was rejected (for example HTTP 413 after escaping) so
+    // the window does not remain stuck waiting on an inflight action.
+    if (body.ok) {
+      const fallback = boundedTerminal(payload, false, err?.message || 'Failed to deliver UI action result', 'result_delivery_failed');
+      try { await api('POST', `/api/v1/debug-ui/actions/${actionID}/result`, fallback); } catch (_) {}
+    }
   }
 }
 

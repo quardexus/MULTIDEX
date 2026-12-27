@@ -429,7 +429,7 @@ func (s *Server) handleAgentBuiltinLoad(w http.ResponseWriter, r *http.Request) 
 		}
 		if !host.PageConnected() {
 			host.MarkCachedVariantPending(variant)
-			go host.StartCachedVariantWhenConnected(variant, 30*time.Second)
+			go host.StartCachedVariantWhenConnected(variant, inference.CachedLoadPatience)
 			respond(inference.BuiltinCachedLoadPending)
 			return
 		}
@@ -441,7 +441,7 @@ func (s *Server) handleAgentBuiltinLoad(w http.ResponseWriter, r *http.Request) 
 	}
 	if status == inference.BuiltinCachedLoadPending {
 		host.MarkCachedVariantPending(variant)
-		go host.StartCachedVariantWhenConnected(variant, 30*time.Second)
+		go host.StartCachedVariantWhenConnected(variant, inference.CachedLoadPatience)
 	}
 	respond(status)
 }

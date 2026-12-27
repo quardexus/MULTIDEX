@@ -52,8 +52,7 @@ func cloneActivity(activity *Activity) *Activity {
 		return nil
 	}
 	copy := *activity
-	// Preserve the presentation shape of saved turns and 0.7.31 receipts.
-	// New tool receipts use the single dotted mode; no history is rewritten.
+	// A saved receipt has one dotted mode, an older one a separate branch.
 	if copy.Branch == "" {
 		if selected, err := activityFromMode(copy.Mode); err == nil {
 			copy = selected

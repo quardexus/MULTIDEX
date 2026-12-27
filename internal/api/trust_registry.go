@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -16,9 +15,6 @@ import (
 )
 
 const maxTrustRegistryBytes int64 = 2 << 20
-
-type trustRegistryReplaceFunc func(staged, target string) error
-type trustRegistrySyncDirFunc func(path string) error
 
 // writeTrustRegistryAtomically protects device-local trust decisions from a
 // partial write during a crash or power loss. The staged file lives beside the
@@ -47,47 +43,4 @@ func readTrustRegistry(path string, target interface{}) error {
 		return fmt.Errorf("trust registry must contain exactly one JSON object")
 	}
 	return nil
-}
-
-func writeTrustRegistryAtomicallyWith(
-	path string,
-	data []byte,
-	replace trustRegistryReplaceFunc,
-	syncDir trustRegistrySyncDirFunc,
-) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp-*")
-	if err != nil {
-		return err
-	}
-	tmpPath := tmp.Name()
-	committed := false
-	defer func() {
-		if !committed {
-			_ = os.Remove(tmpPath)
-		}
-	}()
-	if err := tmp.Chmod(0600); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := replace(tmpPath, path); err != nil {
-		return err
-	}
-	committed = true
-	return syncDir(dir)
 }

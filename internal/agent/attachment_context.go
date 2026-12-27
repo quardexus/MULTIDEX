@@ -6,9 +6,11 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/quardexus/multidex/internal/inference"
 	"github.com/quardexus/multidex/internal/securematerial"
@@ -69,15 +71,12 @@ func (s *Service) validateAttachments(ctx context.Context, provider, model, mode
 	return nil
 }
 
-// Native agents receive stable private copies, never the immutable store. Other
-// providers get temporary verified bytes for this call only. Refreshing a native
-// copy repairs edits made by a prior CLI call without changing the user's file.
-func (s *Service) materializeAttachmentContext(ctx context.Context, sessionID, provider, mode string, messages []inference.Message) ([]inference.Message, func(), error) {
-	cleanup := func() {}
-	var directory string
+// Providers receive private copies, never the immutable store. A copy stays for
+// the conversation and is made anew when it is not the one that was written: a
+// CLI agent may have edited it.
+func (s *Service) materializeAttachmentContext(ctx context.Context, sessionID, provider, mode string, messages []inference.Message) ([]inference.Message, error) {
 	native := nativeAttachmentProvider(provider)
 	out := append([]inference.Message(nil), messages...)
-	materialized := map[string]inference.Attachment{}
 	for index, message := range messages {
 		if len(message.Attachments) == 0 {
 			continue
@@ -90,66 +89,28 @@ func (s *Service) materializeAttachmentContext(ctx context.Context, sessionID, p
 		}
 		for _, declared := range message.Attachments {
 			if err := ctx.Err(); err != nil {
-				cleanup()
-				return nil, func() {}, err
+				return nil, err
 			}
-			value, reader, err := s.OpenFile(sessionID, declared.ID)
+			value, _, err := s.attachment(sessionID, declared.ID)
 			if err != nil {
-				cleanup()
-				return nil, func() {}, err
+				return nil, err
 			}
-			actual := inferenceAttachment(value)
+			copy := inferenceAttachment(value)
 			declared.Path = ""
-			if actual != declared {
-				reader.Close()
-				cleanup()
-				return nil, func() {}, &Error{Code: "storage", Detail: "accepted attachment manifest changed"}
+			if copy != declared {
+				return nil, &Error{Code: "storage", Detail: "accepted attachment manifest changed"}
 			}
 			manifests = append(manifests, value)
 			use, err := attachmentUsesProvider(value, provider, mode)
 			if err != nil {
-				reader.Close()
-				cleanup()
-				return nil, func() {}, err
+				return nil, err
 			}
 			if !use {
-				reader.Close()
 				continue
 			}
-			copy, exists := materialized[value.ID]
-			if !exists {
-				if directory == "" {
-					if native {
-						directory, err = attachmentDirectoryPath(s.store.root, true, sessionID, "file-inputs")
-					} else {
-						var parent string
-						parent, err = attachmentDirectoryPath(s.store.root, false, sessionID)
-						if err == nil {
-							directory, err = os.MkdirTemp(parent, ".attachment-call-")
-							if err == nil {
-								cleanup = func() { _ = os.RemoveAll(directory) }
-							}
-						}
-					}
-				}
-				var data []byte
-				if err == nil {
-					data, err = io.ReadAll(reader)
-				}
-				copy = actual
-				copy.Path = filepath.Join(directory, attachmentCopyName(value))
-				if err == nil {
-					// Atomic replacement does not follow an existing destination link.
-					err = securematerial.AtomicWrite(copy.Path, data, MaxAttachmentBytes)
-				}
-				if err != nil {
-					reader.Close()
-					cleanup()
-					return nil, func() {}, err
-				}
-				materialized[value.ID] = copy
+			if copy.Path, err = s.attachmentCopy(sessionID, value); err != nil {
+				return nil, err
 			}
-			reader.Close()
 			out[index].Attachments = append(out[index].Attachments, copy)
 			if native {
 				nativePaths = append(nativePaths, struct {
@@ -165,20 +126,88 @@ func (s *Service) materializeAttachmentContext(ctx context.Context, sessionID, p
 			out[index].Content += "\nNative file input copies (read these exact paths to inspect the attached files):\n" + string(raw)
 		}
 	}
-	return out, cleanup, nil
+	return out, nil
+}
+
+type attachmentCopyStamp struct {
+	size     int64
+	modified time.Time
+}
+
+func (s *Service) attachmentCopy(sessionID string, value Attachment) (string, error) {
+	directory, err := attachmentDirectoryPath(s.store.root, true, sessionID, "file-inputs")
+	if err != nil {
+		return "", err
+	}
+	path := filepath.Join(directory, attachmentCopyName(value))
+	stamp := func() (attachmentCopyStamp, error) {
+		info, err := os.Lstat(path)
+		if err != nil || !info.Mode().IsRegular() || isMemoryReparsePoint(info) {
+			return attachmentCopyStamp{}, err
+		}
+		return attachmentCopyStamp{info.Size(), info.ModTime()}, nil
+	}
+	if written, ok := s.attachmentCopies.Load(path); ok {
+		if now, err := stamp(); err == nil && now == written {
+			return path, nil
+		}
+	}
+	_, reader, err := s.OpenFile(sessionID, value.ID)
+	if err != nil {
+		return "", err
+	}
+	defer reader.Close()
+	data, err := io.ReadAll(reader)
+	if err != nil {
+		return "", err
+	}
+	// Atomic replacement does not follow an existing destination link.
+	if err := securematerial.AtomicWrite(path, data, MaxAttachmentBytes); err != nil {
+		return "", err
+	}
+	if written, err := stamp(); err == nil {
+		s.attachmentCopies.Store(path, written)
+	}
+	return path, nil
+}
+
+// removeAbandonedCopies deletes what a crash left in a conversation: unfinished
+// uploads, and the copies that earlier versions made for a single call.
+func (s *Service) removeAbandonedCopies(sessionID string) {
+	lock := s.sessionPurgeLock(sessionID) // a deletion must find no folder open
+	if !lock.TryLock() {
+		return
+	}
+	defer lock.Unlock()
+	if s.sessionDeleted(sessionID) {
+		return
+	}
+	for _, place := range []struct {
+		prefix string
+		parts  []string
+	}{{".attachment-call-", []string{sessionID}}, {".staging-", []string{sessionID, "attachments"}}} {
+		directory, err := attachmentDirectoryPath(s.store.root, false, place.parts...)
+		if err != nil {
+			continue
+		}
+		entries, _ := os.ReadDir(directory)
+		for _, entry := range entries {
+			if !entry.IsDir() || !strings.HasPrefix(entry.Name(), place.prefix) {
+				continue
+			}
+			info, err := entry.Info()
+			if err != nil || isMemoryReparsePoint(info) || time.Since(info.ModTime()) < time.Hour {
+				continue
+			}
+			if err := os.RemoveAll(filepath.Join(directory, entry.Name())); err != nil {
+				log.Printf("An abandoned attachment copy stays in %s: %v", directory, err)
+			}
+		}
+	}
 }
 
 func nativeAttachmentProvider(provider string) bool {
 	return nativeKindFor(provider) != "" || provider == "cli:cursor"
-}
-
-func hasMessageAttachments(messages []inference.Message) bool {
-	for _, message := range messages {
-		if len(message.Attachments) != 0 {
-			return true
-		}
-	}
-	return false
 }
 
 // Native readers often select the document decoder by extension. Preserve a

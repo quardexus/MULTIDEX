@@ -94,6 +94,8 @@ type ToolReceipt struct {
 	ElapsedMS       int64           `json:"elapsed_ms,omitempty"`
 	IdemHit         bool            `json:"idem_hit,omitempty"`
 	MayHaveExecuted bool            `json:"may_have_executed,omitempty"`
+	// TargetFailed: the application itself answered that the action failed.
+	TargetFailed bool `json:"target_failed,omitempty"`
 }
 
 type ToolStep struct {

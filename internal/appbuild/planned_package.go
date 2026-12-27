@@ -31,6 +31,7 @@ type PlanExecution struct {
 	PublisherAttestation string    // verified Quardexus ID attestation written into package.extensions
 	cacheRoot            string    // owned, ephemeral compiler cache; never a tool argument
 	containerJournalRoot string    // durable host-only receipt store; never packaged
+	downloads            string    // dependencyStore of the workspace
 }
 type plannedLaunch struct {
 	Target       string
@@ -384,9 +385,10 @@ func mintUniqueReqID(baseID, suffix string, used map[string]bool) string {
 }
 
 func isDependencyLock(name string) bool {
-	switch path.Base(name) {
+	base := path.Base(name)
+	switch base {
 	case "package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "go.sum", "requirements.lock", "poetry.lock", "uv.lock", "composer.lock", "packages.lock.json", "gradle.lockfile", "Cargo.lock":
 		return true
 	}
-	return false
+	return strings.HasPrefix(base, "packages.") && strings.HasSuffix(base, ".lock.json")
 }

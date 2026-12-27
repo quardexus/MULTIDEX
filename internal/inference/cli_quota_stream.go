@@ -22,6 +22,10 @@ type cliQuotaWatch struct {
 	terminal                      bool
 	unsubmitted                   bool
 	quota, rate                   *CLIQuotaError
+	// hostInput is the UUID of the one message sent over Claude's control
+	// protocol, empty for a prompt sent as plain text.
+	hostInput string
+	handshake bool
 	// Used by a separate 503 observer. Quota/fallback retain their existing
 	// vocabulary; 503 continuation additionally requires one ordered input.
 	agyContinuation bool
@@ -66,7 +70,11 @@ func (w *cliQuotaWatch) feed(data []byte) {
 		if end >= 0 {
 			part = data[:end]
 		}
-		if len(w.line)+len(part) > 64<<10 {
+		limit := 64 << 10
+		if w.hostInput != "" && !w.handshake {
+			limit = 1 << 20 // the answer to the handshake lists every command
+		}
+		if len(w.line)+len(part) > limit {
 			w.oversized, w.unsafe, w.line = true, true, nil
 		} else if !w.oversized {
 			w.line = append(w.line, part...)
@@ -111,7 +119,23 @@ func (w *cliQuotaWatch) observe(line []byte) {
 		}
 	case "claude":
 		switch jsonString(frame["type"]) {
+		case "control_response":
+			var answer struct {
+				Response struct {
+					RequestID string `json:"request_id"`
+					Subtype   string `json:"subtype"`
+				} `json:"response"`
+			}
+			w.unsafe = w.unsafe || w.hostInput == "" || w.handshake || json.Unmarshal(line, &answer) != nil ||
+				answer.Response.RequestID != claudeInitializeRequest || answer.Response.Subtype != "success"
+			w.handshake = true
+		case "user":
+			// --replay-user-messages repeats the host's own input.
+			w.unsafe = w.unsafe || w.hostInput == "" || jsonString(frame["uuid"]) != w.hostInput || presentJSON(frame["parent_tool_use_id"])
 		case "system":
+			if jsonString(frame["subtype"]) == "api_retry" {
+				break // the request failed before any answer
+			}
 			if jsonString(frame["subtype"]) == "status" && !presentJSON(frame["compact_result"]) && !presentJSON(frame["compact_error"]) &&
 				(!presentJSON(frame["status"]) || jsonString(frame["status"]) == "requesting") {
 				break

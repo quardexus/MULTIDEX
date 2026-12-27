@@ -195,7 +195,10 @@ func (h *plexusHost) moduleRevision(name string) string {
 		return ""
 	}
 	receipt, ok := h.s.moduleLineages.entry(name)
-	if !ok || receipt.Tombstoned || receipt.Revision == "" {
+	switch {
+	case ok && receipt.Tombstoned:
+		return "removed " + receipt.OriginID // not the state before the installation
+	case !ok || receipt.Revision == "":
 		return "absent"
 	}
 	return receipt.Revision
@@ -262,7 +265,7 @@ func (h *plexusHost) Execute(ctx context.Context, by plexus.Caller, call plexus.
 	case plexusToolPackage:
 		return h.exports.describe(ctx, h.self, by, call)
 	case plexusToolModels:
-		return h.offers.models(ctx, call)
+		return h.offers.models(ctx, by, call)
 	case plexusToolInstall:
 		return h.exports.install(ctx, h.wait(ctx), by, call)
 	case plexusToolApps:

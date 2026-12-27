@@ -11,7 +11,6 @@ import "encoding/json"
 // It never falls back to a model's theoretical max_context_length.
 type LMStudioNativeMetadata struct {
 	Recognized            bool
-	SupportsReasoningOff  bool
 	SupportsVision        *bool
 	LoadedContext         int
 	LoadedContextRelation string
@@ -29,12 +28,7 @@ type lmStudioModel struct {
 }
 
 type lmStudioCapabilities struct {
-	Reasoning lmStudioReasoning `json:"reasoning"`
-	Vision    *bool             `json:"vision"`
-}
-
-type lmStudioReasoning struct {
-	AllowedOptions []string `json:"allowed_options"`
+	Vision *bool `json:"vision"`
 }
 
 type lmStudioLoadedInstance struct {
@@ -70,7 +64,6 @@ func ParseLMStudioNativeMetadata(raw []byte, configuredModelID string) LMStudioN
 		loadedContext, relation := lmStudioLoadedContext(model.LoadedInstances)
 		return LMStudioNativeMetadata{
 			Recognized:            true,
-			SupportsReasoningOff:  lmStudioAdvertisesReasoningOff(model),
 			SupportsVision:        model.Capabilities.Vision,
 			LoadedContext:         loadedContext,
 			LoadedContextRelation: relation,
@@ -103,20 +96,10 @@ func ParseLMStudioNativeMetadata(raw []byte, configuredModelID string) LMStudioN
 	match := aliases[0]
 	return LMStudioNativeMetadata{
 		Recognized:            true,
-		SupportsReasoningOff:  lmStudioAdvertisesReasoningOff(match.model),
 		SupportsVision:        match.model.Capabilities.Vision,
 		LoadedContext:         lmStudioPositiveContext(match.instance.Config.ContextLength),
 		LoadedContextRelation: "exact",
 	}
-}
-
-func lmStudioAdvertisesReasoningOff(model lmStudioModel) bool {
-	for _, option := range model.Capabilities.Reasoning.AllowedOptions {
-		if option == "off" {
-			return true
-		}
-	}
-	return false
 }
 
 // lmStudioLoadedContext requires a usable value for every selected loaded

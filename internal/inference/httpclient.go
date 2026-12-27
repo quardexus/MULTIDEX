@@ -32,7 +32,10 @@ var providerHTTPClient = &http.Client{
 			Timeout:   30 * time.Second,
 			KeepAlive: 30 * time.Second,
 		}).DialContext,
-		ForceAttemptHTTP2:     true,
+		ForceAttemptHTTP2: true,
+		// A connection lost in a change of the network is noticed; a server
+		// answers a ping also while its model thinks.
+		HTTP2:                 &http.HTTP2Config{SendPingTimeout: 30 * time.Second, PingTimeout: 15 * time.Second},
 		TLSHandshakeTimeout:   15 * time.Second,
 		ExpectContinueTimeout: time.Second,
 		MaxIdleConns:          16,
@@ -50,12 +53,10 @@ func ProviderTransport() http.RoundTripper { return providerHTTPClient.Transport
 // Metadata calls (model listings) are the opposite trade-off: nothing streams,
 // the answer is small, and the UI is sitting on a spinner. A configured host
 // that black-holes packets (unplugged LAN box) must fail in dial time, not eat
-// the full request budget — with the generous generation dial above, a models
-// refresh used to hang 10s per dead provider. Only establishment is bounded:
-// once a host has answered, the caller's context is the whole budget. A local
-// runtime (Ollama, LM Studio) can be mid-load when it is asked for its catalog,
-// and the callers size their deadlines for exactly that, so a client-level
-// Timeout here would silently overrule them and report a loading server broken.
+// the full request budget. Only establishment is bounded: once a host has
+// answered, the caller's context is the whole budget. A local runtime (Ollama,
+// LM Studio) can be mid-load when it is asked for its catalog, and a client
+// Timeout here would report a loading server broken.
 const metadataDialTimeout = 3 * time.Second
 
 var metadataHTTPClient = &http.Client{

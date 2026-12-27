@@ -78,7 +78,7 @@ func realDirectory(path string) error {
 }
 
 func validateIdentity(owner, ref string, binding Binding) error {
-	if owner == "" || len(owner) > 256 || !refPattern.MatchString(ref) {
+	if owner == "" || len(owner) > 256 || !refPattern.MatchString(ref) || reservedDirectories[ref] {
 		return fmt.Errorf("invalid artifact owner or reference")
 	}
 	if !appPattern.MatchString(binding.App) {
@@ -137,11 +137,6 @@ func (w *Workspace) removeIncomplete(a Artifact) error {
 		refErr = w.sources.RemoveRef(ctx, a.Ref, a.Source.Commit)
 	}
 	return errors.Join(refErr, w.removeReservation(a.Ref))
-}
-
-func (w *Workspace) save(ctx context.Context, a Artifact) error {
-	_, err := w.saveStatus(ctx, a)
-	return err
 }
 
 // A visible write is not necessarily durable when a final directory sync failed.
@@ -434,19 +429,20 @@ func (w *Workspace) Seal(ctx context.Context, owner, ref string) (Artifact, erro
 			return Artifact{}, err
 		}
 		defer os.Remove(stageRoot)
-		tx, err := installer.StageInstallVerified(a.DexPath, stageRoot, sig, digest)
+		// The package may be for another system: nothing is to start here.
+		packed, err := installer.ExtractVerifiedPackage(ctx, a.DexPath, stageRoot, sig, digest)
 		if err != nil {
 			return Artifact{}, err
 		}
-		defer tx.Rollback()
-		packedFiles, err := scanTree(ctx, tx.Result.InstallDir)
+		defer packed.Close()
+		packedFiles, err := scanTree(ctx, packed.Directory)
 		if err != nil {
 			return Artifact{}, err
 		}
 		if !reflect.DeepEqual(packedFiles, a.Files) {
 			return Artifact{}, fmt.Errorf("signed package content differs from prepared candidate")
 		}
-		if !sameManifest(tx.Result.Manifest, a.Manifest) {
+		if !sameManifest(packed.Manifest, a.Manifest) {
 			return Artifact{}, fmt.Errorf("signed package manifest differs from prepared candidate")
 		}
 	}

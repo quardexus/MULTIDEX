@@ -8,16 +8,14 @@ import (
 	"strings"
 )
 
-// hasMixedToolControl recognises a misplaced, unquoted control block only for
-// format recovery. It never extracts an executable request. A bare example is
-// ambiguous too: the correction asks the model to fence it or send a real call.
+// hasMixedToolControl recognises an unquoted control block among ordinary text.
 // Run this once on the final reply, not on each growing streaming delta.
 func hasMixedToolControl(text string) bool {
 	return scanMixedToolControl(text, nil)
 }
 
-// visit receives non-quoted control spans for display only. A nil visitor
-// preserves the parser's fast first-match check. Neither path accepts a call.
+// visit receives the unquoted control spans; without it the first match ends
+// the scan. Whether a span may run is decided by extractTrailingToolControl.
 func scanMixedToolControl(text string, visit func(start, end int)) bool {
 	var fence byte
 	found := false
@@ -85,6 +83,9 @@ func scanMixedToolControl(text string, visit func(start, end int)) bool {
 				control = line[i] == '{' && (mixedToolMarker(rest[i:end]) ||
 					strings.TrimSpace(rest[end:]) == "" && findNamelessCall(text[:len(text)-len(rest)+i], rest[i:end]) != nil)
 				if !control && !json.Valid([]byte(rest[i:end])) {
+					if line[i] == '[' && end == len(rest) {
+						end = len(line) // never closed: only its own line is prose
+					}
 					proseEnd = len(text) - len(rest) + end
 					i++
 					continue
@@ -164,7 +165,8 @@ func mixedToolCommentary(text string) string {
 
 // extractTrailingToolControl allows ordinary prose immediately BEFORE one
 // unambiguous, unquoted, complete tool call at the very end of the reply.
-// Example lead-ins (e.g. "Example:") and any trailing text stay rejected.
+// Example lead-ins (e.g. "Example:"), any trailing text and calls that remove
+// something stay rejected: the prose may explain how to do it.
 func extractTrailingToolControl(text, mode string) (string, *ToolRequest, bool) {
 	if !hasAutomaticMemory(mode) {
 		return "", nil, false
@@ -191,7 +193,7 @@ func extractTrailingToolControl(text, mode string) (string, *ToolRequest, bool) 
 			req = call.request("", false)
 		}
 	}
-	if err != nil || req == nil {
+	if err != nil || req == nil || destroys(req.Name) {
 		return "", nil, false
 	}
 	return commentary, req, true
@@ -380,9 +382,7 @@ func prefixedToolJSONBraceOffset(s string) (int, bool) {
 // args object can still be rejected. Duplicate keys are tolerated for detection;
 // the next standalone reply must pass the ordinary strict parser to execute.
 func mixedToolMarker(text string) bool {
-	// Alias envelopes mixed with prose are never executable. Recognise them
-	// for recovery and commentary projection just like an explicit tool_call.
-	// This scanner is used by the automatic-memory protocol (tools/8).
+	// An alias envelope counts like an explicit tool_call.
 	implicitMarker := func() bool {
 		dec := json.NewDecoder(strings.NewReader(text))
 		dec.UseNumber()

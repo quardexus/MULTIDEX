@@ -8,7 +8,7 @@
 package atomicfs
 
 import (
-	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 )
@@ -20,12 +20,12 @@ func Rename(oldPath, newPath string) error {
 	}
 	newParent := filepath.Dir(newPath)
 	if err := syncRenameDirectory(newParent); err != nil {
-		return fmt.Errorf("sync renamed payload directory: %w", err)
+		log.Printf("atomicfs: directory sync after rename failed for %s: %v", newParent, err)
 	}
 	oldParent := filepath.Dir(oldPath)
 	if oldParent != newParent {
 		if err := syncRenameDirectory(oldParent); err != nil {
-			return fmt.Errorf("sync old payload directory: %w", err)
+			log.Printf("atomicfs: directory sync after rename failed for %s: %v", oldParent, err)
 		}
 	}
 	return nil

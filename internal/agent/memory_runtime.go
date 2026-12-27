@@ -5,6 +5,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"log"
 	"sort"
 	"strings"
 	"sync"
@@ -26,6 +27,7 @@ type memoryRuntime struct {
 	ownerStores           map[AgentOwner]*MemoryStore
 	disk                  *memoryRuntimeStore
 	operations            map[string]memoryOperationRecord
+	damaged               []damagedOperation
 	done                  map[string]chan struct{}
 	closed                bool
 	operationsRetainedAt  time.Time
@@ -147,7 +149,7 @@ func (r *memoryRuntime) startLocked() error {
 	if err != nil {
 		return err
 	}
-	records, err := r.disk.scanOperations()
+	records, damaged, err := r.disk.scanOperations()
 	if err != nil {
 		return err
 	}
@@ -159,25 +161,24 @@ func (r *memoryRuntime) startLocked() error {
 		if r.sessionDeleted != nil && r.sessionDeleted(record.View.SessionID) {
 			continue
 		}
-		if _, exists := operations[record.View.ID]; exists {
-			return fmt.Errorf("duplicated memory operation identity")
-		}
 		requestKey := memoryOperationRequestKey(record.View)
-		if previous := requestKeys[requestKey]; previous != "" && previous != record.View.ID {
-			return fmt.Errorf("duplicated memory operation request identity")
+		if previous := requestKeys[requestKey]; previous != "" {
+			log.Printf("Memory operation %s is left out: %s has the same request", record.View.ID, previous)
+			damaged = append(damaged, damagedOperation{id: record.View.ID, session: record.View.SessionID})
+			continue
 		}
 		requestKeys[requestKey] = record.View.ID
 		if !memoryOperationTerminal(record.View.State) {
 			if record.View.State == "committing" && record.Prepared != nil {
+				var receipt MemoryCommitReceipt
+				var found bool
 				ownedStore, resolveErr := r.storeForSessionLocked(record.View.SessionID)
-				if resolveErr != nil {
-					return resolveErr
+				if resolveErr == nil {
+					receipt, found, resolveErr = ownedStore.ResolveCommit(record.Prepared.Commit)
 				}
-				receipt, found, resolveErr := ownedStore.ResolveCommit(record.Prepared.Commit)
 				if resolveErr != nil {
-					return resolveErr
-				}
-				if found {
+					record.View.State, record.View.Error, record.View.FinishedAt = "interrupted", "it is unknown whether the memory commit was published before the process restart: "+resolveErr.Error(), &now
+				} else if found {
 					record.View.State, record.View.Commit, record.View.Recall, record.View.FinishedAt = "completed", &receipt, cloneMemoryRecall(record.Prepared.Recall), &now
 				} else {
 					record.View.State, record.View.Error, record.View.FinishedAt = "interrupted", "memory commit has no published receipt after process restart; no provider call or commit was replayed", &now
@@ -197,7 +198,7 @@ func (r *memoryRuntime) startLocked() error {
 		done[record.View.ID] = channel
 	}
 	r.retainOperations(operations, done, now)
-	r.store, r.epoch, r.operations, r.done = store, control.Epoch, operations, done
+	r.store, r.epoch, r.operations, r.damaged, r.done = store, control.Epoch, operations, damaged, done
 	r.initialized = true
 	return nil
 }
@@ -309,11 +310,10 @@ func (r *memoryRuntime) advanceEpochLocked() error {
 	return nil
 }
 
-func (r *memoryRuntime) interruptLocked(cause string, automaticRecallOnly bool) error {
+func (r *memoryRuntime) interruptLocked(cause string) error {
 	now := time.Now().UTC()
 	for id, record := range r.operations {
-		if memoryOperationTerminal(record.View.State) || automaticRecallOnly &&
-			(record.View.Kind != "recall" || record.View.Trigger == memoryOperationExplicit) {
+		if memoryOperationTerminal(record.View.State) {
 			continue
 		}
 		if record.View.State == "committing" && record.Prepared != nil {
@@ -392,7 +392,7 @@ func (r *memoryRuntime) reconcilePreferenceLocked() (bool, error) {
 		if err := r.advanceEpochLocked(); err != nil {
 			return false, err
 		}
-		if err := r.interruptLocked("memory was disabled", false); err != nil {
+		if err := r.interruptLocked("memory was disabled"); err != nil {
 			return false, err
 		}
 	}
@@ -551,7 +551,7 @@ func (s *Service) SetMemoryEnabled(ctx context.Context, sessionID string, enable
 					s.memory.enabled = false
 					return MemoryStatus{}, &Error{Code: "storage", Detail: err.Error()}
 				}
-				if err := s.memory.interruptLocked("memory was disabled", false); err != nil {
+				if err := s.memory.interruptLocked("memory was disabled"); err != nil {
 					s.memory.enabled = false
 					return MemoryStatus{}, &Error{Code: "storage", Detail: err.Error()}
 				}
@@ -671,7 +671,7 @@ func (r *memoryRuntime) close() {
 	r.closed = true
 	r.stopRegroupLocked("conversation service closed")
 	if r.initialized {
-		_ = r.interruptLocked("conversation service closed", false)
+		_ = r.interruptLocked("conversation service closed")
 	}
 	stores := make([]*MemoryStore, 0, len(r.ownerStores)+1)
 	if r.store != nil {

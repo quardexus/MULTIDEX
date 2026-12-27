@@ -2,13 +2,10 @@
 // Copyright (c) 2026 Quardexus
 
 // builtin.go — the built-in inference entry. Built-in models run only in the
-// native hosted engine (builtinhost.go: Bonsai in a Multidex-owned WebView2
-// window, Q1 and Bonsai 2 weight builds). The retired bonsai-local-api bridge
-// (OpenAI-compatible, http://127.0.0.1:1234) is no longer a chat transport:
-// that port belongs to LM Studio and other unrelated servers, so a builtin:
-// call without a connected engine page is refused (builtin_unavailable.go).
-// A build without an engine dist reports the entry as absent and probes
-// nothing.
+// native hosted engine (builtinhost.go: Bonsai in a Multidex-owned window).
+// A builtin: call without a connected engine page is refused
+// (builtin_unavailable.go), never handed to another local server. A build
+// without an engine dist reports the entry as absent and probes nothing.
 package inference
 
 import (
@@ -22,13 +19,6 @@ const (
 	builtinName  = "Bonsai 27B"
 	builtinModel = "bonsai-27b"
 )
-
-// builtinBridgeRoot is the address of the retired bonsai-local-api bridge,
-// also the default port of LM Studio and other OpenAI-compatible servers.
-// Nothing in the built-in path contacts it: no model call, status or download.
-// It stays as the one place that names the address, so tests can put their
-// listener there and prove that nothing arrives.
-var builtinBridgeRoot = "http://127.0.0.1:1234"
 
 // BuiltinStatus is everything the panel needs to render the built-in entry
 // and its download button.
@@ -45,7 +35,7 @@ type BuiltinStatus struct {
 	Error       string  `json:"error,omitempty"`
 	Transport   string  `json:"transport,omitempty"` // hosted|hosted-idle|absent
 
-	// Variants lists the hosted weight builds (Q1, Bonsai 2); empty in a build
+	// Variants lists the hosted weight builds; empty in a build
 	// without the engine.
 	Variants []BuiltinVariantStatus `json:"variants,omitempty"`
 }
@@ -229,8 +219,7 @@ func BuiltinChatProvider(variantID string) (ChatProvider, error) {
 // When the native engine ships with the app its variants are ALWAYS
 // the built-in rows (idle ones start the engine on demand). A build without
 // the engine (development builds with --no-builtin-engine) reports the entry
-// as absent and probes nothing: the retired bonsai-local-api bridge can no
-// longer serve a built-in model.
+// as absent and probes nothing.
 func BuiltinCombinedStatus(ctx context.Context) BuiltinStatus {
 	if host := GetBuiltinHost(); host != nil {
 		st := host.Status()
@@ -239,7 +228,7 @@ func BuiltinCombinedStatus(ctx context.Context) BuiltinStatus {
 			return st
 		}
 		// Engine window not started yet: the variants still render so the
-		// picker shows both builds, but Alive stays HONEST — the panel's
+		// picker shows the offered builds, but Alive stays HONEST — the panel's
 		// button offers "Start engine" for this state, and lying alive=true
 		// here would make it skip straight to Download/Load actions that
 		// have no engine to talk to.

@@ -12,10 +12,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"regexp"
+	"runtime"
 	"sort"
 	"strconv"
+	"syscall"
 	"time"
 )
 
@@ -181,10 +184,21 @@ func replaceArchiveState(root *os.Root, name string, raw []byte) error {
 	if err := writeArchiveExclusive(root, temporary, raw); err != nil {
 		return err
 	}
-	if err := root.Rename(temporary, name); err != nil {
+	err := root.Rename(temporary, name)
+	for pause, until := time.Millisecond, time.Now().Add(2*time.Second); inUseOnWindows(err) && time.Now().Before(until); pause = min(2*pause, 50*time.Millisecond) {
+		time.Sleep(pause)
+		err = root.Rename(temporary, name)
+	}
+	if err != nil {
 		return errors.Join(err, root.Remove(temporary))
 	}
 	return syncArchiveDirectory(root)
+}
+
+// inUseOnWindows: Windows refuses to replace a file while anybody reads it.
+func inUseOnWindows(err error) bool {
+	const sharingViolation = syscall.Errno(32)
+	return runtime.GOOS == "windows" && err != nil && (errors.Is(err, fs.ErrPermission) || errors.Is(err, sharingViolation))
 }
 
 // writeArchiveExclusive creates name and never overwrites an existing file.
@@ -282,6 +296,11 @@ func archivePace(ctx context.Context, worked time.Duration) {
 // calls that are already deduplicated, below the size floor, newer than this
 // owner or remembered as not convertible.
 func (a *callArchive) maintainSession(ctx context.Context, session string, cutoff time.Time, stats *archiveMaintenanceStats, report func(error)) {
+	ctx, end, allowed := a.beginVisit(ctx, session)
+	if !allowed {
+		return
+	}
+	defer end()
 	lock := a.sessionMaintenanceLock(session)
 	lock.Lock()
 	defer lock.Unlock()

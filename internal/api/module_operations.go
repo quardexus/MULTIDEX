@@ -55,15 +55,6 @@ type moduleInstallExpectation struct {
 	accountAdmitted bool
 }
 
-func (s *Server) currentModuleRevision(ctx context.Context, name string) (string, bool, error) {
-	_, release, err := s.moduleOps.acquire(ctx, name)
-	if err != nil {
-		return "", false, err
-	}
-	defer release()
-	return s.currentModuleRevisionLocked(name)
-}
-
 func (s *Server) currentModuleRevisionLocked(name string) (string, bool, error) {
 	installDir := filepath.Join(s.installedAppsDir(), name)
 	if _, err := os.Stat(installDir); err != nil {

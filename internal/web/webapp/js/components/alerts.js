@@ -4,12 +4,14 @@ import { t } from '../i18n.js';
 // Only identical messages from the same source share a card. Closing one
 // silences that exact message for a minute, including a newly opened frame.
 const alerts = new Map();
-const UPDATE_MS = 1000, QUIET_MS = 60_000;
+const UPDATE_MS = 1000, QUIET_MS = 60_000, MAX_MESSAGE_CHARS = 2000, MAX_OPEN_PER_SOURCE = 5;
 
 export function showAlertToast(message, source = 'Multidex', count = 1, type = 'warning') {
   // Only the two existing alert severities are allowed. A warning dismissal
   // must never suppress a later error with the same wording.
   type = type === 'error' ? 'error' : 'warning';
+  const raw = String(message ?? '');
+  message = raw.length > MAX_MESSAGE_CHARS ? `${raw.slice(0, MAX_MESSAGE_CHARS)}…` : raw;
   for (const [key, item] of alerts) {
     if (!item.dismiss && item.quietUntil <= Date.now()) alerts.delete(key);
   }
@@ -17,7 +19,24 @@ export function showAlertToast(message, source = 'Multidex', count = 1, type = '
   let record = alerts.get(key);
   if (record?.quietUntil > Date.now()) return;
   if (!record) {
-    record = {count: 0, timer: 0, dismiss: null, quietUntil: 0};
+    let openForSource = 0;
+    let oldestKey = null;
+    for (const [existingKey, existing] of alerts) {
+      if (existing.source === source && existing.dismiss) {
+        if (oldestKey === null) oldestKey = existingKey;
+        openForSource++;
+      }
+    }
+    if (openForSource >= MAX_OPEN_PER_SOURCE && oldestKey !== null) {
+      const oldest = alerts.get(oldestKey);
+      clearTimeout(oldest.timer);
+      oldest.timer = 0;
+      const dismissOldest = oldest.dismiss;
+      oldest.dismiss = null;
+      dismissOldest(true);
+      alerts.delete(oldestKey);
+    }
+    record = {source, count: 0, timer: 0, dismiss: null, quietUntil: 0};
     alerts.set(key, record);
   }
   const amount = Number.isSafeInteger(count) && count > 0 ? count : 1;

@@ -76,7 +76,7 @@ type diskStore struct {
 	workerRootReady atomic.Bool
 	// Internal service sessions kept in memory (internal_sessions.go): nothing
 	// under their directories is written. persistServiceSessions decides at
-	// creation; nil writes them, as before the debug-port rule.
+	// creation; nil writes them.
 	memoryOnly             sync.Map
 	persistServiceSessions func() bool
 	indexMu                sync.Mutex
@@ -166,27 +166,27 @@ func readJSONBytes(path string) ([]byte, error) {
 	}
 	return securematerial.ReadBounded(path, maxFileBytes)
 }
+
+// unreadError: the file is there but could not be read, so its content is
+// unknown. It says nothing about damage and may pass.
+type unreadError struct{ error }
+
+func (e unreadError) Unwrap() error { return e.error }
+
+func isUnread(err error) bool {
+	var unread unreadError
+	return errors.As(err, &unread)
+}
+
 func readJSON(path string, out any) error {
 	raw, err := readJSONBytes(path)
+	if err != nil && !os.IsNotExist(err) {
+		return unreadError{err}
+	}
 	if err != nil {
 		return err
 	}
 	return json.Unmarshal(raw, out)
-}
-
-func (s *diskStore) create(system, mode string) (sessionMeta, error) {
-	return s.createConfigured(system, mode, nil)
-}
-
-func (s *diskStore) createConfigured(system, mode string, flow *FlowPin) (sessionMeta, error) {
-	meta, err := s.prepareConfigured(system, mode, flow)
-	if err != nil {
-		return sessionMeta{}, err
-	}
-	if err = s.publishPrepared(meta); err != nil {
-		return sessionMeta{}, err
-	}
-	return meta, nil
 }
 
 func (s *diskStore) prepareConfigured(system, mode string, flow *FlowPin) (sessionMeta, error) {
@@ -232,6 +232,23 @@ func (s *diskStore) publishPrepared(meta sessionMeta) (err error) {
 		return err
 	}
 	return nil
+}
+
+// dropUnfinished removes the folder of a chat whose creation a crash cut short. It
+// has no metadata and nothing of the user's.
+func (s *diskStore) dropUnfinished(id string) bool {
+	dir := filepath.Join(s.root, id)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	for _, entry := range entries {
+		temporary := strings.HasPrefix(entry.Name(), ".multidex-secret-") && strings.HasSuffix(entry.Name(), ".tmp")
+		if entry.Name() != "native" && !temporary {
+			return false
+		}
+	}
+	return s.remove(dir) == nil
 }
 
 func (s *diskStore) save(id string, turn Turn) error {
@@ -400,7 +417,7 @@ func validSessionMeta(meta sessionMeta) bool {
 		return false
 	}
 	// A pinned conversation is validated by its pin. Its saved system text is
-	// not: it runs under the current root rendered from the pin (FLW-05).
+	// not: it runs under the current root rendered from the pin.
 	if meta.Flow != nil && (systemWorker(meta) || validateFlowPin(*meta.Flow) != nil || meta.Mode != meta.Flow.Profile.Mode) {
 		return false
 	}

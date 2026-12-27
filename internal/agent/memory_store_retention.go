@@ -77,8 +77,7 @@ func retainMemoryRequests(state *memoryState, pins memoryCommitPins) []string {
 // revisions, and pinned ones. A superseded generation that changed no notes
 // needs none: replays are answered from its receipt, and its notes are those
 // of its global revision (publishedGeneration). Every other directory is
-// removed, so the store grows with dialogs and receipts only through the
-// published state.json, not through a copy of it per kept receipt.
+// removed, so only commits that changed notes add a copy of the state for good.
 func memoryKeptDirectories(state memoryState, pins memoryCommitPins) map[string]bool {
 	keep := map[string]bool{state.Generation: true}
 	if state.NotesGeneration != "" {
@@ -249,24 +248,9 @@ func (s *MemoryStore) ownedGenerationDirectory(id string) (string, bool) {
 	return directory, true
 }
 
-// Sweep removes the generation directories the published state does not keep
-// (memoryKeptDirectories). A directory of a published receipt goes at once:
-// nothing reads it, and a stopped removal or an older layout leaves such
-// directories behind. An unreferenced directory goes once it is minAge old: it
-// may belong to a commit still in flight, or be left by a crash before
-// publication or by a forgotten receipt. A store with no published state is
-// left untouched, and nothing but generation directories is ever removed.
-func (s *MemoryStore) Sweep(minAge time.Duration) (int, error) {
-	j := s.janitor()
-	j.mu.Lock()
-	remove := j.removerLocked()
-	j.mu.Unlock()
-	j.work.Lock()
-	defer j.work.Unlock()
-	return s.sweepGenerations(minAge, remove)
-}
-
-// Call with j.work held.
+// sweepGenerations removes the directories that the published state does not keep.
+// One that no receipt names may belong to a commit in flight, so it goes only once
+// it is minAge old. Call with j.work held.
 func (s *MemoryStore) sweepGenerations(minAge time.Duration, remove func(string) error) (int, error) {
 	generations := filepath.Join(s.root, "generations")
 	for _, directory := range []string{filepath.Dir(s.root), s.root, generations} {

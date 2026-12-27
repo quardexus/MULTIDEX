@@ -15,7 +15,7 @@
 // calibrated by the last prompt_eval_count of the same model, otherwise a
 // cautious UTF-8 byte ratio. An estimate can start proactive optimization; it
 // never proves that a request fits or overflows. A model that is not loaded,
-// a failed read and Ollama Cloud keep the window unknown, as before.
+// a failed read and Ollama Cloud keep the window unknown.
 package inference
 
 import (
@@ -129,8 +129,13 @@ func (p *ollamaProvider) observedWindow() *TokenFact {
 }
 
 // calibrate keeps the input token count of a completed call per prompt byte.
+// Ollama cuts a request that does not fit and counts only the rest, so a call
+// that may have been cut measures nothing.
 func (p *ollamaProvider) calibrate(promptBytes int64, usage *CompletionUsage) {
 	if promptBytes <= 0 || usage == nil || usage.InputTokens == nil || *usage.InputTokens <= 0 {
+		return
+	}
+	if window := p.observedWindow(); window == nil || promptBytes/ollamaUncalibratedBytesPerToken+ollamaTemplateAllowance > window.Tokens {
 		return
 	}
 	ollamaContexts.Lock()
@@ -179,7 +184,7 @@ func (p *ollamaProvider) InspectContext(ctx context.Context, request Request) (C
 	ollamaContexts.byModel[p.contextKey()] = state
 	ollamaContexts.Unlock()
 	capacity := &CallCapacity{ContextWindow: window}
-	if limit := profileMaxTokens(request.Profile, p.cfg.MaxTokens, 0); limit > 0 {
+	if limit := p.cfg.MaxTokens; limit > 0 {
 		capacity.OutputCap = &TokenFact{Tokens: int64(limit), Precision: "configured", Relation: "exact", Source: "ollama.request.num_predict"}
 	}
 	result := ContextInspection{Capacity: capacity}

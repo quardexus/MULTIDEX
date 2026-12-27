@@ -159,43 +159,6 @@ func osVersionAtLeast(actual, minimum string) bool {
 	return true
 }
 
-// SelectPackageArchiveTarget may prove a v1 native CPU from the actual header.
-// It does not rewrite the signed manifest or guess script/native dependencies.
-func SelectPackageArchiveTarget(reader *zip.Reader, d *ManifestDocument, host HostCapabilities) (*TargetSelection, error) {
-	selection, err := SelectPackageTarget(d, host)
-	if !errors.Is(err, ErrUnknownArchitecture) {
-		return selection, err
-	}
-	osName := strings.SplitN(host.Target, "-", 2)[0]
-	filePath := d.Executable[osName]
-	if !SafePackagePath(filePath) {
-		return nil, err
-	}
-	files, indexErr := archiveFiles(reader)
-	if indexErr != nil {
-		return nil, indexErr
-	}
-	file := files[filePath]
-	if file == nil {
-		return nil, errors.New("legacy executable is missing")
-	}
-	proven, inspectErr := archiveNativeTargets(file)
-	if inspectErr != nil {
-		return nil, inspectErr
-	}
-	if !containsString(proven, host.Target) {
-		return nil, ErrUnknownArchitecture
-	}
-	copy := *d
-	c := Compatibility{Targets: []string{host.Target}}
-	if d.Compatibility != nil {
-		c = *d.Compatibility
-		c.Targets = []string{host.Target}
-	}
-	copy.Compatibility = &c
-	return SelectPackageTarget(&copy, host)
-}
-
 func archiveNativeTargets(file *zip.File) ([]string, error) {
 	reader, err := file.Open()
 	if err != nil {

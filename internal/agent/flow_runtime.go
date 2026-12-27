@@ -53,7 +53,7 @@ func flowProfileSystem(profile FlowProfile) string {
 }
 
 // withCurrentRoot replaces the system text saved with a flow-pinned
-// conversation by its current rendering (FLW-05). The pin keeps the user's
+// conversation by its current rendering. The pin keeps the user's
 // profile, its base text and mode, as they are; only Multidex's root comes
 // from this build. The saved text is history: it is neither validated nor
 // sent to a model. A conversation without a pin has nothing to render from
@@ -96,6 +96,9 @@ func (s *Service) resolveNewSessionFlow(requested *FlowRef) (string, string, *Fl
 	pin, err := resolveFlowPin(config, requested)
 	if err != nil {
 		return "", "", nil, err
+	}
+	if s.deps.ToolMode == "" && pin.Profile.Mode != "" {
+		return s.deps.System, "", nil, nil // the host has no tools now: a plain conversation
 	}
 	if !supportedFlowMode(s.deps.ToolMode, pin.Profile.Mode) {
 		return "", "", nil, &Error{Code: "invalid", Detail: "flow profile requires an unavailable tool surface"}

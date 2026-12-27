@@ -29,10 +29,10 @@ type legacySnapshot struct {
 	LastActive time.Time       `json:"last_active"`
 }
 type legacyEntry struct {
-	path, originalID, issue string
-	title                   string
-	modified                time.Time
-	peers                   []*legacyEntry
+	path, originalID string
+	title            string
+	modified         time.Time
+	peers            []*legacyEntry
 }
 
 func legacyFilename(id string) (string, bool) {
@@ -92,9 +92,6 @@ func scanLegacy(directories []string) map[string]*legacyEntry {
 
 func (l *legacyEntry) load() (legacySnapshot, []Turn, error) {
 	var saved legacySnapshot
-	if l.issue != "" {
-		return saved, nil, fmt.Errorf("%s", l.issue)
-	}
 	if err := readJSON(l.path, &saved); err != nil {
 		return saved, nil, err
 	}

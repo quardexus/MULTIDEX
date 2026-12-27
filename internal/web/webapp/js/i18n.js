@@ -19,6 +19,9 @@ export function t(key, fallback) {
 // once at start-up; without one (a failed start, a test) a choice stays local.
 let _preferenceStore = null;
 let _hostLangSettled = false;
+let _userChoseLang = false;
+let _langLoaded = false;
+let _langStorageWired = false;
 
 export function configureUIPreferenceStore(store) {
   _preferenceStore = typeof store === 'function' ? store : null;
@@ -121,13 +124,21 @@ export async function initI18n(hostLang = undefined) {
     void persistUIPreference({ ui_lang: saved });
   }
   await setLang(start, false);
+  if (!_langStorageWired && typeof window !== 'undefined' && window.addEventListener) {
+    _langStorageWired = true;
+    window.addEventListener('storage', event => {
+      if (event.key === STORAGE_KEY && LANGS[event.newValue] && event.newValue !== _lang) {
+        void setLang(event.newValue, false);
+      }
+    });
+  }
   wireSelector();
 }
 
 // adoptHostLang applies a host answer that arrived after the first paint. An
 // answer initI18n already had is settled and is not applied or moved twice.
 export async function adoptHostLang(hostLang) {
-  if (hostLang === undefined || _hostLangSettled) return;
+  if (hostLang === undefined || _hostLangSettled || _userChoseLang) return;
   _hostLangSettled = true;
   if (typeof hostLang === 'string' && LANGS[hostLang]) {
     if (hostLang === _lang) return;
@@ -143,24 +154,38 @@ export async function adoptHostLang(hostLang) {
 async function setLang(next, persist = true) {
   const requestedLang = LANGS[next] ? next : _defaultLang;
   const request = ++_langRequest;
+  if (persist) _userChoseLang = true;
+  let dictionary = null;
+  let loaded = false;
+  try {
+    const resp = await fetch(`i18n/${requestedLang}.json`);
+    if (resp.ok) {
+      dictionary = await resp.json();
+      loaded = true;
+    }
+  } catch (_) {
+    loaded = false;
+  }
+  if (request !== _langRequest) return;
+  if (!loaded) {
+    if (_langLoaded) {
+      console.warn(`Failed to load translations for "${requestedLang}"; keeping "${_lang}".`);
+      return;
+    }
+    dictionary = {};
+  }
   if (persist) {
     try { localStorage.setItem(STORAGE_KEY, requestedLang); } catch (_) { /* sandboxed */ }
     void persistUIPreference({ ui_lang: requestedLang });
   }
-  let dictionary;
-  try {
-    const resp = await fetch(`i18n/${requestedLang}.json`);
-    dictionary = resp.ok ? await resp.json() : {};
-  } catch (_) {
-    dictionary = {};
-  }
-  if (request !== _langRequest) return;
   // Publish the locale and its dictionary together. Permission updates may render
   // during either await above and must keep using the previous complete pair.
   _lang = requestedLang;
   _dict = dictionary;
+  _langLoaded = loaded;
   ++_translationRevision;
   document.documentElement.lang = _lang;
+  document.documentElement.dir = _lang === 'ar' ? 'rtl' : 'ltr';
   applyTranslations();
   refreshBindings();
   // JS-rendered strings (busy labels, dynamic lists) re-translate on this.

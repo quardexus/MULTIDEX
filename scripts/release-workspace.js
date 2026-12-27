@@ -14,8 +14,8 @@ const {
 } = require('./bonsai-release');
 
 const DEPENDENCY_CONTRACT_VERSION = 'quardexus.release-dependencies.v2';
-const DEFAULT_DEXUS_RELEASE_COMMIT = '9c3a1da2edccf3dc7c964830116e3fb0b8ae3358';
-const DEFAULT_AGENTKIT_RELEASE_COMMIT = 'c15df26128e9795847293fb5470093be1e5b6f74';
+const DEFAULT_DEXUS_RELEASE_COMMIT = 'ddf483c227697551e3e6edc935ba4539f984dfe8';
+const DEFAULT_AGENTKIT_RELEASE_COMMIT = '63abdf79285de4ae6fc754e57f1169b7e9ce19cd';
 const FORMAL_RELEASE_DEPENDENCY_FLAG = '--require-prepared-dependencies';
 
 function releaseDependencyPolicy(args = []) {
@@ -64,8 +64,12 @@ function resolveReleaseGoWork(
       && path.resolve(env.RELEASE_GOWORK) !== path.resolve(prepared)) {
     throw new Error('publishing requires the prepared .release-deps/go.work workspace');
   }
+  if (!requirePrepared && env.GOWORK === 'off') {
+    return 'off';
+  }
   const candidates = (requirePrepared ? [prepared] : [
     env.RELEASE_GOWORK,
+    env.GOWORK,
     prepared,
     path.resolve(appRoot, '..', 'go.work'),
   ]).filter(value => value && value !== 'off').map(value => path.resolve(value));

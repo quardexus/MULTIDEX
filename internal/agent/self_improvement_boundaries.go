@@ -10,9 +10,8 @@ import (
 	"unicode"
 )
 
-// Learning stores reusable examples in the owner's memory. A credential-bearing
-// example is omitted in full: a redacted credential would not be a working
-// argument and its surrounding error/goal may repeat the original value.
+// A lesson that may hold a credential is not shown at all: its error or its goal
+// may repeat the value.
 var lessonCredentialText = regexp.MustCompile(`(?i)(?:bearer|basic)\s+[a-z0-9+/=_.-]+|(?:password|passwd|api[_ -]?key|access[_ -]?token|refresh[_ -]?token|token|secret|csrf|cookie|authorization|пароль)(?:\s*[=:]\s*|\s+)\S+|https?://[^\s/]+@|-----BEGIN [A-Z ]*PRIVATE KEY-----`)
 var lessonQuotedTextKey = regexp.MustCompile(`("(?:\\.|[^"\\])*"|'[^'\r\n]*')\s*[:=]`)
 var lessonEscapedTextQuote = regexp.MustCompile(`\\+(["'])`)
@@ -104,9 +103,8 @@ func lessonMayBeShared(lesson Lesson) bool {
 		!lessonSensitiveText(lesson.Error) && !lessonSensitiveText(lesson.Goal)
 }
 
-// A successful dispatch is not necessarily a successful operation. Reject
-// explicit result failures, and interpret Net Request's documented result
-// fields instead of confusing its successful dispatch with HTTP success.
+// A successful dispatch is not necessarily a successful operation: explicit
+// failures in the result count, and an HTTP request has its own.
 func lessonSuccessfulReceipt(step ToolStep) bool {
 	// MayHaveExecuted means dispatch occurred, even on a confirmed success.
 	// Uncertainty is a noncompleted step or failed/contradictory receipt, not
@@ -163,7 +161,7 @@ func lessonSuccessfulReceipt(step ToolStep) bool {
 			return op.Recall != nil
 		}
 	}
-	if app != "net-request" {
+	if app != httpRequestApp {
 		return true
 	}
 	switch capability {

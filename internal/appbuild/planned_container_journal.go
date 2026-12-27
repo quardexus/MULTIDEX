@@ -132,6 +132,19 @@ func readContainerBuildJournal(root, owner, operationID string) (*containerBuild
 	if !containerOperationPattern.MatchString(operationID) || owner == "" {
 		return nil, errors.New("invalid container build operation")
 	}
+	journal, err := openContainerBuildJournal(root, operationID)
+	if err != nil {
+		return nil, err
+	}
+	if journal.record.OwnerSHA256 != digestBytes([]byte(owner)) {
+		return nil, errContainerBuildUnavailable
+	}
+	return journal, nil
+}
+
+var errContainerBuildUnavailable = errors.New("container build operation is unavailable in this workspace")
+
+func openContainerBuildJournal(root, operationID string) (*containerBuildJournal, error) {
 	dir := filepath.Join(root, operationID)
 	if err := realDirectory(dir); err != nil {
 		return nil, err
@@ -149,8 +162,8 @@ func readContainerBuildJournal(root, owner, operationID string) (*containerBuild
 	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
 		return nil, errors.New("container build receipt has trailing data")
 	}
-	if record.Schema != "mdx-container-build/1" || record.OperationID != operationID || record.OwnerSHA256 != digestBytes([]byte(owner)) {
-		return nil, errors.New("container build operation is unavailable in this workspace")
+	if record.Schema != "mdx-container-build/1" || record.OperationID != operationID {
+		return nil, errContainerBuildUnavailable
 	}
 	return &containerBuildJournal{dir: dir, record: record}, nil
 }
@@ -159,11 +172,11 @@ func readContainerBuildJournal(root, owner, operationID string) (*containerBuild
 // original daemon for its exact image. No build, pull, remove or other mutation
 // is repeated. Absence of an image cannot prove a cancelled daemon build failed.
 func (w *Workspace) ContainerBuildStatus(ctx context.Context, owner, operationID string) (ContainerBuildStatus, error) {
-	j, err := readContainerBuildJournal(filepath.Join(w.root, "container-builds"), owner, operationID)
+	j, err := readContainerBuildJournal(filepath.Join(w.root, containerBuildsDirectory), owner, operationID)
 	if err != nil {
 		return ContainerBuildStatus{}, err
 	}
-	client, err := dockerclient.New(j.record.Environment)
+	client, err := newContainerBuildClient(j.record.Environment)
 	if err != nil {
 		return j.record.ContainerBuildStatus, err
 	}
@@ -183,28 +196,8 @@ func reconcileContainerBuild(ctx context.Context, j *containerBuildJournal, clie
 		id = status.ImageID
 	}
 	if id == "" {
-		result, err := client.Run(ctx, "image", "ls", "--no-trunc", "--filter", "label="+containerBuildLabel+"="+status.OperationID, "--format", "{{.ID}}")
-		if err != nil {
+		if id, err = containerBuildImage(ctx, client, status.OperationID); err != nil || id == "" {
 			return status, err
-		}
-		if len(result.Stdout) > 4096 {
-			return status, errors.New("container image reconciliation response exceeds bounds")
-		}
-		seen := map[string]bool{}
-		for _, value := range strings.Fields(string(result.Stdout)) {
-			if !dockerclient.ImageIDPattern.MatchString(value) {
-				return status, errors.New("invalid reconciliation image ID")
-			}
-			seen[value] = true
-		}
-		if len(seen) == 0 {
-			return status, nil
-		}
-		if len(seen) != 1 {
-			return status, errors.New("multiple images match the same build operation; outcome remains unknown")
-		}
-		for value := range seen {
-			id = value
 		}
 	}
 	image, err := client.InspectImage(ctx, id)

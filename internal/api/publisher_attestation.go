@@ -290,19 +290,6 @@ func unverifiedAttestationPubkey(token string) string {
 	return payload.Pubkey
 }
 
-// signingAttestation is the token packages signed now carry: the stored
-// attestation when it is valid for the current key, or "".
-func (m *publisherAttestationManager) signingAttestation() string {
-	if m == nil {
-		return ""
-	}
-	verified, stored := m.validStored()
-	if verified == nil {
-		return ""
-	}
-	return stored.Attestation
-}
-
 // ── State ───────────────────────────────────────────────────────────────────
 
 func (m *publisherAttestationManager) view() publisherAttestationView {

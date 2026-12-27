@@ -18,7 +18,10 @@ selected environment, targets and source policy.
 
 Profile-controlled dependency handling includes locked npm without lifecycle
 scripts, hashed Python wheels, locked .NET/Cargo builds and the documented
-plain-Java/CMake profiles. It is not arbitrary model-supplied shell execution.
+plain-Java/CMake profiles. It is not arbitrary model-supplied shell execution,
+though native builds for .NET, Rust, C/C++, Maven, Gradle and custom adapters
+can execute project build scripts on the host and require `install` in addition
+to `development` over MCP.
 Read the selected `stacks/<id>` instructions for restrictions. Sources default
 to included; omission requires the user's explicit recorded source choice.
 Legacy no-plan Go/Node QBOX1 recipes and frozen tools/3–7 stay compatible.

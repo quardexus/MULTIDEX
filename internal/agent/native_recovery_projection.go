@@ -31,25 +31,27 @@ func (s *Service) nativeRecoveryDurableSource(sessionID string, turn Turn) histo
 	return historyRef{Version: historyRefVersion, Session: sessionID, Through: through, Turn: turn.Number, TurnID: turn.ID, TurnRevision: turn.Revision}
 }
 
-// Walk typed assembler positions, never text prefixes, so user text that looks
-// like a receipt cannot be mistaken for host data. This is a single linear pass;
-// the caller serializes and measures the complete recovery envelope afterwards.
+// projectNativeRecoveryReceipts shortens settled receipts at the places where the
+// assembler puts them, never by a text prefix, so that a user's text which looks
+// like a receipt is not taken for host data. The caller serializes and measures
+// the complete recovery envelope afterwards.
 func projectNativeRecoveryReceipts(messages []inference.Message, turn Turn, base historyRef) {
-	index := 1 + len(appendSteeringAt(nil, turn, 0))
-	for stepIndex, step := range turn.Steps {
-		if step.Request != nil {
-			observation := index + 1
-			if step.Request.Name != "user.ask" && step.Revision != 0 && step.Revision <= base.TurnRevision &&
-				step.State == "completed" && step.Receipt != nil && step.Receipt.OK && step.Receipt.Error == nil &&
-				observation < len(messages) && len(messages[observation].Attachments) == 0 {
-				source := codexHistorySource(base, "step_receipt", "step:"+step.ID+":receipt", &step)
-				compact := codexHistoricalReceipt(step, source)
-				if len(compact) < len(messages[observation].Content) {
-					messages[observation].Content = compact
-				}
-			}
-			index += 2
+	var placed []placedMessage
+	assembled := appendHistoricalTurnInput(nil, turn, nil, turnUserMessage(turn), &placed)
+	if len(assembled) != len(messages) {
+		return
+	}
+	for _, place := range placed {
+		if place.step < 0 || !place.receipt || len(messages[place.index].Attachments) != 0 {
+			continue
 		}
-		index += len(appendSteeringAt(nil, turn, stepIndex+1))
+		step := turn.Steps[place.step]
+		if !codexStepSettled(step, base.TurnRevision) {
+			continue
+		}
+		source := codexHistorySource(base, "step_receipt", "step:"+step.ID+":receipt", &step)
+		if compact := codexHistoricalReceipt(step, source); len(compact) < len(messages[place.index].Content) {
+			messages[place.index].Content = compact
+		}
 	}
 }

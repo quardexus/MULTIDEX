@@ -41,10 +41,11 @@ func prepareGoBuildDirectory(ctx context.Context, a Artifact) (string, func() er
 		return "", nil, errors.Join(errors.New("temporary Go directory exceeds the Windows working-directory limit"), os.Remove(dir))
 	}
 	if err := copyIndexedTree(ctx, a.TreeDir, dir, a.Files); err != nil {
-		return "", nil, errors.Join(err, os.RemoveAll(dir))
+		discardScratch(dir)
+		return "", nil, err
 	}
 	finish := func() (resultErr error) {
-		defer func() { resultErr = errors.Join(resultErr, os.RemoveAll(dir)) }()
+		defer discardScratch(dir)
 		if err := checkContext(ctx); err != nil {
 			return err
 		}

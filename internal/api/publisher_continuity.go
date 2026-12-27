@@ -176,13 +176,6 @@ func accountView(account *publisherAccount) *publisherAccountView {
 	return &publisherAccountView{Username: account.Username, Issuer: account.Issuer, Sub: account.Sub, Label: publisherAccountLabel(account)}
 }
 
-// authorTrustDetails is the "author" of an author_trust_required answer: the
-// signature's name and key, and the account when the package carries a valid
-// attestation of an unrevoked key.
-func authorTrustDetails(sig installer.SigResult, account *publisherAccount) map[string]interface{} {
-	return authorTrustDetailsWithToken(sig, account, "")
-}
-
 func authorTrustDetailsWithToken(sig installer.SigResult, account *publisherAccount, token string) map[string]interface{} {
 	details := map[string]interface{}{"name": sig.AuthorName, "pubkey": sig.AuthorKey, "fingerprint": sig.Fingerprint}
 	if view := accountView(account); view != nil {

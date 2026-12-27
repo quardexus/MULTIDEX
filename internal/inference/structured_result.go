@@ -142,6 +142,18 @@ func validateStructuredValue(decoder *json.Decoder, schema map[string]any, depth
 		if !ok || !rational.IsInt() {
 			return false
 		}
+		if constant, exists := schema["const"]; exists && !structuredIntMatches(rational, constant) {
+			return false
+		}
+		if choices, exists := schema["enum"].([]any); exists {
+			found := false
+			for _, choice := range choices {
+				found = found || structuredIntMatches(rational, choice)
+			}
+			if !found {
+				return false
+			}
+		}
 		for _, key := range []string{"minimum", "maximum"} {
 			if bound, exists := schema[key].(float64); exists {
 				comparison := rational.Cmp(new(big.Rat).SetFloat64(bound))
@@ -151,6 +163,19 @@ func validateStructuredValue(decoder *json.Decoder, schema map[string]any, depth
 			}
 		}
 		return true
+	default:
+		return false
+	}
+}
+
+func structuredIntMatches(value *big.Rat, expected any) bool {
+	switch target := expected.(type) {
+	case float64:
+		rat := new(big.Rat).SetFloat64(target)
+		return rat != nil && value.Cmp(rat) == 0
+	case json.Number:
+		rat, ok := new(big.Rat).SetString(string(target))
+		return ok && value.Cmp(rat) == 0
 	default:
 		return false
 	}

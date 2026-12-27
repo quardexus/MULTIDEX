@@ -210,7 +210,9 @@ func validateAliasedContextSummary(raw string, allowed []string, aliases []conte
 	return validateContextSummary(expanded, allowed)
 }
 
-func ensureInputSummaryCites(raw string, required []string, allowed []string) string {
+// withAddedCitations repeats what versions up to 0.8.14 did with a summary that
+// left out an input, so that their saved checkpoints still prove themselves.
+func withAddedCitations(raw string, required []string, allowed []string) string {
 	if len(required) == 0 || inputSummaryCites(raw, required) {
 		return raw
 	}

@@ -6,7 +6,6 @@ package inference
 import (
 	"context"
 	"encoding/json"
-	"strconv"
 	"strings"
 )
 
@@ -37,8 +36,8 @@ type ChatProvider interface {
 	Stream(ctx context.Context, system string, msgs []Message, onDelta func(string)) (string, error)
 }
 
-// GenerationProfile lets code and repair calls use conservative sampling
-// without changing the public ChatProvider contract used by CLI providers.
+// GenerationProfile selects the sampling of a call without changing the public
+// ChatProvider contract used by CLI providers.
 type GenerationProfile string
 
 const (
@@ -49,27 +48,16 @@ const (
 	bonsai25PTQ1BuiltinProviderID = "builtin:v25_ptq1"
 
 	ProfileChat GenerationProfile = "chat"
-	// ProfileAgent is the measured starting profile for the rebuilt tool loop.
-	// Existing public/module callers retain ProfileChat.
+	// ProfileAgent starts the tool loop; public and module callers keep ProfileChat.
 	ProfileAgent                GenerationProfile = "agent"
 	ProfileAgentLoopRecovery    GenerationProfile = "agent_loop_recovery"
 	ProfileAgentLoopRecoveryHot GenerationProfile = "agent_loop_recovery_hot"
-	ProfileControl              GenerationProfile = "control"
-	ProfileCode                 GenerationProfile = "code"
-	ProfileRepair               GenerationProfile = "repair"
-	ProfileMetaRepair           GenerationProfile = "meta_repair"
-	ProfileIcon                 GenerationProfile = "icon"
-	ProfileCompact              GenerationProfile = "compact"
 	ProfileLoopRecovery         GenerationProfile = "loop_recovery"
 	// ProfileLoopRecoveryHot is the second escalation step: the recovery retry
 	// itself looped again, so sampling moves even further from the attractor.
 	// Scoped to one logical answer — the next message starts back at its
 	// requested profile.
 	ProfileLoopRecoveryHot GenerationProfile = "loop_recovery_hot"
-
-	// Includes any provider-side reasoning as well as the compact answer.
-	compactOutputCap    = 4096
-	metaRepairOutputCap = 4096
 )
 
 type profiledChatProvider interface {
@@ -89,6 +77,8 @@ type CompletionResult struct {
 	// PrefixCache is the built-in engine's validated prompt-reuse telemetry
 	// for this call; nil for every other provider or an unqualified engine.
 	PrefixCache *PrefixCacheTelemetry
+	// NativeCall: the server itself reported the tool call that ends Text.
+	NativeCall bool
 }
 
 // TokenFact is one evidence-backed token limit. Relation distinguishes an
@@ -209,33 +199,22 @@ func RequestedTemperature(providerID string, profile GenerationProfile) float64 
 }
 
 func profileSampling(profile GenerationProfile) (temperature, topP float64, topK int, seed int64) {
-	base, attempt := splitGenerationProfile(profile)
-	switch base {
+	switch profile {
 	case ProfileAgent:
 		return 0.70, 0.95, 20, 0
 	case ProfileAgentLoopRecovery:
 		return 0.90, 0.97, 50, 0
 	case ProfileAgentLoopRecoveryHot:
 		return 1.10, 0.99, 80, 0
-	case ProfileControl, ProfileCode:
-		return 0.15, 0.80, 20, 424242
-	case ProfileRepair, ProfileMetaRepair:
-		return 0.05, 0.70, 10, 424242 + int64(attempt)
-	case ProfileCompact:
-		return 0.05, 0.70, 10, 424242 + int64(attempt)
 	case ProfileLoopRecovery:
 		return 0.65, 0.95, 50, 0
 	case ProfileLoopRecoveryHot:
 		// Hotter than the first recovery on every axis: a cycle that survived
 		// 0.65 needs real distributional distance, not another nudge.
 		return 0.90, 0.98, 80, 0
-	case ProfileIcon:
-		return 0.65, 0.90, 40, 7331
 	default:
-		// Routing and ordinary dialogue need enough variation to remain
-		// natural, but 0.70 made small local models over-commit to examples and
-		// wander after selecting an instruction branch. The benchmark's stable
-		// middle profile keeps chat fluent while preserving the user's intent.
+		// Enough variation for natural dialogue; hotter sampling makes small
+		// local models wander away from the user's intent.
 		return 0.30, 0.90, 40, 0
 	}
 }
@@ -245,17 +224,14 @@ func profileSampling(profile GenerationProfile) (temperature, topP float64, topK
 // models use 0.70/0.95/20 for native thinking; Bonsai 2 and 2.5 use 1.00/0.95/20.
 // Its safety retries must remain strictly hotter than that starting point on
 // every sampling axis so a detected attractor is not retried with a narrower
-// distribution. Constrained generation profiles retain the proven generic
-// low-variance presets until they are measured independently.
+// distribution.
 func profileSamplingForProvider(providerID string, profile GenerationProfile) (temperature, topP float64, topK int, seed int64) {
 	if isBonsai2Family(providerID) {
-		base, _ := splitGenerationProfile(profile)
-		switch base {
-		case ProfileChat, ProfileAgent, ProfileControl, ProfileIcon:
+		switch profile {
+		case ProfileChat, ProfileAgent:
 			// Official Bonsai 2 and 2.5 cards: native thinking starts at 1.0/0.95/20.
 			// Explicit call/context sampling overrides still apply downstream.
-			_, _, _, seed := profileSampling(profile)
-			return 1.00, 0.95, 20, seed
+			return 1.00, 0.95, 20, 0
 		case ProfileLoopRecovery, ProfileAgentLoopRecovery:
 			return 1.10, 0.97, 50, 0
 		case ProfileLoopRecoveryHot, ProfileAgentLoopRecoveryHot:
@@ -273,11 +249,9 @@ func profileSamplingForProvider(providerID string, profile GenerationProfile) (t
 	default:
 		return profileSampling(profile)
 	}
-	base, _ := splitGenerationProfile(profile)
-	switch base {
-	case ProfileChat, ProfileControl, ProfileIcon:
-		_, _, _, seed := profileSampling(profile)
-		return 0.70, 0.95, 20, seed
+	switch profile {
+	case ProfileChat:
+		return 0.70, 0.95, 20, 0
 	case ProfileLoopRecovery:
 		return 0.85, 0.97, 50, 0
 	case ProfileLoopRecoveryHot:
@@ -302,74 +276,6 @@ func builtinMinP(providerID string) (float64, bool) {
 		return 0, true
 	}
 	return 0, false
-}
-
-// repairGenerationProfile carries the bounded repair-attempt index without
-// widening the provider interfaces. Providers still see the ordinary repair
-// policy, while profileSampling gives each attempt a reproducible, distinct
-// seed (424242 + attempt). The plain ProfileRepair value remains attempt zero
-// for compatibility with debug calls and older tests.
-func repairGenerationProfile(attempt int) GenerationProfile {
-	if attempt <= 0 {
-		return ProfileRepair
-	}
-	return GenerationProfile(string(ProfileRepair) + ":" + strconv.Itoa(attempt))
-}
-
-// metaRepairGenerationProfile preserves the repair sampling/seed ladder while
-// carrying a small output cap for the final exact metadata-only transaction.
-func metaRepairGenerationProfile(attempt int) GenerationProfile {
-	if attempt <= 0 {
-		return ProfileMetaRepair
-	}
-	return GenerationProfile(string(ProfileMetaRepair) + ":" + strconv.Itoa(attempt))
-}
-
-// compactGenerationProfile gives each bounded schema retry a distinct,
-// reproducible seed without changing the compact policy or output cap.
-func compactGenerationProfile(attempt int) GenerationProfile {
-	if attempt <= 0 {
-		return ProfileCompact
-	}
-	return GenerationProfile(string(ProfileCompact) + ":" + strconv.Itoa(attempt))
-}
-
-func splitGenerationProfile(profile GenerationProfile) (GenerationProfile, int) {
-	raw := string(profile)
-	for _, base := range []GenerationProfile{ProfileRepair, ProfileMetaRepair, ProfileCompact} {
-		prefix := string(base) + ":"
-		if !strings.HasPrefix(raw, prefix) {
-			continue
-		}
-		attempt, err := strconv.Atoi(strings.TrimPrefix(raw, prefix))
-		if err != nil || attempt < 0 {
-			return profile, 0
-		}
-		return base, attempt
-	}
-	return profile, 0
-}
-
-// Generation profiles tune sampling and output limits only. Reasoning belongs
-// to the user's/provider's configuration, including on repairs and retries.
-func profileMaxTokens(profile GenerationProfile, configured, fallback int) int {
-	base, _ := splitGenerationProfile(profile)
-	if configured <= 0 {
-		if base == ProfileCompact {
-			return compactOutputCap
-		}
-		if base == ProfileMetaRepair {
-			return metaRepairOutputCap
-		}
-		return fallback
-	}
-	if base == ProfileCompact && configured > compactOutputCap {
-		return compactOutputCap
-	}
-	if base == ProfileMetaRepair && configured > metaRepairOutputCap {
-		return metaRepairOutputCap
-	}
-	return configured
 }
 
 // GenerationProgress is a provider-measured snapshot of one model call:

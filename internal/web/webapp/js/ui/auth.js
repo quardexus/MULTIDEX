@@ -12,8 +12,8 @@
 // server: it verifies with /api/v1/auth/session that authentication really is
 // required, then reloads. The reload arrives at the server, which serves the
 // token page instead of the application. A 401 that is not about admin
-// authentication (the capability bus, for example, is local-only even in open
-// mode) must not trigger that, or the page would reload in a loop.
+// authentication (for example a route that requires a module or scoped token)
+// must not trigger that, or the page would reload in a loop.
 let handling = false;
 
 export function initAuthGate() {
@@ -31,10 +31,9 @@ async function handleUnauthorized(event) {
       return;
     }
     // This client is fine for ordinary administration, so the refusal belongs to
-    // one route that is stricter than the rest — the capability bus is limited to
-    // the local user even in open mode. Background probes hit it on load, and
-    // shouting about admin tokens there only confuses: whoever made the call
-    // reports its own failure if it matters.
+    // one route with stricter per-route authorization (such as a module token).
+    // Background probes may hit it on load, and shouting about admin tokens
+    // there only confuses: whoever made the call reports its own failure.
     console.warn('request refused for this client:', event?.detail?.error || 'unauthorized');
   } finally {
     handling = false;

@@ -223,9 +223,6 @@ func (s *Service) attemptAutomaticContext(ctx context.Context, conv *conversatio
 	} else {
 		optimizeErr = prepareErr
 	}
-	if err := ctx.Err(); err != nil {
-		return WorkingContext{}, err
-	}
 	receipt := ToolReceipt{OK: optimizeErr == nil}
 	if optimizeErr != nil {
 		receipt = toolFailure("context_optimization_failed", optimizeErr)
@@ -245,7 +242,11 @@ func (s *Service) attemptAutomaticContext(ctx context.Context, conv *conversatio
 	}
 	finished := time.Now().UTC()
 	step.FinishedAt = &finished
+	// Stop must not leave the step open: its receipt is saved first.
 	if err := s.persistToolStep(ctx, conv, run, step, false); err != nil {
+		return WorkingContext{}, err
+	}
+	if err := ctx.Err(); err != nil {
 		return WorkingContext{}, err
 	}
 	return s.refreshContextAfterOptimization(conv, run)

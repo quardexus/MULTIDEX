@@ -27,8 +27,9 @@ func main() {
 	stage := flag.String("stage", "", "verified module staging directory")
 	output := flag.String("output", "", "new QBox archive")
 	like := flag.String("like", "", "previous published QBox whose author must sign this one")
+	keyPath := flag.String("key", "", "explicit author key file path")
 	flag.Parse()
-	if err := run(*stage, *output, *like); err != nil {
+	if err := run(*stage, *output, *like, *keyPath); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
@@ -42,12 +43,18 @@ type keySource struct {
 	dir  string
 }
 
-func authorKeys() []keySource {
+func authorKeys(explicit string) []keySource {
 	appData := os.Getenv("APPDATA")
 	var sources []keySource
 	var candidatePaths []string
+	if strings.TrimSpace(explicit) != "" {
+		candidatePaths = append(candidatePaths, strings.TrimSpace(explicit))
+	}
 	if envPath := strings.TrimSpace(os.Getenv("MULTIDEX_AUTHOR_KEY_PATH")); envPath != "" {
 		candidatePaths = append(candidatePaths, envPath)
+	}
+	if defDir, err := securematerial.DefaultDir(); err == nil && defDir != "" {
+		candidatePaths = append(candidatePaths, filepath.Join(defDir, "author-key.v2.json"))
 	}
 	if appData != "" {
 		candidatePaths = append(candidatePaths, filepath.Join(appData, "Quardexus", "Multidex", "author-key.v2.json"))
@@ -68,13 +75,13 @@ func authorKeys() []keySource {
 	return sources
 }
 
-func findAccountSignerKey(dir, publicKey string) (ed25519.PrivateKey, string) {
+func findAccountSignerKey(dir, publicKey string) (ed25519.PrivateKey, string, bool) {
 	if dir == "" {
-		return nil, ""
+		return nil, "", false
 	}
 	raw, _, err := securematerial.ReadSecretFile(filepath.Join(dir, "publisher-account-signers.json"), "publisher-account-signers", 2<<20)
 	if err != nil {
-		return nil, ""
+		return nil, "", false
 	}
 	var doc struct {
 		Version int `json:"version"`
@@ -86,11 +93,14 @@ func findAccountSignerKey(dir, publicKey string) (ed25519.PrivateKey, string) {
 	}
 	if json.Unmarshal(raw, &doc) != nil || doc.Version != 1 {
 		clear(raw)
-		return nil, ""
+		return nil, "", false
 	}
 	clear(raw)
-	for _, record := range doc.Records {
-		if record.Revoked || record.Key == "" {
+	for pub, record := range doc.Records {
+		if pub == publicKey && record.Revoked {
+			return nil, "", true
+		}
+		if record.Key == "" {
 			continue
 		}
 		key, err := installer.ParseAuthorKey([]byte(record.Key))
@@ -98,17 +108,25 @@ func findAccountSignerKey(dir, publicKey string) (ed25519.PrivateKey, string) {
 			continue
 		}
 		if installer.AuthorPublicBase64(key) == publicKey {
-			return key, record.Attestation
+			if record.Revoked {
+				clear(key)
+				return nil, "", true
+			}
+			return key, record.Attestation, false
 		}
 		clear(key)
 	}
-	return nil, ""
+	return nil, "", false
 }
 
-func findKey(publicKey string) (ed25519.PrivateKey, string, string, error) {
-	for _, source := range authorKeys() {
+func findKey(publicKey, explicit string) (ed25519.PrivateKey, string, string, error) {
+	for _, source := range authorKeys(explicit) {
 		if source.dir != "" {
-			if key, att := findAccountSignerKey(source.dir, publicKey); key != nil {
+			key, att, revoked := findAccountSignerKey(source.dir, publicKey)
+			if revoked {
+				return nil, "", "", fmt.Errorf("author key %s is revoked; refusing to sign", publicKey)
+			}
+			if key != nil {
 				if att == "" {
 					att = keyAttestation(source.dir, publicKey)
 				}
@@ -199,7 +217,7 @@ func checkInstallableManifest(stage string) error {
 	return nil
 }
 
-func run(stage, output, like string) error {
+func run(stage, output, like, keyPath string) error {
 	if stage == "" || output == "" || like == "" {
 		return fmt.Errorf("stage, output and like are required")
 	}
@@ -213,7 +231,7 @@ func run(stage, output, like string) error {
 	if err != nil || !previous.Valid || previous.AuthorKey == "" {
 		return fmt.Errorf("previous package signature is invalid")
 	}
-	key, _, att, err := findKey(previous.AuthorKey)
+	key, _, att, err := findKey(previous.AuthorKey, keyPath)
 	if err != nil {
 		return err
 	}

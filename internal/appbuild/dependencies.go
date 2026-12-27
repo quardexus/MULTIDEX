@@ -6,8 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/quardexus/multidex/internal/qdex"
-	"github.com/quardexus/multidex/internal/stackmanager"
 	"log"
 	"os"
 	"path/filepath"
@@ -15,6 +13,9 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/quardexus/multidex/internal/qdex"
+	"github.com/quardexus/multidex/internal/stackmanager"
 )
 
 type DependencyRequest struct {
@@ -23,13 +24,9 @@ type DependencyRequest struct {
 	Refresh             bool
 }
 type DependencyResult struct {
-	Artifact         Artifact
-	BaseRef          string
-	BaseSourceSHA256 string
-	SourceSHA256     string
-	ChangedPaths     []string
-	NoChange         bool
-	Diagnostics      []Diagnostic
+	Artifact     Artifact
+	ChangedPaths []string
+	NoChange     bool
 }
 
 // MayHaveExecuted prevents an interrupted project-tool process from becoming
@@ -45,15 +42,6 @@ func (e *DependencyError) Unwrap() error { return e.Cause }
 
 func (w *Workspace) PrepareDependencies(ctx context.Context, in DependencyRequest) (DependencyResult, error) {
 	return w.prepareDependenciesWith(ctx, in, runPlannedCommand)
-}
-
-func dependencySourceSHA(a Artifact) string {
-	files := make([]qdex.SourceFile, 0, len(a.Files))
-	for _, file := range a.Files {
-		files = append(files, qdex.SourceFile{Path: file.Path, Size: file.Bytes, SHA256: file.SHA256})
-	}
-	digest, _ := qdex.SourceSnapshotSHA256(files)
-	return digest
 }
 
 func (w *Workspace) prepareDependenciesWith(ctx context.Context, in DependencyRequest, run interpretedRunner) (result DependencyResult, resultErr error) {
@@ -94,14 +82,13 @@ func (w *Workspace) prepareDependenciesWith(ctx context.Context, in DependencyRe
 	if err = verifySource(ctx, base); err != nil {
 		return fail("source_changed", err)
 	}
-	result.BaseRef, result.BaseSourceSHA256 = base.Ref, dependencySourceSHA(base)
-	root, err := os.MkdirTemp(w.root, ".dependencies-")
+	root, err := os.MkdirTemp(w.root, dependencyScratchPrefix)
 	if err != nil {
 		return fail("dependency_storage_failed", err)
 	}
 	executed := false
 	defer func() {
-		if cleanupErr := os.RemoveAll(root); cleanupErr != nil && (resultErr == nil || !executed) {
+		if cleanupErr := removeScratch(root); cleanupErr != nil && (resultErr == nil || !executed) {
 			// The new draft is saved or nothing ran; only scratch files stay behind.
 			log.Printf("Warning: could not remove dependency scratch %s: %v", root, cleanupErr)
 		} else if cleanupErr != nil {
@@ -159,7 +146,9 @@ func (w *Workspace) prepareDependenciesWith(ctx context.Context, in DependencyRe
 		executed = true
 		return run(ctx, a, e, program, args...)
 	}
-	if err = prepareProfileDependencies(prepareCtx, work, *in.Execution, complete && !in.Refresh || deriveComposerDist, guarded); err != nil {
+	execution := *in.Execution
+	execution.downloads = filepath.Join(w.root, downloadsDirectory)
+	if err = prepareProfileDependencies(prepareCtx, work, execution, complete && !in.Refresh || deriveComposerDist, guarded); err != nil {
 		return result, err
 	}
 	if err = verifySource(ctx, base); err != nil {
@@ -194,7 +183,7 @@ func (w *Workspace) prepareDependenciesWith(ctx context.Context, in DependencyRe
 	if err != nil {
 		return result, err
 	}
-	result.Artifact, result.SourceSHA256, result.NoChange = staged.Artifact, dependencySourceSHA(staged.Artifact), len(changes) == 0
+	result.Artifact, result.NoChange = staged.Artifact, len(changes) == 0
 	return result, nil
 }
 

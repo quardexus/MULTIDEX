@@ -6,6 +6,7 @@ package agent
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -78,6 +79,9 @@ func contextInputEligible(turns []Turn, turn Turn, parent Turn, protected []Cont
 }
 
 func compactedInputIdentity(turn Turn) ContextCompactedInput {
+	if turn.asSaved != nil {
+		turn = *turn.asSaved
+	}
 	raw, _ := json.Marshal(turn)
 	return ContextCompactedInput{TurnNumber: turn.Number, TurnID: turn.ID, TurnRevision: turn.Revision, RequestID: turn.RequestID,
 		TextSHA256: hashString(turn.Text), TurnSHA256: hashString(string(raw)), State: turn.State, Cause: turn.Cause, Error: turn.Error, FinishedAt: *turn.FinishedAt}
@@ -135,6 +139,29 @@ func newCompactedInputRefs(base *contextCheckpointRecord, inputs []ContextCompac
 		}
 	}
 	return refs
+}
+
+// withCitedInputs keeps exact every application input that the summary left out.
+func withCitedInputs(plan *contextPlan, summary string) *contextPlan {
+	if inputSummaryCites(summary, plan.NewInputRefs) {
+		return plan
+	}
+	kept := *plan
+	kept.CompactedInputs, kept.NewInputRefs = nil, nil
+	for _, item := range plan.CompactedInputs {
+		added := slices.Contains(plan.NewInputRefs, item.Ref)
+		if added && !inputSummaryCites(summary, []string{item.Ref}) {
+			continue
+		}
+		kept.CompactedInputs = append(kept.CompactedInputs, item)
+		if added {
+			kept.NewInputRefs = append(kept.NewInputRefs, item.Ref)
+		}
+	}
+	if len(kept.CompactedInputs) == 0 {
+		kept.InputOwner = nil
+	}
+	return &kept
 }
 
 func inputSummaryCites(summary string, required []string) bool {

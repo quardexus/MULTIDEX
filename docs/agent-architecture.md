@@ -37,7 +37,8 @@ Desktop conversation UI
    `instructions.read` supplies the selected topic and authoritative schemas
    when needed. Dynamic application contracts come from `apps.describe`.
 4. The [tool loop](../internal/agent/tools.go) interprets either an ordinary
-   answer or one whole-message `tool_call` JSON object. Managed inference must
+   answer or one `tool_call` JSON object that is, or ends, the reply. Managed
+   inference must
    use the Multidex action surface; a CLI runner's filesystem or shell tools
    are not an alternative application builder. The host validates a request,
    saves its intent before dispatch and returns the actual receipt to the model.
@@ -64,13 +65,17 @@ boundary, preserving the source order. Interleaved user input, questions and
 recovery notices remain explicit boundaries. Updates retain existing nodes,
 expanded inspectors and inner scroll positions in both main and child views.
 
-In tools/8, an unfenced standalone JSON control block following ordinary prose
-is a format error rather than a completed answer. The host never extracts and
-executes that embedded request: it records a rejected step without an intent
-and asks the model to send a whole-message call, or fence a quoted example.
-Inline, quoted, indented and fenced examples and nested JSON data remain text.
-This uses the response-format correction guard; after three consecutive
-corrections, the final explanation cannot dispatch another tool. The original
+In tools/8 a reply may explain a call before making it: one complete, unquoted
+JSON call at the very end of the reply runs, and the text before it stays in the
+chat. A reply that is nothing but one call in a code fence runs too. Everything
+else is not executed: a call followed by more text, several calls, a call after
+an "Example:" line, and calls that remove or cancel something when text or a
+fence surrounds them. The host records a rejected step without an intent and
+asks the model to send a whole-message call, or to fence a quoted example.
+Inline, quoted, indented and nested JSON, and a fenced call among other text,
+remain text. This uses the response-format correction guard; after three
+consecutive corrections, the final explanation cannot dispatch another tool. The
+original
 provider answer stays in the archive and native runners resume the same session
 with just the new observation. Older tool modes retain their existing boundary.
 A local Ollama model gets this boundary as a decoding constraint. Its
@@ -353,18 +358,15 @@ A loose HTML file in a provider's scratch directory has not passed the install
 path and is not an installed Multidex app.
 
 The [builder](../internal/api/agent_build_tools.go) and
-[artifact workspace](../internal/appbuild/) currently create static
-HTML/JavaScript/CSS packages and edit existing signed web, native and server
-packages. For executable packages the host compiles the captured Go module into
-the declared targets before signing, preserving their architecture and Go entrypoint.
-Interpreted command-based packages retain their runtime; unsupported native
-command recipes return diagnostics. Package scripts are not executed. Missing sources/toolchain and
-compiler failures leave a repairable candidate, not an installed update. Current
-`tools/8` also authors the optional `api` declaration for physical handlers,
-dependencies, events and composed skills. Omitting it preserves the existing
-declaration; supplying the declaration array replaces it after MDX validation
-and compatibility checks. Browser tools use frame transport; existing native
-servers may expose HTTP tools. New applications remain web packages.
+[artifact workspace](../internal/appbuild/) create and edit signed packages
+across static Web, Node, Go, Python, PHP, Composer, .NET, Java/Maven/Gradle,
+Rust and C/C++ profiles, as well as existing signed legacy packages. Missing
+sources/toolchain and compiler failures leave a repairable candidate, not an
+installed update. Current `tools/8` also authors the optional `api` declaration
+for physical handlers, dependencies, events and composed skills. Omitting it
+preserves the existing declaration; supplying the declaration array replaces it
+after MDX validation and compatibility checks. Browser tools use frame
+transport; native servers expose HTTP tools.
 [Application building](agent-building.md) gives the exact limits.
 
 For an edit, `sources.open` captures verified immutable package bytes and an
@@ -448,8 +450,13 @@ compression instructions.
 The original user messages, current turn, uncertain effects, file references
 and latest durable plan remain exact. Summaries replace eligible older tool and
 assistant evidence; the journal remains available through history/result reads.
-See [automatic context](../internal/agent/context_automatic.go) and
-[working context](../internal/agent/working_context.go).
+Once a checkpoint covers more than twelve turns, the turns eight or more before
+its border are outlined: long texts keep their beginning, calls that no summary
+covers are named, and each omission names the history reference that holds it.
+A checkpoint that cannot be proven after a restart is left aside and the whole
+history is used. See [automatic context](../internal/agent/context_automatic.go),
+[working context](../internal/agent/working_context.go) and
+[outlined turns](../internal/agent/context_archived_turn.go).
 
 `workers.start` defaults to a full task agent with a durable child conversation,
 the parent's pinned flow and application tools. It receives only the explicit
@@ -545,6 +552,18 @@ Success leaves no error card. Other network, authentication, schema and native-s
 failures retain their existing handling. See
 [retry handling](../internal/inference/cli_agy_retry.go) and
 [accepted-input continuation](../internal/inference/cli_agy_unavailable.go).
+An API provider that fails for a moment before the first piece of its answer is
+asked once more, after one second or after its `Retry-After` of up to five.
+Nothing is repeated once an answer has begun, after a refusal of the account,
+the model or the quota, or after Stop, and tools never run again.
+
+An answer of an API, local or built-in model that repeats itself is stopped:
+three copies of one phrase that show at least 512 characters together, in the
+text or in the thinking. It starts again from the same context with a note and a
+higher temperature, at most twice. The rejected text stays in the archive of its
+call, and `loop_recoveries` of the turn says when it happened. CLI agents run
+their own loop and are not repeated.
+
 Explicit effort is validated against the selected
 adapter before durable admission and reaches the actual call; unsupported
 effort is an error, never silently dropped.
@@ -643,7 +662,7 @@ a new date and explicit enabling to run again.
 An optional explicit fallback route is frozen with each occurrence. The
 execution service handles one durable switch after a failed attempt inside
 that same accepted turn, preserving original admission identity and completed
-receipts. Context and action/recovery budgets continue across the switch.
+receipts. Limits on context and on format corrections continue across the switch.
 Stop, persistence failures and uncertain side effects remain terminal; the
 reserve route cannot create a retry cycle or a second scheduled occurrence.
 The next occurrence starts from the primary again. HTTP, SDK and agent tools
@@ -767,8 +786,8 @@ session retains its store, route and revision fences. It adds no user message
 and invokes no main-agent completion. See the [memory submission contract](agent-instance-api.md#recording-explicit-memory-content).
 
 The default conversation root is `multistor/agent-conversations`. Current
-provider archives are `<session-id>/calls/<call-id>.jsonl`, not the old
-`agent-archive/blobs` layout. They record provider inputs, dispatch and emitted
+provider archives are `<session-id>/calls/<call-id>.jsonl`, compressed to
+`.jsonl.mdxd` later. They record provider inputs, dispatch and emitted
 output; they do not make hidden provider state observable. Use returned read
 references and offsets rather than assuming a displayed preview is complete.
 

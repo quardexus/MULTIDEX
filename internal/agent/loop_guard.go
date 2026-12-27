@@ -40,7 +40,8 @@ type modelLoop struct {
 // cannot hide a cycle. Case and whitespace are ignored, while identifiers and
 // punctuation remain distinct. Every possible suffix period up to the bounded
 // safety tail is considered; the period is not hard-coded to a line or phrase
-// length. A cycle trips only after exactly modelLoopRepeats completed copies.
+// length. A cycle trips after modelLoopRepeats completed copies, a short one only
+// once its copies show as much text as a degenerate loop (cycleLoopMinRunes).
 type semanticLoopDetector struct {
 	tokens      []string
 	hashPrefix  []uint64
@@ -50,8 +51,8 @@ type semanticLoopDetector struct {
 	loop        *modelLoop
 
 	// A letter/digit run is not tokenized until a separator arrives. Track an
-	// identical-rune suffix independently so an endless unbroken literal (the
-	// live failure was 16K consecutive zeroes) cannot hide in word until EOF.
+	// identical-rune suffix independently so an endless unbroken literal, such as
+	// zeroes, cannot hide in word until EOF.
 	wordRune  rune
 	wordRunes int
 
@@ -262,11 +263,8 @@ func (d *semanticLoopDetector) repeatedSuffix(repeats int) (modelLoop, bool) {
 		if !equalRepeatedTokenBlocks(tokens[start:end], period, repeats) {
 			continue
 		}
-		// A punctuation-heavy cycle — markup, a CSS rule, a repeated call —
-		// is ordinary generated code, not an attractor. Three copies of
-		// `<span class="dot"></span>` are a legitimate row of dots; demand
-		// that such a cycle first accumulate the same visible mass a
-		// degenerate loop must, so an honest build is never quarantined.
+		// A few copies of something short are ordinary: a row of dots, equal
+		// list items, a sentence the user asked for ten times.
 		if need := requiredCycleRepeats(tokens[start : start+period]); need > repeats {
 			wide := end - need*period
 			if wide < windowStart || !equalRepeatedTokenBlocks(tokens[wide:end], period, need) {
@@ -327,27 +325,12 @@ func equalRepeatedTokenBlocks(tokens []string, period, repeats int) bool {
 	return true
 }
 
-// markupLoopMinRunes is the visible mass a punctuation-heavy cycle must reach
-// before it counts as a loop: the same bar the degenerate level uses.
-const markupLoopMinRunes = degenerateLoopMinRunes
-
-// cycleWordHeavy reports prose-shaped cycles — mostly word tokens. Those keep
-// the ordinary three-repeat threshold; markup-shaped cycles do not.
-func cycleWordHeavy(cycle []string) bool {
-	words := 0
-	for _, token := range cycle {
-		if tokenHasLetterOrDigit(token) {
-			words++
-		}
-	}
-	return words*2 > len(cycle)
-}
+// cycleLoopMinRunes is the visible mass that the copies of a cycle must reach
+// before they count as a loop: the same bar the degenerate level uses.
+const cycleLoopMinRunes = degenerateLoopMinRunes
 
 // requiredCycleRepeats returns how many copies of this cycle make a loop.
 func requiredCycleRepeats(cycle []string) int {
-	if cycleWordHeavy(cycle) {
-		return modelLoopRepeats
-	}
 	display := 0
 	for _, token := range cycle {
 		if display > 0 {
@@ -358,7 +341,7 @@ func requiredCycleRepeats(cycle []string) int {
 	if display <= 0 {
 		return modelLoopRepeats
 	}
-	need := (markupLoopMinRunes + display - 1) / display
+	need := (cycleLoopMinRunes + display - 1) / display
 	if need < modelLoopRepeats {
 		need = modelLoopRepeats
 	}

@@ -22,8 +22,7 @@
 // A tunnel agent connects from 127.0.0.1 too, but its requests keep the
 // public hostname in Host and carry forwarding headers — both demote the
 // request to remote. The forwarding headers are only ever used to RESTRICT
-// trust: a spoofed header can demote a request, never elevate it (see
-// TestForwardedLoopbackDoesNotBypassRemoteAuthentication).
+// trust: a spoofed header can demote a request, never elevate it.
 package api
 
 import (

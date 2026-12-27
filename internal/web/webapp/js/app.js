@@ -1,5 +1,4 @@
 import { api, listen } from './api.js';
-import { currentAppContract } from './app-contract.js';
 import { adoptHostLang, configureUIPreferenceStore, initI18n, t } from './i18n.js';
 import { adoptHostTheme, initTheme } from './theme.js';
 import { setEl } from './util.js';
@@ -16,7 +15,6 @@ import { initAppNav } from './ui/app-nav.js';
 import { hasPending, onPendingChange } from './ui/module-state.js';
 import { currentModuleStatus, readModuleStatus } from './ui/module-status.js';
 import { initAuthGate } from './ui/auth.js';
-import { configureAppFrame, moduleFrameSource, revokeAppFrameSession, setAppFrameSource } from './app-frame.js';
 import { initDebugUIBridge } from './debug-ui-bridge.js';
 import { initBusApprovals } from './ui/bus-approvals.js';
 import { initConversationPanel, openAgentPanel, editAppVersion } from './ui/conversation-panel.js';
@@ -365,69 +363,15 @@ async function bootstrap() {
     if (reconnectPending) scheduleShellRefresh({ sharing: true });
   }
 
-  // Bus registry and external update checks are informative background work.
+  // External update checks and decorative snow are informative background work.
   // They must not compete with the first useful Dashboard/Library render.
   deferStartupWork(() => {
-    initBackgroundAppFrames();
     if (version) {
       startUpdateWatch(version.version, version.update_product, version.platform, version.update_package);
     }
     import('./ui/menu-snow.js').then(({ initMenuSnow }) => initMenuSnow()).catch(() => {});
   });
 
-}
-
-function initBackgroundAppFrames() {
-  const container = document.getElementById('mdx-background-frames');
-  if (!container) return;
-  const frameSessions = new WeakMap();
-  const ensureFrame = async (name, onDemand = false) => {
-    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name) ||
-        container.querySelector(`iframe[data-app="${CSS.escape(name)}"]`)) return;
-    const frame = configureAppFrame(document.createElement('iframe'), name);
-    frame.dataset.app = name;
-    if (onDemand) frame.dataset.onDemand = '1';
-    frame.tabIndex = -1;
-    frame.setAttribute('aria-hidden', 'true');
-    container.appendChild(frame);
-    try {
-      const source = await moduleFrameSource(name, `/modules/${encodeURIComponent(name)}/index.html`, {
-        frame,
-        onSession: session => { frameSessions.set(frame, session); },
-      });
-      setAppFrameSource(frame, source);
-    } catch (_) {
-      void revokeAppFrameSession(name, frameSessions.get(frame));
-      frame.remove();
-    }
-    return frame;
-  };
-  const refresh = async () => {
-    try {
-      const registry = await api('GET', '/api/v1/bus/registry');
-      const background = new Set((registry.apps || [])
-        .filter(app => {
-          const contract = currentAppContract(app.api);
-          return contract?.transport === 'frame' && contract.background;
-        })
-        .map(app => app.app));
-      background.forEach(name => { void ensureFrame(name); });
-      container.querySelectorAll('iframe[data-app]').forEach(frame => {
-        if (!background.has(frame.dataset.app) && frame.dataset.onDemand !== '1') {
-          void revokeAppFrameSession(frame.dataset.app, frameSessions.get(frame));
-          frame.remove();
-        }
-      });
-    } catch (_) {}
-  };
-  listen('bus_frame_start_required', ({payload}) => {
-    if (!payload?.app) return;
-    void ensureFrame(payload.app, true).then(frame => {
-      if (frame) frame.dataset.onDemand = '1';
-    });
-  });
-  listen('bus_registry_changed', refresh);
-  void refresh();
 }
 
 function initSidebarToggle() {

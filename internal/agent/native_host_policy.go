@@ -16,7 +16,7 @@ import (
 // policy note. The conversation's base, its pinned profile with Multidex's
 // root, changes when a new build renders another root (rootVersion): the
 // session then receives the complete current system once as a root update
-// note and continues, keeping its context (FLW-05). Retaining the exact system
+// note and continues, keeping its context. Retaining the exact system
 // also avoids rereading a potentially large archive on every tool call or
 // restart. Delivery records advance only on proven success.
 type nativeHostRoot struct {

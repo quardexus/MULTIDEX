@@ -227,7 +227,8 @@ func (p *cliProvider) runCodexAppAttempt(ctx context.Context, system string, mes
 		if err := agentkit.ClassifySessionFailure(agentkit.KindCodex, "", []string{thread.Thread.ID}, id); err != nil {
 			return attempt, err
 		}
-		if filepath.Clean(thread.Cwd) != filepath.Clean(native.WorkDir) || thread.ApprovalPolicy != "never" || thread.Sandbox.Type != "readOnly" {
+		sameFolder := filepath.Clean(thread.Cwd) == filepath.Clean(native.WorkDir) || agentkit.SameWorkingDirectory(thread.Cwd, native.WorkDir)
+		if !sameFolder || thread.ApprovalPolicy != "never" || thread.Sandbox.Type != "readOnly" {
 			return attempt, fmt.Errorf("Codex app-server did not confirm the requested workspace and read-only policy")
 		}
 		attempt.id = thread.Thread.ID
@@ -312,7 +313,7 @@ func (p *cliProvider) runCodexAppAttempt(ctx context.Context, system string, mes
 		})
 	}
 	defer clearSteerer()
-	state := codexAppTurn{threadID: attempt.id, turnID: started.Turn.ID, progress: &compactionProgress{report: p.reportProgress}, descendants: descendants}
+	state := codexAppTurn{threadID: attempt.id, turnID: started.Turn.ID, progress: &compactionProgress{report: p.reportProgress}}
 	terminal := false
 	var err error
 	for !terminal && err == nil {
@@ -506,7 +507,6 @@ type codexAppTurn struct {
 	context, window                *int64 // the last model call's input and the model's window
 	quota                          *CLIQuotaError
 	quotaUnsafe                    bool
-	descendants                    *codexDescendants
 }
 
 func (s *codexAppTurn) item(item codexAppItem) {
@@ -523,11 +523,7 @@ func (s *codexAppTurn) item(item codexAppItem) {
 }
 
 func (s *codexAppTurn) apply(event codexapp.Notification) (bool, error) {
-	if s.descendants == nil {
-		s.descendants = newCodexDescendants(context.Background())
-		s.descendants.bindRoot(s.threadID)
-	}
-	if s.descendants.observe(event) {
+	if _, thread, ok := codexEventThread(event); ok && thread.ID != "" && thread.ID != s.threadID {
 		// Native children and unrelated background threads never supply this
 		// turn's answer, terminal, usage, errors or compaction progress.
 		s.quotaUnsafe = true

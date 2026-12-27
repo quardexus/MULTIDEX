@@ -80,8 +80,9 @@ export function createModuleExecution(moduleName, current) {
       if (!alive()) return;
       view = {...view, target, revision: result.revision}; uncertain = false; remember(); status.textContent = text('execution_saved', 'Execution target saved.');
     } catch (error) {
+      uncertain = !error.status || error.status >= 500; remember();
       if (!alive()) return;
-      uncertain = !error.status || error.status >= 500; remember(); status.textContent = `${error.message || ''}${uncertain ? ` ${text('unknown_outcome', 'Outcome unknown. Refresh to check the original request.')}` : ''}`;
+      status.textContent = `${error.message || ''}${uncertain ? ` ${text('unknown_outcome', 'Outcome unknown. Refresh to check the original request.')}` : ''}`;
     } finally { if (alive()) { busy = false; controls(); } }
   });
   document.addEventListener('mdx:lang-changed', labels); labels(); controls();

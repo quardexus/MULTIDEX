@@ -21,7 +21,6 @@ import (
 )
 
 const containerBuildLabel = "com.multidex.build"
-const maxContainerBuildImageBytes int64 = 8 << 30
 
 type containerBuildClient interface {
 	Run(context.Context, ...string) (dockerclient.Result, error)
@@ -33,7 +32,7 @@ func compileContainerPlanned(ctx context.Context, a *Artifact, execution PlanExe
 	if execution.Docker == nil {
 		return plannedOutputs{}, []Diagnostic{{Code: "docker_environment_unavailable", Message: "Select a discovered local Docker engine for the exact container target."}}, nil
 	}
-	client, err := dockerclient.New(*execution.Docker)
+	client, err := newContainerBuildClient(*execution.Docker)
 	if err != nil {
 		return plannedOutputs{}, nil, err
 	}
@@ -61,7 +60,7 @@ func compileContainerPlannedWith(ctx context.Context, a *Artifact, e PlanExecuti
 	if err != nil {
 		return out, nil, err
 	}
-	defer func() { resultErr = errors.Join(resultErr, os.RemoveAll(work)) }()
+	defer discardScratch(work)
 	contextRoot := filepath.Join(work, "context")
 	if err = os.MkdirAll(contextRoot, 0700); err != nil {
 		return out, nil, err
@@ -162,8 +161,10 @@ func compileContainerPlannedWith(ctx context.Context, a *Artifact, e PlanExecuti
 	}()
 	log, err := client.Run(ctx, "build", "--iidfile", iidfile, "--label", containerBuildLabel+"="+owner, "--rm", "--force-rm", contextRoot)
 	if err != nil {
-		var unknown *dockerclient.Failure
-		if errors.As(err, &unknown) && unknown.Unknown {
+		// The CLI ends with the build it reports. After Stop, and without an
+		// answer of Docker, nobody knows whether the build goes on.
+		var askErr error
+		if imageID, askErr = containerBuildImage(ctx, client, owner); askErr != nil || ctx.Err() != nil {
 			buildUnknown = true
 			return out, nil, err
 		}
@@ -189,7 +190,7 @@ func compileContainerPlannedWith(ctx context.Context, a *Artifact, e PlanExecuti
 	if err = client.SaveImage(ctx, imageID, absolute); err != nil {
 		return out, nil, err
 	}
-	if _, _, err = digestRegular(ctx, absolute, maxContainerBuildImageBytes); err != nil {
+	if _, _, err = digestRegular(ctx, absolute, maxContainerImageBytes); err != nil {
 		return out, nil, err
 	}
 	archive, err := os.Open(absolute)
@@ -229,8 +230,11 @@ func boundedContainerBuildLog(log dockerclient.Result, err error) string {
 	if message == "" {
 		message = string(log.Stdout)
 	}
-	if len(message) > 8192 {
-		message = message[len(message)-8192:]
+	if message == "" {
+		message = err.Error()
 	}
-	return "Container compilation failed: " + err.Error() + "\n" + message
+	if len(message) > 8192 {
+		message = strings.ToValidUTF8(message[len(message)-8192:], "")
+	}
+	return "Container compilation failed:\n" + message
 }

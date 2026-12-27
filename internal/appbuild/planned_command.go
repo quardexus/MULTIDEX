@@ -3,7 +3,6 @@
 package appbuild
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -22,29 +21,13 @@ import (
 	"github.com/quardexus/multidex/internal/stackmanager"
 )
 
-type plannedCommandOutput struct {
-	bytes.Buffer
-	truncated bool
-}
-
-func (o *plannedCommandOutput) Write(data []byte) (int, error) {
-	n := len(data)
-	remaining := (128 << 10) - o.Len()
-	if remaining > 0 {
-		if remaining > n {
-			remaining = n
-		}
-		_, _ = o.Buffer.Write(data[:remaining])
-	}
-	if remaining < n {
-		o.truncated = true
-	}
-	return n, nil
-}
+const plannedCommandTimeout = 30 * time.Minute
 
 // runPlannedCommand only starts a pinned SDK executable or pinned companion.
 // A shell or a program looked up from the project's directory is never used.
 // This is process ownership and environment isolation, not a code sandbox.
+// It returns what the program answered on stdout, or the end of all its output
+// when it failed.
 func runPlannedCommand(ctx context.Context, a Artifact, execution PlanExecution, program string, args ...string) (string, error) {
 	if err := checkContext(ctx); err != nil {
 		return "", err
@@ -98,21 +81,34 @@ func runPlannedCommand(ctx context.Context, a Artifact, execution PlanExecution,
 			}
 		}
 	}
-	commandCtx, cancel := context.WithTimeout(ctx, 30*time.Minute)
+	env = append(env, rustFlags(a, execution, cacheRoot)...)
+	commandCtx, cancel := context.WithTimeout(ctx, plannedCommandTimeout)
 	defer cancel()
 	cmd := exec.Command(program, args...)
 	cmd.Dir = a.TreeDir
 	cmd.Env = env
-	output := &plannedCommandOutput{}
-	cmd.Stdout = output
-	cmd.Stderr = output
-	err = processguard.Run(commandCtx, cmd)
-	text := output.String()
-	if output.truncated {
-		text += "\n[build output truncated]"
+	answer := &compilerOutput{limit: 16 << 20}
+	stdoutTail := &compilerOutput{limit: 64 << 10, tail: true}
+	stderrTail := &compilerOutput{limit: 64 << 10, tail: true}
+	cmd.Stdout, cmd.Stderr = io.MultiWriter(answer, stdoutTail), stderrTail
+	if err = processguard.Run(commandCtx, cmd); err != nil {
+		// Append stderr after stdout so concurrent pipe reads never bury errors.
+		var parts []string
+		if len(stdoutTail.data) > 0 {
+			parts = append(parts, string(stdoutTail.data))
+		}
+		if len(stderrTail.data) > 0 {
+			parts = append(parts, string(stderrTail.data))
+		}
+		text := strings.ToValidUTF8(strings.Join(parts, ""), "")
+		if stdoutTail.truncated || stderrTail.truncated {
+			text = "[the beginning of the output is left out]\n" + text
+		}
+		return text, stoppedByLimit(ctx, err, plannedCommandTimeout)
 	}
-	if err != nil {
-		return text, err
+	text := string(answer.data)
+	if answer.truncated {
+		return text, fmt.Errorf("%s answered more than 16 MiB", filepath.Base(program))
 	}
 	after, _, err := digestRegular(ctx, program, 512<<20)
 	if err != nil || after != expected {
@@ -134,7 +130,7 @@ func plannedBuildEnvironment(execution PlanExecution, root string) ([]string, er
 	// Host compiler/OS variables are explicit; provider credentials, user npm
 	// configuration, ambient Python paths and inherited Go workspace overrides
 	// cannot leak into an unrelated application's dependency resolution.
-	for _, key := range []string{"SystemRoot", "WINDIR", "COMSPEC", "SystemDrive", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "ProgramData", "ALLUSERSPROFILE", "LANG", "LC_ALL", "SSL_CERT_FILE", "SSL_CERT_DIR", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy", "no_proxy", "INCLUDE", "LIB", "LIBPATH", "SDKROOT", "MACOSX_DEPLOYMENT_TARGET"} {
+	for _, key := range []string{"SystemRoot", "WINDIR", "COMSPEC", "SystemDrive", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "ProgramData", "ALLUSERSPROFILE", "LANG", "LC_ALL", "SSL_CERT_FILE", "SSL_CERT_DIR", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy", "no_proxy", "INCLUDE", "LIB", "LIBPATH", "SDKROOT", "MACOSX_DEPLOYMENT_TARGET", "OS", "PROCESSOR_ARCHITECTURE", "PROCESSOR_ARCHITEW6432", "NUMBER_OF_PROCESSORS"} {
 		if value := os.Getenv(key); value != "" {
 			values[key] = value
 		}
@@ -245,6 +241,25 @@ func plannedBuildEnvironment(execution PlanExecution, root string) ([]string, er
 		result = append(result, key+"="+values[key])
 	}
 	return result, nil
+}
+
+// rustFlags keep the folders of this computer out of the program and link the C
+// runtime of Windows into it. A project with its own Cargo configuration decides
+// for itself: Cargo would drop its flags.
+func rustFlags(a Artifact, execution PlanExecution, cacheRoot string) []string {
+	if execution.Spec.ProviderID != "multidex.rust" {
+		return nil
+	}
+	for _, name := range []string{".cargo/config.toml", ".cargo/config"} {
+		if _, ok := fileByPath(a, name); ok {
+			return nil
+		}
+	}
+	flags := []string{"--remap-path-prefix=" + a.TreeDir + "=/app", "--remap-path-prefix=" + filepath.Join(cacheRoot, "cargo") + "=/cargo"}
+	if sdk := execution.Environment.NativeSDK; sdk != nil && sdk.Kind == "windows-msvc" {
+		flags = append(flags, "-Ctarget-feature=+crt-static")
+	}
+	return []string{"CARGO_ENCODED_RUSTFLAGS=" + strings.Join(flags, "\x1f")}
 }
 
 // plannedOutputFiles enumerates actual generated outputs. It admits no links,

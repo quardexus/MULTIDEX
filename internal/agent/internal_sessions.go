@@ -10,6 +10,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -133,8 +134,9 @@ func internalIndexLines(entries []internalIndexEntry) []byte {
 	return out.Bytes()
 }
 
-// appendInternalIndex adds entries without fsync: a lost line costs one read
-// at the next startup. The leading newline ends a line torn by a crash.
+// appendInternalIndex adds entries. A lost line costs one read at the next
+// startup, but the mark of an archived session must be on the disk before its
+// folder moves. The leading newline ends a line torn by a crash.
 func (s *diskStore) appendInternalIndex(entries ...internalIndexEntry) error {
 	lines := internalIndexLines(entries)
 	if len(lines) == 0 {
@@ -147,6 +149,9 @@ func (s *diskStore) appendInternalIndex(entries ...internalIndexEntry) error {
 		return err
 	}
 	_, err = file.Write(append([]byte{'\n'}, lines...))
+	if err == nil && slices.ContainsFunc(entries, func(entry internalIndexEntry) bool { return entry.Archived }) {
+		err = file.Sync()
+	}
 	return errors.Join(err, file.Close())
 }
 
@@ -163,6 +168,23 @@ func (s *diskStore) indexInternal(entry internalIndexEntry) {
 	if err := s.appendInternalIndex(entry); err != nil {
 		detail, _ := clipUTF8(err.Error(), 1024)
 		log.Printf("Internal session index was not updated for %q; the next startup reads it once: %s", entry.ID, detail)
+	}
+}
+
+// keptServiceSessions: a finished memory or optimization job is its record; only
+// the latest conversations of such jobs stay to be looked at.
+var keptServiceSessions = 32
+
+func (s *Service) retireServiceSession(id string) {
+	if !s.store.inMemory(id) {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.retired = append(s.retired, id)
+	for len(s.retired) > keptServiceSessions {
+		delete(s.sessions, s.retired[0])
+		s.retired = slices.Delete(s.retired, 0, 1)
 	}
 }
 

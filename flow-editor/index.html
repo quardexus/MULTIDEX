@@ -1839,8 +1839,20 @@ function currentTarget(){
 function targetCurrent(target){ return !!target&&target.base===CONN.base&&target.generation===CONN.generation&&profileKey(target.profile)===profileKey(RUNTIME.selected); }
 function targetToken(target){ return encodeURIComponent((target.base||location.origin)+"|"+profileKey(target.profile)); }
 function localDraftKey(target){ return target?"mdx-flow-draft-v2:"+targetToken(target):""; }
-function storeLocalDraft(raw){ const target=currentTarget(); if(!target) return; try{ localStorage.setItem(localDraftKey(target),raw); }catch(_){} }
+function localDraftMetaKey(target){ return localDraftKey(target)+":meta"; }
+function storeLocalDraft(raw){ const target=currentTarget(); if(!target) return; try{ localStorage.setItem(localDraftKey(target),raw); localStorage.setItem(localDraftMetaKey(target), JSON.stringify({ revision: RUNTIME.draftRevision||0, sha256: RUNTIME.draftSHA||"" })); }catch(_){} }
 function readLocalDraft(target){ try{ return localStorage.getItem(localDraftKey(target))||""; }catch(_){ return ""; } }
+function readLocalDraftRecord(target){
+  const document = readLocalDraft(target);
+  if (!document) return null;
+  try{
+    const meta = JSON.parse(localStorage.getItem(localDraftMetaKey(target))||"null");
+    if (meta && typeof meta === "object" && Object.hasOwn(meta, "revision")) {
+      return { revision: Number(meta.revision)||0, sha256: String(meta.sha256||""), document };
+    }
+  }catch(_){}
+  return { revision: null, sha256: "", document };
+}
 function editorHeaders(){
   const headers={"Content-Type":"application/json"};
   try{ const prefix="multidex_csrf=",value=document.cookie.split(";").map(v=>v.trim()).find(v=>v.startsWith(prefix)); if(value) headers["X-Multidex-CSRF"]=decodeURIComponent(value.slice(prefix.length)); }catch(_){}
@@ -1943,9 +1955,11 @@ async function loadProfileDraft(target){
     RUNTIME.draftRevision=Number(body.revision)||0;RUNTIME.draftSHA=body.sha256||"";
     const queue=DRAFT_QUEUES.get(draftQueueKey(target));if(queue&&!queue.running&&!queue.pending)queue.revision=RUNTIME.draftRevision;
     if(DOCUMENT.revision!==target.documentRevision){storeLocalDraft(serialize());return false;}
-    const local=readLocalDraft(target);
-    if(local){try{load(local);return true;}catch(_){}}
+    const local=readLocalDraftRecord(target);
+    const matchesInstance = local && local.revision === RUNTIME.draftRevision && (!RUNTIME.draftSHA || local.sha256 === RUNTIME.draftSHA);
+    if(local && matchesInstance){try{load(local.document);return true;}catch(_){}}
     if(body.document){load(body.document);storeLocalDraft(serialize());return true;}
+    if(local && local.revision === null){try{load(local.document);return true;}catch(_){}}
     return await buildDefault(target);
   }catch(err){if(targetCurrent(target))RUNTIME.error=tr("Draft load failed")+": "+err.message;return false;}
 }

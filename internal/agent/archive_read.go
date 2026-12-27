@@ -72,6 +72,24 @@ func (a *callArchive) sealedFields(sessionID, callID string, names ...string) ma
 	return texts
 }
 
+// wholeField reads a small field of a call, such as its terminal record, in full.
+func (a *callArchive) wholeField(p ArchivePrefix, field string) (string, bool) {
+	total := p.Fields[field]
+	if total > 1<<20 {
+		return "", false
+	}
+	var text strings.Builder
+	for offset := int64(0); offset < total; {
+		window, err := a.Read(p, field, offset, 4096)
+		if err != nil || window.NextOffset <= offset {
+			return "", false
+		}
+		text.WriteString(window.Text)
+		offset = window.NextOffset
+	}
+	return text.String(), true
+}
+
 // Read scans bounded records and allocates only the requested window, never the
 // complete field. Prefix totals come from the writer or Recover, not UI input.
 func (a *callArchive) Read(p ArchivePrefix, field string, offset int64, limit int) (ArchiveWindow, error) {

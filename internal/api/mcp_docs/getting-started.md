@@ -54,7 +54,7 @@ The operator controls these rights in the trusted Multidex settings. All eight g
 | `development` | Package sources, drafts, builds, project configuration, environment probe/attach/cancel |
 | `app_api` | Declared module API operations, including frame APIs |
 | `app_ui` | Module user-interface tools |
-| `install` | Installation of built packages; together with `development`, managed environment preparation and custom provider registration |
+| `install` | Installation of built packages; together with `development`, managed environment preparation, custom provider registration, and native builds/dependencies that run project scripts (.NET, Rust, C/C++, Maven, Gradle, custom) |
 | `main_agent` | Communicating with the main agent: delegate tasks/messages and read or stop its requests |
 | `host_control` | Native settings, environment defaults and module lifecycle controls |
 | `maintenance` | Signed host updates, unused environment removal and application shutdown |

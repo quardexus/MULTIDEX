@@ -230,18 +230,23 @@ func (h *agentToolHost) callApp(ctx context.Context, scope agent.CallScope, args
 			return nil
 		},
 	})
-	receipt := agent.ToolReceipt{OK: response.OK, CallID: response.CallID, ElapsedMS: response.ElapsedMS, IdemHit: response.IdemHit, MayHaveExecuted: response.MayHaveExecuted}
-	if response.Error != nil {
-		receipt.Error = &agent.ToolError{Code: response.Error.Code, Message: response.Error.Message, SchemaPath: response.Error.SchemaPath, Hint: response.Error.Hint, Retryable: response.Error.Retryable}
-	}
+	receipt := busReceipt(response)
 	if barrierError != nil {
 		receipt.Error = barrierError
+	}
+	return receipt
+}
+
+func busReceipt(response appbus.CallResponse) agent.ToolReceipt {
+	receipt := agent.ToolReceipt{OK: response.OK, CallID: response.CallID, ElapsedMS: response.ElapsedMS, IdemHit: response.IdemHit,
+		MayHaveExecuted: response.MayHaveExecuted, TargetFailed: response.TargetFailed()}
+	if response.Error != nil {
+		receipt.Error = &agent.ToolError{Code: response.Error.Code, Message: response.Error.Message, SchemaPath: response.Error.SchemaPath, Hint: response.Error.Hint, Retryable: response.Error.Retryable}
 	}
 	if response.OK || response.Result != nil {
 		encoded := agentToolResult(response.Result)
 		if !encoded.OK {
-			receipt.OK = false
-			receipt.Error = encoded.Error
+			receipt.OK, receipt.Error, receipt.TargetFailed = false, encoded.Error, false
 		} else {
 			receipt.Result = encoded.Result
 		}

@@ -42,8 +42,8 @@ type DeviceRequest struct {
 }
 
 // LentRequest is the question of another device as a provider of this one gets
-// it. A command line agent lends its model only: it works without its own
-// tools and files, whatever the other side asks for.
+// it. A command line agent works in an empty folder of its own; Claude and Codex
+// also start without their tools (see KeepsItsTools).
 func LentRequest(request DeviceRequest) Request {
 	out := Request{Provider: request.Provider, Model: request.Model, Effort: request.Effort, Profile: request.Profile,
 		ManagedTools: request.ManagedTools, ToolNames: request.ToolNames, System: request.System, Messages: request.Messages}
@@ -56,11 +56,17 @@ func LentRequest(request DeviceRequest) Request {
 	return out
 }
 
-// CanLend reports whether a provider can answer other devices: an agent that
-// cannot be held back from its own tools is no offer.
+// CanLend reports whether a provider can answer other devices.
 func CanLend(provider string) bool {
 	request := LentRequest(DeviceRequest{Provider: provider})
 	return request.CLIIsolation == "" || validCLIIsolation(request)
+}
+
+// KeepsItsTools reports whether a lent agent can still read files or run
+// commands as the user of this computer. It may answer only a device that this
+// one acts for anyway.
+func KeepsItsTools(provider string) bool {
+	return strings.HasPrefix(provider, "cli:") && provider != "cli:claude" && provider != "cli:codex"
 }
 
 // SetDeviceModels connects or, with nil, disconnects the other devices.

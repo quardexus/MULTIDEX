@@ -15,7 +15,8 @@ remain the v1 writer/installer gate; dual-version consumers opt into
 The structural schema is [qbox-2.0.schema.json](qbox-2.0.schema.json). The Go
 reader additionally enforces duplicate-key, byte-size, cross-reference, path,
 target, source/evidence and artifact-content invariants that JSON Schema alone
-does not express. Maximum manifest size is 1 MiB; maximum ZIP entries 100000;
+does not express. Maximum manifest size is 1 MiB; the QBOX reader accepts up to
+100,000 ZIP entries, while the installer enforces a limit of 4,096 entries;
 JSON depth is at most 128. All required arrays are explicit, including empty
 arrays. Null does not substitute for an empty array or required boolean.
 
@@ -102,7 +103,7 @@ shutdown is immediate process-tree termination (`grace_ms: 0`). Schema
 acceptance is not evidence that a particular host enforced additional limits.
 
 Multidex integration uses `InstallOptions` (context, host capabilities and exact
-runtime executables), `StageInstallWithOptions` and
+runtime executables), `StageInstall` / `StageInstallVerified` (v1 only) and
 `StageInstallVerifiedWithOptions`. Legacy staging wrappers refuse QBOX 2 until
 the caller supplies these options. `Result.StructuredLaunch` and
 `InstalledLaunchWithOptions` carry the same executable/argv/cwd on initial
@@ -129,12 +130,12 @@ legacy/undeclared availability rather than fabricated source coverage.
 Store projects optional `source: {policy, available, reason?}` on the exact
 release, product and update. The native exporter derives it only after strict
 package and artifact-byte verification; author-supplied top-level `source` is
-ignored. PHP mirrors validate the generated summary and descriptor/archive
-digest pair. Historical envelope-only/legacy entries omit this field. A
+ignored. Historical envelope-only/legacy entries omit this field. A
 declared omission is not a claim that runtime-required interpreted files are
 secret, and a declared inclusion is not author identity or permission evidence.
 
-`SourceSnapshotSHA256` hashes compact JSON records
+`SourceSnapshotSHA256` hashes Go `json.Marshal` output (which escapes `<`, `>`,
+and `&` as `\u003c`, `\u003e`, and `\u0026`) for records
 `[{"path":...,"size":...,"sha256":...},...]`, sorted by exact UTF-8 path.
 For include policy these are the actual archive paths and byte records of
 `source.artifacts`; `IncludedSourceSnapshotSHA256` derives that fingerprint and
@@ -157,9 +158,8 @@ Legacy `runtime.go_build` belongs to v1 and must be replaced by the new build
 provenance on v2 rebuilds.
 
 For v1, static `index` with no command/executable is portable subject to its
-declared OS restrictions. An OS-only executable map does not prove architecture.
-`SelectPackageArchiveTarget` can establish native CPU from PE/ELF/Mach-O bytes;
-unknown script/native dependencies are not silently declared cross-platform.
+declared OS restrictions. An OS-only executable map does not prove architecture,
+and unknown script/native dependencies are not silently declared cross-platform.
 Legacy installation entrypoints preserve their existing v1 behavior.
 
 Installation validates the signed snapshot, target and runtime preparation
@@ -168,13 +168,6 @@ receipts describe the actual committed result. Existing rooted backup/rollback
 preserves the previous installation on failure. Host rollback must independently
 check whether its supported readers can retain installed QBOX 2 packages; this
 format library does not silently delete or downgrade them.
-
-Unit/in-process coverage: the package, native-target and source fingerprint
-tests of this format library and of `internal/installer`, and Dexus
-`internal/config/module_argv_test.go`. They cover actual
-signed archive/stage/swap/rollback, malformed declarations, changed bytes,
-unsupported environments and cancellation. Header fixtures and mock runtime
-resolution do not replace native process/runner lifecycle tests on three OSes.
 
 ## Container targets (host 0.8.0 or later)
 

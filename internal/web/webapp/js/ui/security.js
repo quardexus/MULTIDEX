@@ -114,7 +114,7 @@ function boundTitle(node, key, fallback) {
 function renderSection() {
   const root = host();
   if (!root) return;
-  const fingerprint = JSON.stringify(status ? [status.key_store, status.another_computer, status.locked, status.locked_providers, status.keys,
+  const fingerprint = JSON.stringify(status ? [status.key_store, status.another_computer, status.locked, status.locked_providers, status.locked_modules, status.keys,
     status.locked_profile, status.settings, status.forgettable, status.restart_required, status.publisher_local, status.transfer] : ['none', statusFailed]);
   if (fingerprint === renderedFingerprint) return;
   renderedFingerprint = fingerprint;
@@ -149,23 +149,23 @@ function renderSection() {
 
   if (restoreRows(status).length) {
     root.append(settingsRow(tr('security.restore_row', 'Not everything moved from the other computer'),
-      tr('security.restore_row_desc', 'Sign-in, provider keys or the publisher key are waiting to be restored.'),
+      tr('security.restore_row_desc', 'Some secrets are waiting to be restored.'),
       [sectionButton(tr('security.restore_open', 'What to restore…'), opener => openRestoreWindow({opener}), {action: 'restore'})], {id: 'restore'}));
   }
 
   const transfer = status.transfer || {};
-  const canExport = Boolean(store.available && (transfer.provider_keys > 0 || transfer.publisher_key));
+  const canExport = Boolean(store.available && transferContentParts(transfer).length);
   const exportButton = sectionButton(tr('security.export', 'Transfer secrets…'), openExportDialog, {action: 'export'});
   exportButton.disabled = !canExport;
   if (!canExport) {
-    if (store.available) boundTitle(exportButton, 'security.export_nothing', 'There are no provider keys or publisher key to transfer');
+    if (store.available) boundTitle(exportButton, 'security.export_nothing', 'There are no secrets to transfer');
     else boundTitle(exportButton, 'security.store_locked', 'The key store is locked. Unlock it and press Retry.');
   }
   const importButton = sectionButton(tr('security.import', 'Load secrets…'), opener => openImportDialog({opener}), {action: 'import'});
   importButton.disabled = !store.available;
   if (!store.available) boundTitle(importButton, 'security.store_locked', 'The key store is locked. Unlock it and press Retry.');
   root.append(settingsRow(tr('security.transfer_label', 'Transfer secrets'),
-    tr('security.transfer_desc', 'A password-protected file with provider keys and, for a local publisher, the publisher key, to load on another computer.'),
+    tr('security.transfer_desc', 'A password-protected file with provider keys, module secrets and, for a local publisher, the publisher key, to load on another computer.'),
     [exportButton, importButton], {id: 'transfer'}));
 
   if (status.forgettable > 0) {
@@ -338,7 +338,13 @@ function renderRestoreRows(list, instance) {
   const focusedRow = list.contains(document.activeElement) ? document.activeElement.dataset.restoreAction : '';
   list.replaceChildren();
   const rows = restoreRows(status);
-  const providersRow = rows.some(row => row.id === 'providers');
+  // One button to load the file, in the first row that needs it.
+  const loadRow = rows.find(row => ['providers', 'modules', 'publisher'].includes(row.id));
+  const loadButton = () => {
+    const load = button('mdx-security-cancel mdx-restore-action', tr('security.load_transfer', 'Load transfer file'), event => openImportDialog({opener: event.currentTarget}));
+    load.dataset.restoreAction = 'load';
+    return load;
+  };
   for (const row of rows) {
     if (row.id === 'profile') {
       const signIn = button('mdx-security-accept mdx-restore-action', tr('security.sign_in', 'Sign in'), event => openProfileDialog(event.currentTarget));
@@ -348,21 +354,17 @@ function renderRestoreRows(list, instance) {
     } else if (row.id === 'providers') {
       const enter = button('mdx-security-accept mdx-restore-action', tr('security.enter_keys', 'Enter'), () => { instance.close(); void openLockedProviders(); });
       enter.dataset.restoreAction = 'enter';
-      const load = button('mdx-security-cancel mdx-restore-action', tr('security.load_transfer', 'Load transfer file'), event => openImportDialog({opener: event.currentTarget}));
-      load.dataset.restoreAction = 'load';
       const title = translate => row.count === null || row.count === undefined
         ? translate('security.restore_providers_some', 'Provider keys')
         : withCount(translate('security.restore_providers', 'Provider keys ({count})'), row.count);
-      list.append(restoreRow('providers', title, tr('security.restore_providers_desc', 'Enter the keys again or load a transfer file.'), [enter, load]));
+      list.append(restoreRow('providers', title, tr('security.restore_providers_desc', 'Enter the keys again or load a transfer file.'), [enter, loadButton()]));
+    } else if (row.id === 'modules') {
+      list.append(restoreRow('modules', translate => withCount(translate('security.restore_modules', 'Module secrets ({count})'), row.count),
+        translate => translate('security.restore_modules_desc', 'Enter them again in the settings of the module or load a transfer file: {modules}').replace('{modules}', () => row.modules.join(', ')),
+        row === loadRow ? [loadButton()] : []));
     } else if (row.id === 'publisher') {
-      const actions = [];
-      if (!providersRow) {
-        const load = button('mdx-security-cancel mdx-restore-action', tr('security.load_transfer', 'Load transfer file'), event => openImportDialog({opener: event.currentTarget}));
-        load.dataset.restoreAction = 'load';
-        actions.push(load);
-      }
       list.append(restoreRow('publisher', tr('security.restore_publisher', 'Publisher key'),
-        tr('security.restore_publisher_desc', 'It comes back with a transfer file made on the other computer.'), actions));
+        tr('security.restore_publisher_desc', 'It comes back with a transfer file made on the other computer.'), row === loadRow ? [loadButton()] : []));
     } else if (row.id === 'exchange') {
       list.append(restoreRow('exchange', tr('security.restore_exchange', 'App sharing'),
         tr('security.restore_exchange_desc', 'A new node key was created: paired computers confirm it again.')));
@@ -483,7 +485,7 @@ function showSaveFailure(failure) {
 }
 
 export function openExportDialog(opener = null) {
-  const contents = {provider_keys: status?.transfer?.provider_keys || 0, publisher_key: Boolean(status?.transfer?.publisher_key)};
+  const contents = status?.transfer || {};
   const handle = createSecurityDialog({className: 'mdx-transfer-dialog', title: tr('security.export_title', 'Transfer secrets'), opener});
   if (!handle) return null;
   const message = element('p', 'mdx-security-message',
@@ -644,7 +646,7 @@ export function openImportDialog({opener = null} = {}) {
       summary.dataset.state = 'ok';
       setText(summary, translate => {
         const date = new Intl.DateTimeFormat(currentLang(), {dateStyle: 'medium'}).format(when);
-        const parts = [translate('security.file_date', 'Made {date}').replace('{date}', date), contentLine({provider_keys: parsed.providerKeys, publisher_key: parsed.publisherKey})(translate)].filter(Boolean);
+        const parts = [translate('security.file_date', 'Made {date}').replace('{date}', date), contentLine(parsed.contents)(translate)].filter(Boolean);
         return parts.join(' · ');
       });
       password.input.focus({preventScroll: true});
@@ -679,6 +681,8 @@ export function openImportDialog({opener = null} = {}) {
       const [key, fallback] = refusalKey(failure?.code || '');
       setText(error, tr(key, fallback));
       if (failure?.code === 'wrong_password') password.input.select();
+      void refreshSecurityStatus();
+      void loadProviderSettings();
     } finally {
       handle.setBusy(false);
       validate();
@@ -696,9 +700,15 @@ function showImported(handle, answer) {
   const counts = element('p', 'mdx-security-summary', translate => [
     withCount(translate('security.import_replaced', 'Keys replaced: {count}'), (providers.replaced || []).length),
     withCount(translate('security.import_added', 'Providers added: {count}'), (providers.added || []).length),
-    withCount(translate('security.import_kept', 'Already here: {count}'), (providers.kept || []).length),
+    withCount(translate('security.import_kept', 'Already here: {count}'), (providers.kept || []).length + (answer.modules?.kept || 0)),
   ].join(' · '));
   handle.content.append(result, counts);
+  const modules = answer.modules || {};
+  if (modules.loaded) handle.content.append(element('p', 'mdx-security-summary', translate => withCount(translate('security.import_modules', 'Module secrets loaded: {count}'), modules.loaded)));
+  if (modules.skipped?.length) {
+    handle.content.append(element('p', 'mdx-security-message', translate => translate('security.import_modules_skipped',
+      'Not loaded, because these modules are not installed or did not take them: {modules}').replace('{modules}', () => modules.skipped.join(', '))));
+  }
   const publisher = {
     restored: tr('security.import_publisher_restored', 'The publisher key was restored. It signs after Multidex restarts.'),
     unchanged: tr('security.import_publisher_unchanged', 'This Multidex already has the same publisher key.'),

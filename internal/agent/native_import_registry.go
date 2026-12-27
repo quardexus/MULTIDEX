@@ -8,8 +8,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
+	"reflect"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -20,8 +23,8 @@ func (s *Service) nativeRegistryDir(kind string) string {
 	return filepath.Join(s.store.root, "native-imports", kind)
 }
 
-// Called with nativeImports.mu. A corrupt registry fences only external
-// imports; it cannot make the user's ordinary conversation history disappear.
+// Called with nativeImports.mu. A damaged claim hides only its own session. A
+// damaged source is forgotten: the next listing writes it again.
 func (s *Service) loadNativeRegistryLocked() error {
 	runtime := s.nativeImports
 	if runtime.loaded {
@@ -49,9 +52,12 @@ func (s *Service) loadNativeRegistryLocked() error {
 					record.ID != nativeSourceID(record.Owner, record.Provider, record.Descriptor.Ref) || entry.Name() != record.ID+".json") {
 					err = fmt.Errorf("invalid native source registry record")
 				}
-				if err == nil {
-					runtime.sources[record.ID] = record
+				if err != nil {
+					log.Printf("A saved external session source is skipped: %s: %v", entry.Name(), err)
+					err = nil
+					continue
 				}
+				runtime.sources[record.ID] = record
 			} else {
 				var claim nativeSourceClaim
 				err = readJSON(path, &claim)
@@ -60,17 +66,12 @@ func (s *Service) loadNativeRegistryLocked() error {
 					claim.RequestID != "" && (!legacyIDPattern.MatchString(claim.RequestID) || !editTargetDigest.MatchString(claim.RequestHash))) {
 					err = fmt.Errorf("invalid native ownership record")
 				}
-				if err == nil {
-					runtime.claims[nativeRefKey(claim.Ref)] = claim
+				if err != nil {
+					log.Printf("The owner of an external session is unknown, it stays hidden: %s: %v", entry.Name(), err)
+					err, claim = nil, nativeSourceClaim{Version: "1.0", Owner: unprovenOwner}
 				}
+				runtime.claims[strings.TrimSuffix(entry.Name(), ".json")] = claim
 			}
-			if err != nil {
-				runtime.err = err
-				break
-			}
-		}
-		if runtime.err != nil {
-			break
 		}
 	}
 	return runtime.err
@@ -100,6 +101,30 @@ func (s *Service) legacyNativeClaim(ref agentkit.NativeSessionRef) (nativeSource
 	return resolveLegacyNativeClaim(ref, claims)
 }
 
+// unprovenOwner holds the external sessions of a chat without readable metadata.
+// It is equal to no real owner, so they are neither listed nor connected.
+var unprovenOwner = AgentOwner{Kind: "unproven"}
+
+var nativeIDInText = regexp.MustCompile(`[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`)
+
+// namedNativeClaims reserves every session that a chat's record names, even a
+// damaged one.
+func (s *Service) namedNativeClaims(id string, kind agentkit.Kind, owner AgentOwner) []nativeSourceClaim {
+	path, err := s.store.nativeBindingPath(id, string(kind))
+	if err != nil {
+		return nil
+	}
+	raw, err := readJSONBytes(path)
+	if err != nil {
+		return nil
+	}
+	var claims []nativeSourceClaim
+	for _, native := range nativeIDInText.FindAllString(string(raw), -1) {
+		claims = append(claims, nativeSourceClaim{Version: "1.0", Ref: agentkit.NativeSessionRef{Kind: kind, ID: native}, Owner: owner, SessionID: id})
+	}
+	return claims
+}
+
 func (s *Service) legacyNativeClaims(kind agentkit.Kind) (map[string][]nativeSourceClaim, error) {
 	metadata, err := s.store.scan()
 	if err != nil {
@@ -123,6 +148,11 @@ func (s *Service) legacyNativeClaims(kind agentkit.Kind) (map[string][]nativeSou
 			}
 		}
 	}
+	reserve := func(id string, owner AgentOwner) {
+		for _, claim := range s.namedNativeClaims(id, kind, owner) {
+			claims[claim.Ref.ID] = append(claims[claim.Ref.ID], claim)
+		}
+	}
 	for _, meta := range metadata {
 		if purging[meta.ID] {
 			continue
@@ -131,7 +161,9 @@ func (s *Service) legacyNativeClaims(kind agentkit.Kind) (map[string][]nativeSou
 		// Such a placeholder cannot prove the original owner; treating its nil
 		// Owner as a legacy main session would expose an app's native archive.
 		if !validSessionMeta(meta) {
-			return nil, fmt.Errorf("native ownership cannot be established from unreadable session metadata")
+			log.Printf("Conversation %s cannot be read; its external sessions stay hidden", meta.ID)
+			reserve(meta.ID, unprovenOwner)
+			continue
 		}
 		if meta.Internal != nil {
 			continue
@@ -153,7 +185,9 @@ func (s *Service) legacyNativeClaims(kind agentkit.Kind) (map[string][]nativeSou
 				continue
 			}
 			if err != nil || !validNativeBinding(binding, string(kind)) {
-				return nil, fmt.Errorf("native ownership cannot be established from an unreadable binding")
+				log.Printf("Conversation %s has a damaged record of its %s session", meta.ID, kind)
+				reserve(meta.ID, metaAgentOwner(meta))
+				continue
 			}
 			ids := []string{binding.NativeID}
 			for _, retired := range binding.Retired {
@@ -265,22 +299,19 @@ func (s *Service) DiscoverNativeSessions(ctx context.Context, owner AgentOwner, 
 		}
 		record := nativeSourceRecord{Version: "1.0", Owner: owner, Provider: provider, Descriptor: descriptor}
 		record.ID = nativeSourceID(owner, provider, descriptor.Ref)
-		if previous, ok := s.nativeImports.sources[record.ID]; ok && record.Descriptor.Cwd == "" {
+		previous, known := s.nativeImports.sources[record.ID]
+		if known && record.Descriptor.Cwd == "" {
 			record.Descriptor.Cwd = previous.Descriptor.Cwd
 		}
-		if err := s.saveNativeRegistry("sources", record.ID, record); err != nil {
-			return NativeSourcesPage{}, &Error{Code: "storage", Detail: "persist native source reference: " + err.Error()}
+		if !known || !reflect.DeepEqual(previous, record) {
+			if err := s.saveNativeRegistry("sources", record.ID, record); err != nil {
+				return NativeSourcesPage{}, &Error{Code: "storage", Detail: "persist native source reference: " + err.Error()}
+			}
+			s.nativeImports.sources[record.ID] = record
 		}
-		s.nativeImports.sources[record.ID] = record
 		result.Sources = append(result.Sources, nativeSourceView(record, claim))
 	}
 	return result, nil
-}
-
-// AssignNativeSource is a host operation selecting an external source for an
-// existing app owner. The app cannot choose a different owner in an import.
-func (s *Service) AssignNativeSource(ctx context.Context, sourceID string, owner AgentOwner) (NativeSourceView, error) {
-	return s.AssignNativeSourceWorkspace(ctx, sourceID, owner, "")
 }
 
 // AssignNativeSourceWorkspace allows the trusted host to supply a workspace
@@ -318,6 +349,9 @@ func (s *Service) AssignNativeSourceWorkspace(ctx context.Context, sourceID stri
 		}
 	}
 	claim, owned, err := s.nativeClaimLocked(source.Descriptor.Ref)
+	if owned && claim.Owner == MainAgentOwner() && claim.SessionID == "" {
+		owned = false // given back by an application that is gone
+	}
 	if err != nil || owned && claim.Owner != owner {
 		return NativeSourceView{}, &Error{Code: "conflict", Detail: "native source already belongs to a conversation owner"}
 	}
@@ -334,6 +368,45 @@ func (s *Service) AssignNativeSourceWorkspace(ctx context.Context, sourceID stri
 	}
 	s.nativeImports.sources[source.ID] = source
 	return nativeSourceView(source, claim), nil
+}
+
+// ReleaseNativeSources gives the external conversations of an application that is
+// removed with its data back to the user.
+func (s *Service) ReleaseNativeSources(owner AgentOwner) error {
+	if owner.Kind != "app" || !validAgentOwner(owner) {
+		return nil
+	}
+	s.admissions.RLock()
+	defer s.admissions.RUnlock()
+	if s.isClosed() {
+		return context.Canceled
+	}
+	s.nativeImports.mu.Lock()
+	defer s.nativeImports.mu.Unlock()
+	if err := s.loadNativeRegistryLocked(); err != nil {
+		return &Error{Code: "storage", Detail: "native ownership registry is unavailable"}
+	}
+	for key, claim := range s.nativeImports.claims {
+		if claim.Owner != owner || claim.SessionID != "" && !s.sessionDeleted(claim.SessionID) {
+			continue
+		}
+		// Not removed: the record of the deleted chat still names the old owner.
+		free := nativeSourceClaim{Version: "1.0", Ref: claim.Ref, Owner: MainAgentOwner()}
+		if err := s.saveNativeRegistry("claims", key, free); err != nil {
+			return &Error{Code: "storage", Detail: err.Error()}
+		}
+		s.nativeImports.claims[key] = free
+	}
+	for id, source := range s.nativeImports.sources {
+		if source.Owner != owner {
+			continue
+		}
+		if err := os.Remove(filepath.Join(s.nativeRegistryDir("sources"), id+".json")); err != nil && !os.IsNotExist(err) {
+			return &Error{Code: "storage", Detail: err.Error()}
+		}
+		delete(s.nativeImports.sources, id)
+	}
+	return nil
 }
 
 func (s *Service) AssignedNativeSources(owner AgentOwner, cursor string, limit int) (NativeSourcesPage, error) {

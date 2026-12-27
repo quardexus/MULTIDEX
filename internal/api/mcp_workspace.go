@@ -108,6 +108,8 @@ func (s *Server) openMCPWorkspace(resume string) (string, string, error) {
 		if json.Unmarshal(data, &record) != nil || record.Format != "mdx.mcp.workspace/1" || record.Owner != owner {
 			return "", "", errors.New("invalid workspace record")
 		}
+		now := time.Now() // a workspace in use is never swept
+		_ = os.Chtimes(path, now, now)
 	}
 	return owner, resume, nil
 }

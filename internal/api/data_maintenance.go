@@ -7,8 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -17,6 +19,7 @@ import (
 
 	"github.com/quardexus/multidex/internal/agent"
 	"github.com/quardexus/multidex/internal/appbuild"
+	"github.com/quardexus/multidex/internal/qboxstore"
 	"github.com/quardexus/multidex/internal/securematerial"
 )
 
@@ -27,7 +30,10 @@ const (
 
 // Every one of these creators removes its own copy when its operation ends;
 // only an interrupted operation leaves one behind.
-var packageSnapshotLeftover = regexp.MustCompile(`^(\.archived-version-|\.candidate-|\.installed-package-|export-)[0-9]+\.qbox$`)
+var (
+	packageSnapshotLeftover = regexp.MustCompile(`^(\.archived-version-|\.candidate-|\.installed-package-|export-)[0-9]+\.qbox$`)
+	plexusPackageLeftover   = regexp.MustCompile(`^[0-9a-f]{64}\.qbox$`)
+)
 
 // mcpJournalAge is how long a repeated MCP request still gets its saved receipt.
 const mcpJournalAge = 30 * 24 * time.Hour
@@ -56,6 +62,36 @@ func (s *Server) sweepMCPJournal(ctx context.Context, now time.Time) (int, error
 			if runtime.forgetOld(filepath.Join(root, folder, entry.Name()), folder == "requests", now) {
 				removed++
 			}
+		}
+	}
+	return removed, nil
+}
+
+// sweepMCPWorkspaces removes workspaces nobody came back to and that hold no
+// sources: every connection without a credential opens a new one.
+func sweepMCPWorkspaces(ctx context.Context, dir string, builds *appbuild.Workspace, now time.Time) (int, error) {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	var owners map[string]bool
+	if builds != nil {
+		if owners, err = builds.Owners(ctx); err != nil {
+			return 0, err
+		}
+	}
+	removed := 0
+	for _, entry := range entries {
+		owner, isRecord := strings.CutSuffix(entry.Name(), ".json")
+		info, err := entry.Info()
+		if err != nil || !isRecord || !info.Mode().IsRegular() || now.Sub(info.ModTime()) < mcpJournalAge || owners["mcp/"+owner] {
+			continue
+		}
+		if os.Remove(filepath.Join(dir, entry.Name())) == nil {
+			removed++
 		}
 	}
 	return removed, nil
@@ -137,10 +173,19 @@ func (s *Server) StartDataMaintenance() {
 
 func (s *Server) runStartupDataMaintenance(ctx context.Context) {
 	now := time.Now()
-	if removed, err := sweepPackageSnapshots(filepath.Join(s.securityDir, "package-snapshots"), now); err != nil {
-		log.Printf("Package snapshot cleanup stopped: %v", err)
-	} else if removed > 0 {
-		log.Printf("Package snapshot cleanup removed %d leftover files", removed)
+	for dir, leftover := range map[string]*regexp.Regexp{"package-snapshots": packageSnapshotLeftover, "plexus/incoming": plexusPackageLeftover} {
+		if removed, err := sweepPackageCopies(filepath.Join(s.securityDir, dir), leftover, now); err != nil {
+			log.Printf("Cleanup of %s stopped: %v", dir, err)
+		} else if removed > 0 {
+			log.Printf("Cleanup of %s removed %d leftover files", dir, removed)
+		}
+	}
+	if s.store != nil {
+		if removed, err := s.sweepDeletedVersions(ctx); err != nil && !errors.Is(err, context.Canceled) {
+			log.Printf("Cleanup of deleted versions stopped: %v", err)
+		} else if removed > 0 {
+			log.Printf("Cleanup removed %d deleted versions that were left on the disk", removed)
+		}
 	}
 	if removed, err := s.sweepMCPJournal(ctx, now); err != nil && !errors.Is(err, context.Canceled) {
 		log.Printf("MCP journal cleanup stopped: %v", err)
@@ -148,6 +193,13 @@ func (s *Server) runStartupDataMaintenance(ctx context.Context) {
 		log.Printf("MCP journal cleanup removed %d finished requests older than %d days", removed, mcpJournalAge/(24*time.Hour))
 	}
 	workspace, err := s.existingAppBuildWorkspace(ctx)
+	if err == nil {
+		if removed, sweepErr := sweepMCPWorkspaces(ctx, filepath.Join(s.securityDir, "mcp-workspaces"), workspace, now); sweepErr != nil && !errors.Is(sweepErr, context.Canceled) {
+			log.Printf("MCP workspace cleanup stopped: %v", sweepErr)
+		} else if removed > 0 {
+			log.Printf("MCP workspace cleanup removed %d unused workspaces", removed)
+		}
+	}
 	if err == nil && workspace != nil {
 		var dropped int
 		dropped, err = workspace.DropPackages(ctx, appbuild.PackageRetention{Now: now, ImportAge: importPackageMinAge, Archive: s.archivedPackages}, func(ref string, err error) {
@@ -156,6 +208,7 @@ func (s *Server) runStartupDataMaintenance(ctx context.Context) {
 		if dropped > 0 {
 			log.Printf("App build cleanup removed %d package files that nothing reads any more", dropped)
 		}
+		dropBuildLeftovers(ctx, workspace, now)
 	}
 	if err != nil && !errors.Is(err, context.Canceled) {
 		log.Printf("App build cleanup stopped: %v", err)
@@ -170,8 +223,73 @@ func (s *Server) runStartupDataMaintenance(ctx context.Context) {
 	}
 }
 
-// sweepPackageSnapshots removes per-operation package copies older than a day.
-func sweepPackageSnapshots(dir string, now time.Time) (int, error) {
+func dropBuildLeftovers(ctx context.Context, workspace *appbuild.Workspace, now time.Time) {
+	for _, clean := range []struct {
+		what string
+		run  func(context.Context, time.Time) (int, error)
+	}{
+		{"folders of interrupted builds", workspace.DropInterrupted},
+		{"archives that no build used for a month", workspace.DropDownloads},
+		{"container images that no build uses", workspace.DropImages},
+		{"container builds with an unknown outcome", workspace.SettleContainerBuilds},
+	} {
+		if removed, err := clean.run(ctx, now); err != nil && !errors.Is(err, context.Canceled) {
+			log.Printf("Cleanup of %s stopped: %v", clean.what, err)
+		} else if removed > 0 {
+			log.Printf("Cleanup removed %d %s", removed, clean.what)
+		}
+	}
+}
+
+// sweepDeletedVersions removes archived versions whose deletion was cut off
+// after they had left the lists.
+func (s *Server) sweepDeletedVersions(ctx context.Context) (removed int, err error) {
+	root, err := os.OpenRoot(s.store.Root())
+	if errors.Is(err, os.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	defer root.Close()
+	files := root.FS()
+	products, err := fs.ReadDir(files, ".")
+	if err != nil {
+		return 0, err
+	}
+	for _, product := range products {
+		if !product.IsDir() || !validModuleAlias(product.Name()) {
+			continue
+		}
+		var leftovers []string
+		for _, channel := range []string{"", qboxstore.ChannelStable, qboxstore.ChannelBeta, qboxstore.ChannelNightly} {
+			folder := path.Join(product.Name(), channel)
+			versions, _ := fs.ReadDir(files, folder)
+			for _, version := range versions {
+				if version.IsDir() && strings.HasPrefix(version.Name(), deletedVersionPrefix) {
+					leftovers = append(leftovers, path.Join(folder, version.Name()))
+				}
+			}
+		}
+		if len(leftovers) == 0 {
+			continue
+		}
+		_, release, err := s.moduleOps.acquire(ctx, product.Name())
+		if err != nil {
+			return removed, err
+		}
+		for _, leftover := range leftovers {
+			if root.RemoveAll(filepath.FromSlash(leftover)) == nil {
+				removed++
+			}
+		}
+		release()
+	}
+	return removed, nil
+}
+
+// sweepPackageCopies removes per-operation package copies older than a day.
+func sweepPackageCopies(dir string, leftover *regexp.Regexp, now time.Time) (int, error) {
 	info, err := os.Lstat(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return 0, nil
@@ -198,7 +316,7 @@ func sweepPackageSnapshots(dir string, now time.Time) (int, error) {
 	}
 	removed := 0
 	for _, name := range names {
-		if !packageSnapshotLeftover.MatchString(name) {
+		if !leftover.MatchString(name) {
 			continue
 		}
 		entry, err := root.Lstat(name)
@@ -296,6 +414,7 @@ func (s *Server) drainDiscardedOwners(ctx context.Context) {
 			})
 			if discarded > 0 {
 				log.Printf("Discarded %d build artifacts of deleted conversations", discarded)
+				dropBuildLeftovers(ctx, workspace, time.Now())
 			}
 		}
 		if err != nil && !errors.Is(err, context.Canceled) {

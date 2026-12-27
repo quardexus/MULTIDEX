@@ -5,6 +5,7 @@ package inference
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -39,6 +40,22 @@ func (p *openAIProvider) checkLMStudioContext(ctx context.Context, messages []op
 			return nil, fmt.Errorf("SDK multimodal token counting unavailable")
 		}
 	}
+	raw, err := json.Marshal(messages)
+	if err != nil {
+		return nil, err
+	}
+	prompt := sha256.Sum256(raw)
+	if check := p.facts.contextCheck(prompt); check != nil {
+		return check, nil
+	}
+	check, err := p.countLMStudioContext(ctx, messages)
+	if err == nil {
+		p.facts.rememberCheck(prompt, check)
+	}
+	return check, err
+}
+
+func (p *openAIProvider) countLMStudioContext(ctx context.Context, messages []openAIWireMessage) (*lmStudioContextCheck, error) {
 	endpoint := lmStudioMetadataURL(p.cfg.BaseURL)
 	if endpoint == "" {
 		return nil, fmt.Errorf("SDK endpoint unavailable")

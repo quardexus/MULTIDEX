@@ -13,8 +13,8 @@ export const APP_FRAME_BASE_SANDBOX = 'allow-scripts allow-forms allow-modals al
 export const APP_FRAME_ISOLATED_SANDBOX = `${APP_FRAME_BASE_SANDBOX} allow-same-origin`;
 
 // The trusted shell, not the child document, owns frame-session lifetime.
-// Keep only non-authorizing revocation handles here; app API bearer tokens are
-// still handed directly to the isolated navigation and never retained in DOM.
+// Keep only non-authorizing revocation handles here; on desktop the initial
+// capability token rides the iframe src query until the injected SDK strips it.
 const liveFrameSessions = new Map();
 const FRAME_REVOCATION_TIMEOUT_MS = 2_000;
 const FRAME_RENEWAL_TIMEOUT_MS = 5_000;
@@ -201,8 +201,8 @@ export function setAppFrameSource(frame, source) {
 }
 
 // The capability is minted by the compiled backend and is unique to this
-// navigation. It is carried only in the module URL, stripped by the injected
-// SDK before app code runs, and never stored in a shell DOM attribute.
+// navigation. On desktop it rides the iframe src query until the injected SDK
+// strips it inside the frame before app code runs.
 // ifUnowned (an automatic recovery) fails with code frame_owned instead of
 // taking the app from another window that still uses it.
 export async function moduleFrameSource(appName, baseURL, options = {}) {

@@ -52,6 +52,9 @@ function assertDexusModuleVersionParity(goModFile, versionFile) {
     throw new Error(`cannot find the Dexus dependency version in ${goModFile}`);
   }
   const moduleVersion = match[1];
+  if (versionFile === null) {
+    return moduleVersion;
+  }
   const targetVersionFile = versionFile || DEFAULT_DEXUS_VERSION_FILE;
   if (!versionFile && !fs.existsSync(targetVersionFile)) {
     return moduleVersion;

@@ -31,7 +31,7 @@ func (s *Server) instanceOwner(w http.ResponseWriter, r *http.Request) (agent.Ag
 		return agent.AgentOwner{}, false
 	}
 	if app != "" {
-		return agent.AgentOwner{Kind: "app", ID: app}, true
+		return s.appAgentOwner(app), true
 	}
 	if requestFromUntrustedBrowser(r) {
 		jsonErr(w, "installed apps must present their app identity token", http.StatusForbidden)
@@ -41,7 +41,7 @@ func (s *Server) instanceOwner(w http.ResponseWriter, r *http.Request) (agent.Ag
 }
 
 func (s *Server) instanceCredentialCurrent(w http.ResponseWriter, r *http.Request, owner agent.AgentOwner, token string) bool {
-	if owner.Kind != "app" || s.revalidateAppCredential(r, token, owner.ID) {
+	if owner.Kind != "app" || s.revalidateAppCredential(r, token, namespaceApp(owner.ID)) {
 		return true
 	}
 	jsonErr(w, "app identity expired or changed during the request", http.StatusUnauthorized)

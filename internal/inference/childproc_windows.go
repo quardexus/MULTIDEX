@@ -38,7 +38,7 @@ func configureAgentCommand(cmd *exec.Cmd) {
 // direct helpers (the Playwright node probe) inherit. The console window that
 // actually flashed belongs to a grandchild of agy's console-less background
 // updater, which no flag here can reach; that is why agy is additionally
-// started on a hidden desktop (agentlaunch_windows.go).
+// started on a hidden desktop by AgentKit.
 func configureAgyCommand(cmd *exec.Cmd) {
 	configureAgentCommand(cmd)
 	cmd.SysProcAttr.CreationFlags &^= createNoWindow

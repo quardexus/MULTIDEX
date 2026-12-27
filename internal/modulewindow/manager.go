@@ -6,12 +6,13 @@
 package modulewindow
 
 import (
+	"log"
 	"regexp"
 	"sync"
 	"time"
 )
 
-var moduleName = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
+var moduleName = regexp.MustCompile(`^[a-z0-9-]+$`)
 var requestID = regexp.MustCompile(`^[a-f0-9]{32}$`)
 var frameSession = regexp.MustCompile(`^[1-9][0-9]*\.[A-Za-z0-9_-]{16,128}$`)
 
@@ -90,6 +91,9 @@ func (m *Manager) Open(name, id string) bool {
 		}
 		w, err := m.hooks.Create(name, id)
 		if err != nil || w == nil {
+			if err != nil {
+				log.Printf("modulewindow: failed to open %q: %v", name, err)
+			}
 			m.close(id, "failed")
 			return
 		}

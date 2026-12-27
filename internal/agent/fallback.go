@@ -148,7 +148,7 @@ func safeFallbackTurn(turn Turn) bool {
 		return false
 	}
 	for _, step := range turn.Steps {
-		if step.Receipt == nil || step.State == "dispatch_intent" || step.State == "uncertain" || step.Receipt.MayHaveExecuted && !step.Receipt.OK {
+		if step.Receipt == nil || outcomeUnknown(step) {
 			return false
 		}
 	}
@@ -186,11 +186,13 @@ func (s *Service) switchFallback(ctx context.Context, conv *conversation, run *a
 		}
 	}
 	route := *current.Fallback
-	if err := s.validateEffort(ctx, route.Provider, route.Model, route.Effort); err != nil {
-		return Turn{}, nil, false, &Error{Code: "fallback_unavailable", Detail: err.Error()}
+	unusable := s.validateEffort(ctx, route.Provider, route.Model, route.Effort)
+	if unusable == nil {
+		unusable = s.validateAttachments(ctx, route.Provider, route.Model, current.Mode, files)
 	}
-	if err := s.validateAttachments(ctx, route.Provider, route.Model, current.Mode, files); err != nil {
-		return Turn{}, nil, false, &Error{Code: "fallback_unavailable", Detail: err.Error()}
+	if unusable != nil {
+		// The first failure decides what happens next: it may name the time when a limit ends.
+		return Turn{}, nil, false, fmt.Errorf("%w. The reserve route %s cannot take over: %v", failure, route.Provider, unusable)
 	}
 	s.admissions.RLock()
 	defer s.admissions.RUnlock()

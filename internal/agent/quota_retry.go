@@ -3,6 +3,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -119,7 +120,7 @@ func quotaCheckpointBinding(turn Turn, cp *quotaCheckpoint) string {
 }
 
 // The saved checkpoint system is not a resume condition: a resumed call runs
-// under the conversation's current root (FLW-05), as its next turn would.
+// under the conversation's current root, as its next turn would.
 func resumableQuotaTurn(turn Turn) bool {
 	q, cp := turn.QuotaWait, turn.quotaPending
 	if turn.State != "running" || turn.Cause != "" || q == nil || !q.RetrySafe || (q.State != "waiting" && q.State != "paused") || cp == nil || cp.Schema != "mdx-agent-quota-checkpoint/1" || cp.Binding != quotaCheckpointBinding(turn, cp) || len(cp.Messages) == 0 || cp.NativeStart < 0 || cp.NativeStart > len(cp.Messages) || q.Provider != executionRoute(turn).Provider || q.AfterStep != len(turn.Steps) || !validQuotaInterval(q.IntervalMinutes) || q.Attempt < 1 || q.ID == "" {
@@ -170,13 +171,18 @@ func (s *Service) quotaTime() time.Time {
 	if s.quotaNow != nil {
 		return s.quotaNow().UTC()
 	}
-	return time.Now().UTC()
+	return time.Now().Round(0).UTC()
 }
+
+// quotaClockCheck is how often a wait looks at the wall clock: timers stand still
+// while the computer sleeps.
+const quotaClockCheck = time.Minute
+
 func (s *Service) newQuotaTimer(delay time.Duration) (<-chan time.Time, func()) {
 	if s.quotaTimer != nil {
 		return s.quotaTimer(delay)
 	}
-	timer := time.NewTimer(delay)
+	timer := time.NewTimer(min(delay, cmp.Or(s.quotaCheck, quotaClockCheck)))
 	return timer.C, func() { timer.Stop() }
 }
 
@@ -498,7 +504,7 @@ func (s *Service) ResumeQuotaWaits() {
 		conv.active = run
 		conv.live.Phase = "quota_wait"
 		// The saved checkpoint keeps the messages; the system is the current
-		// root of the conversation (FLW-05). A native session still continues
+		// root of the conversation. A native session still continues
 		// its exact pending packet under the system text it holds.
 		system := conv.meta.System
 		conv.mu.Unlock()

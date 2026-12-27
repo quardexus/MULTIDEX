@@ -156,14 +156,6 @@ func authorKeyMaterial(securityDir string) keyMaterial {
 	}
 }
 
-func loadProtectedAuthorKey(securityDir, _ string) (ed25519.PrivateKey, error) {
-	key, state := loadAuthorKey(securityDir)
-	if !state.usable() {
-		return nil, state.err
-	}
-	return key, nil
-}
-
 // loadAuthorKey never replaces a key it cannot open: another key would make
 // every app this installation signed look captured. Signing waits for the
 // key (a secrets transfer, or the publisher restored through Quardexus ID).
@@ -425,14 +417,6 @@ func nodeIdentityMaterial(securityDir string) keyMaterial {
 		// confirm the new one.
 		replaceOnAnotherComputer: true,
 	}
-}
-
-func loadProtectedNodeIdentity(securityDir, _ string) (*qsign.Identity, error) {
-	identity, state := loadNodeIdentity(securityDir)
-	if !state.usable() {
-		return nil, state.err
-	}
-	return identity, nil
 }
 
 func loadNodeIdentity(securityDir string) (*qsign.Identity, keyState) {

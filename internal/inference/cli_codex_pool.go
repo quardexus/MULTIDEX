@@ -82,9 +82,9 @@ func (pool *codexAppPool) acquire(ctx context.Context, id, config string) (*code
 		entry.runtime, entry.config = nil, config
 		pool.mu.Unlock()
 		if old != nil {
+			// The new process resumes the thread and reports a real problem itself.
 			if err := old.close(true); err != nil {
-				pool.release(entry, false)
-				return nil, err
+				log.Printf("Codex runtime cleanup: %v", err)
 			}
 		}
 		return entry, nil
@@ -109,7 +109,7 @@ func (pool *codexAppPool) acquire(ctx context.Context, id, config string) (*code
 		}
 		pool.mu.Unlock()
 		if err := pool.retire(retired, true); err != nil {
-			return nil, err
+			log.Printf("Codex runtime cleanup: %v", err)
 		}
 		return pool.acquire(ctx, id, config)
 	}

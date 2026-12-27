@@ -38,6 +38,7 @@ On desktop viewports, open application tabs can be tiled side-by-side or stacked
 - **Drag docking**: drag any app tab over the workspace area and drop onto the **Left**, **Top**, **Right**, or **Bottom** zone of a visible pane (`Esc` cancels). A split direction is disabled if the resulting pane would be smaller than `320 × 240 px`.
 - **Keyboard docking**: with a tab focused, press `Alt+Shift+Arrow` to dock to that side of the focused pane, and `Alt+Shift+Enter` to undock.
 - **Split groups**: dropping a tab onto the tab bar opens it full-screen while keeping the remaining split intact and set aside; clicking any tab in a set-aside split restores the entire layout. Clicking an unsplit tab loads it into the currently focused pane.
+- **Own window** (Windows desktop): dragging a tab out of the main window gives the application a window of its own.
 - **Cross-app drag-and-drop**: applications using the `mdx.dragDrop` SDK can drag typed JSON payloads (up to 64 KiB) directly between visible split panes.
 
 ### Themes, Localization, System Tray & Responsive Phone Layout
@@ -59,13 +60,13 @@ On desktop viewports, open application tabs can be tiled side-by-side or stacked
   - Unknown publishers prompt *"Trust package author?"* showing the publisher identity and fingerprint before proceeding (a signature proves publisher identity, not software safety).
   - Multi-target packages prompt *"Choose how to run this application"* (e.g., native binary vs. Docker container).
   - Development stack provider packages route automatically to **Settings → Development environments** rather than the Library.
-- **Package Dependencies**: if a package declares `requires`, Multidex checks availability on start and refuses to launch with *"Cannot start: required packages are unavailable."* rather than installing silently.
+- **Package Dependencies**: if a package declares `dependencies`, Multidex checks availability on start and refuses to launch with *"Cannot start: required packages are unavailable."* rather than installing silently.
 - **Per-Application Configuration** (card **Config** gear):
   - **Command**, **Working Directory**, **Launch arguments**, and **Environment** variables.
   - **Secret environment**: write-only secret variables stored outside `dexus.yml` and sealed with the machine data key.
   - **Autostart**, **Frontend** toggle, **Group**, **Allow multiple windows**, and **Application execution** target switching (reinstalls the selected target from the same signed package).
   - Launch configuration changes take effect on the next module restart.
-- **Uninstalling**: stops the module and removes installed program files. Persistent application data lives outside the install directory and is kept by default unless *"Also delete this module's data"* is checked (archived `.qbox` versions and Docker named volumes are never deleted by uninstall).
+- **Uninstalling**: stops the module and removes installed program files. Persistent application data lives outside the install directory and is kept by default unless *"Also delete this module's data"* is checked, which also deletes the conversations and the memory of the module's own agents. Kept data waits for the same publisher: a module of another publisher with the same name starts empty (archived `.qbox` versions and Docker named volumes are never deleted by uninstall).
 
 ---
 
@@ -88,16 +89,16 @@ Multidex embeds the [Dexus](https://github.com/quardexus/dexus) runtime in-proce
 Multidex turns installed local applications and their live graphical interfaces into an **MCP server** for external AI clients (Claude Code, Codex, Cursor, custom MCP hosts, etc.).
 
 - **Activation**: configure **Settings → MCP port** (empty disables the listener). The server listens at `http://127.0.0.1:<port>/mcp`, and on the local network when **Only localhost** is off (also accepts `/` and `/api/v1/mcp` on the dedicated MCP port; the main host port does not serve MCP).
-- **Protocol Support**: serves both MCP session generations — protocol revisions `2025-03-26` / `2025-11-25` and the `2026-07-28` revision — over Streamable HTTP (JSON-RPC `POST`, SSE `GET`, session termination `DELETE`).
+- **Protocol Support**: serves both MCP session generations — protocol revisions `2025-03-26`, `2025-06-18`, `2025-11-25` and the `2026-07-28` revision — over Streamable HTTP (JSON-RPC `POST`, SSE `GET`, session termination `DELETE`).
 - **8 Granular Operator Permissions** (all enabled by default, toggled individually under **Settings → MCP connection and permissions**):
-  1. `read` — **Documentation and metadata** (instruction catalog, workspace snapshots, `apps__list`, `apps__describe`)
-  2. `development` — **Module source and builds** (`sources__*`, `stacks__*`, `projects__*`, `apps__stage`, `apps__dependencies`, `apps__build`, `apps__build_status`, `development__*`)
-  3. `app_api` — **Module APIs** (calling `<app>__<tool>` capabilities on installed modules)
+  1. `read` — **Documentation and metadata** (documentation, discovery, source reads, environment catalogue, and owned plan/operation status)
+  2. `development` — **Module source and builds** (package sources, drafts, builds, project configuration, environment probe/attach/cancel)
+  3. `app_api` — **Module APIs** (calling `<app>__<tool>` capabilities on installed modules, including frame APIs)
   4. `app_ui` — **Module interfaces** (`ui__windows`, `ui__call` — inspecting and operating live application frames)
-  5. `install` — **Module installation** (`apps__install`)
+  5. `install` — **Module installation** (`apps__install`; together with `development`, managed environment preparation, custom provider registration, and native builds/dependencies that run project scripts)
   6. `main_agent` — **Communicate with the main agent** (`main_agent__call`: `list`, `get`, `send`, `request`, `text`, `stop`, `catalog`, `models`)
-  7. `host_control` — **Host settings and control** (`host__call`: `settings.get`, `settings.update`, `modules.start`, `modules.stop`, `modules.autostart`, `shutdown`)
-  8. `maintenance` — **Maintenance and updates** (`host__call`: `update.status`, `update.start`, `update.cancel`)
+  7. `host_control` — **Host settings and control** (`host__call`: `settings.get`, `settings.update`, `modules.start`, `modules.stop`, `modules.autostart`, `modules.console`; environment defaults)
+  8. `maintenance` — **Maintenance and updates** (`host__call`: `update.status`, `update.start`, `update.cancel`, `shutdown`; unused environment removal)
 - **MCP Resources & Prompts**:
   - Resources: `mdx://development/getting-started`, `mdx://development/instructions/<topic>`, `mdx://development/workspace-snapshot`, and deterministic zero-arg read-only module tools under `mdx://apps/<app>/<tool>`.
   - Prompts: `mdx-apps`, `mdx-development`, and `mdx-features`.
@@ -185,9 +186,9 @@ Inter-application and agent tool calls flow through Multidex's capability bus (`
   - **Windows**: Credential Manager (`Quardexus/Multidex/data-key-v1`)
   - **macOS**: Keychain
   - **Linux**: Secret Service (falls back to owner-only `multistor/security/data-key.json` when no key store is available)
-- **What Is Sealed**: API provider keys and custom headers, write-only module secret environment variables, Quardexus ID session token, local publisher private key, instance node key, and saved MCP operations. Plain `multidex.json` settings contain no secrets.
-- **Non-Destructive Lock Handling**: if the OS key store is locked or the installation was copied from another machine, Multidex never overwrites unreadable secrets — normal UI continues working while **Settings → Security → What to restore…** guides recovery.
-- **Encrypted Secret Transfer (`.mdxsecrets`)**: **Settings → Security → Transfer secrets…** exports provider keys and the local publisher key encrypted with a user password (minimum 10 characters). **Load secrets…** on the target machine re-seals them under the new OS user's data key without overwriting working keys. Session tokens and node keys are never exported.
+- **What Is Sealed**: API provider keys and custom headers, write-only module secret environment variables, Quardexus ID session token, local publisher private key, instance node key, and saved MCP operations. Plain `multidex-config.v2.json` settings contain no secrets (sensitive fields live in `multidex-config.protected.json` in `multistor/security/`).
+- **Non-Destructive Lock Handling**: if the OS key store is locked or the installation was copied from another machine, Multidex never overwrites unreadable secrets — normal UI continues working (a module starts without the variables that do not open, and its log says which) while **Settings → Security → What to restore…** guides recovery.
+- **Encrypted Secret Transfer (`.mdxsecrets`)**: **Settings → Security → Transfer secrets…** exports provider keys, module secret variables and the local publisher key encrypted with a user password (minimum 10 characters). **Load secrets…** on the target machine re-seals them under the new OS user's data key without overwriting working keys. Session tokens and node keys are never exported.
 - **Publisher Identity**: configured under **AI panel → Providers & settings → Publisher identity**. Signs every locally built `.qbox` package with an Ed25519 key pair.
 
 ---
@@ -219,13 +220,12 @@ multidex-app --auth-test         # Use local IAM test mode (shows Dev Mode badge
 
 The terminal shows the same Library, agent, providers and settings, in English or Russian. **Actions** runs the functions a module declares: a form asks for the values, the answer appears as text, a table or JSON, and a dangerous function asks first. A module with its own terminal interface opens with `Enter`. `?` or `F1` lists the keys of the open screen.
 
-Port selection is configured in `multidex.json` (default `8000`; automatically advances to the next free port if busy).
+Port selection is stored in `multistor/security/multidex-config.v2.json` (default `8000`; automatically advances to the next free port if busy). Legacy executable-adjacent `multidex.json` is ignored once saved settings exist.
 
 ### Known Current Boundaries
 
 The following capabilities are intentionally not part of the current release:
 
 - Manual "Check for updates" button, automatic app updates, or beta/nightly update channel switcher.
-- Separate native OS windows per application (Multidex runs one native desktop window; browser tabs can open apps separately).
 - Dedicated UI screens for P2P peer pairing / trusted source management (managed via HTTP API) or deleting individual Smart Memory notes.
-- CLI `--port` launch flag (configured via `multidex.json`).
+- CLI `--port` launch flag (configured in `multistor/security/multidex-config.v2.json`).

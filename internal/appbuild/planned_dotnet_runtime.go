@@ -6,10 +6,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/quardexus/multidex/internal/qdex"
-	"github.com/quardexus/multidex/internal/stackmanager"
 	"os"
 	"sort"
+
+	"github.com/quardexus/multidex/internal/qdex"
+	"github.com/quardexus/multidex/internal/stackmanager"
 )
 
 func plannedDotnetRuntimeRequirements(config string, environment stackmanager.Environment) ([]qdex.Requirement, error) {

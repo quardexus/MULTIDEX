@@ -128,19 +128,21 @@ func contextReadSourcePin(turns []Turn, turn Turn, step ToolStep) (ContextReadSo
 	return empty, false
 }
 
-// Only a complete, settled, saved GET document from the existing Net Request
-// contract qualifies. POSTs, failed/partial responses, arbitrary application
-// results and business-state JSON remain exact. No network request is made.
+// httpRequestApp is the app of the Store that makes HTTP requests for the agent.
+const httpRequestApp = "net-request"
+
+// Only a complete document that httpRequestApp got with GET qualifies. POSTs,
+// failed or partial responses and results of other apps remain exact.
 func contextSavedHTTPSource(turn Turn, step ToolStep) bool {
 	if step.State != "completed" || step.Revision == 0 || step.Revision > turn.Revision || step.FinishedAt == nil ||
 		step.Request == nil || step.Request.Name != "apps.call" || step.Intent == nil || step.Receipt == nil ||
 		!step.Receipt.OK || step.Receipt.Error != nil || step.HostOrigin || step.ArgsTruncated || step.ReplyTruncated ||
-		step.ResultTruncated || step.CommentaryTruncated || step.Intent.App != "net-request" || step.Intent.Capability != "request" ||
+		step.ResultTruncated || step.CommentaryTruncated || step.Intent.App != httpRequestApp || step.Intent.Capability != "request" ||
 		step.Intent.CallID == "" || step.Receipt.CallID != step.Intent.CallID {
 		return false
 	}
 	request, ok := contextReadObject(step.Request.Args)
-	if !ok || request["app"] != "net-request" || request["tool"] != "request" {
+	if !ok || request["app"] != httpRequestApp || request["tool"] != "request" {
 		return false
 	}
 	requestArgs, ok := request["args"].(map[string]interface{})
@@ -163,7 +165,7 @@ func contextSavedHTTPSource(turn Turn, step ToolStep) bool {
 		return false
 	}
 	contract, ok := contextReadObject(step.Intent.Contract)
-	if !ok || contract["app"] != "net-request" || contract["available"] != true {
+	if !ok || contract["app"] != httpRequestApp || contract["available"] != true {
 		return false
 	}
 	definition, ok := contract["contract"].(map[string]interface{})

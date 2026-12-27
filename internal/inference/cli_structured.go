@@ -293,14 +293,10 @@ func (e *agyPermissionDeniedError) Error() string {
 // carry the exact host schema and response envelope. A second init, an event
 // outside the vocabulary or a missing result still fails the turn. A failed
 // turn keeps the recorded actions but never a reply.
-func parseAgyStructuredEvents(r io.Reader, output *StructuredOutput, compaction *compactionProgress) (agyStructuredTurn, error) {
-	return parseAgyStructuredEventsWatched(r, output, compaction, nil)
-}
-
-// parseAgyStructuredEventsWatched also hands every complete event to watch
-// before reading it (a native session's identity check); a watch error ends
-// the turn as its only outcome, with no reply.
-func parseAgyStructuredEventsWatched(r io.Reader, output *StructuredOutput, compaction *compactionProgress, watch func([]byte) error) (agyStructuredTurn, error) {
+//
+// watch, when given, sees every complete event first (a native session's
+// identity check); its error ends the turn as its only outcome, with no reply.
+func parseAgyStructuredEvents(r io.Reader, output *StructuredOutput, compaction *compactionProgress, watch func([]byte) error) (agyStructuredTurn, error) {
 	defer compaction.set(false)
 	initialized := false
 	var turn agyStructuredTurn

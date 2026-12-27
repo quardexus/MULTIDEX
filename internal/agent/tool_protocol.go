@@ -62,8 +62,11 @@ func uniqueValue(dec *json.Decoder, depth int) (interface{}, error) {
 	return nil, fmt.Errorf("unexpected JSON delimiter")
 }
 
-func parseToolReply(reply string) (*ToolRequest, error) {
-	return parseToolReplyForMode(reply, toolsMode)
+// splitNativeCall separates a call that the provider itself reported, on the
+// last line, from the text before it.
+func splitNativeCall(text string) (spoken, call string) {
+	at := strings.LastIndexByte(text, '\n')
+	return strings.TrimSpace(text[:max(at, 0)]), text[at+1:]
 }
 
 func parseToolReplyForMode(reply, mode string) (*ToolRequest, error) {
@@ -264,6 +267,9 @@ func parseToolReplyForMode(reply, mode string) (*ToolRequest, error) {
 	}
 	if len(args) > 256<<10 {
 		return nil, fmt.Errorf("tool arguments exceed 256 KiB; change a large existing file with replace operations (exact search and replacement) instead of a whole-file write, or split the change across builds")
+	}
+	if fenced && destroys(name) {
+		return nil, fmt.Errorf("%s removes or cancels something, so a call in a code fence counts as an example; nothing was executed. To run it, send the raw JSON object as the entire reply", name)
 	}
 	return &ToolRequest{Name: name, Args: args}, nil
 }
@@ -504,10 +510,21 @@ func jsonErrorSnippet(text string, offset int) string {
 	return text[start:end]
 }
 
+// possibleToolReply: the text so far can still become a call. Ordinary code and
+// JSON must not match: a match stays hidden, and is lost at the output limit.
 func possibleToolReply(text string) bool {
 	trimmed := strings.TrimSpace(text)
-	// Hold an incomplete marker while streaming, just as we hold an opening
-	// JSON brace. The final parser still requires a complete standalone call.
-	return strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "```") || trimmed == "`" || trimmed == "``" ||
-		hasLineToolMarker(trimmed) || possiblePrefixedToolJSON(trimmed) || possibleXMLToolReply(trimmed)
+	if trimmed == "`" || trimmed == "``" {
+		return true
+	}
+	if fenced, ok := strings.CutPrefix(trimmed, "```"); ok {
+		_, body, begun := strings.Cut(fenced, "\n")
+		body = strings.TrimSpace(body)
+		return !begun || body == "" || possibleCallStart(body)
+	}
+	return possibleCallStart(trimmed) || possibleXMLToolReply(trimmed)
+}
+
+func possibleCallStart(text string) bool {
+	return strings.HasPrefix(text, "{") && inlineToolJSONPrefix(text) || hasLineToolMarker(text) || possiblePrefixedToolJSON(text)
 }

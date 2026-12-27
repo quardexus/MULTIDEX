@@ -5,6 +5,7 @@ package agent
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/quardexus/multidex/internal/inference"
@@ -55,12 +56,27 @@ type WorkingContext struct {
 	// CurrentIndex is where the current turn's own messages begin: everything
 	// before it is history a CLI agent's native session already holds.
 	CurrentIndex int
+	placed       []placedMessage
 }
 
-// full/1 preserves the existing history byte-for-byte. This seam records how
-// input was selected; it does not estimate tokens, compact, or insert reasoning.
-func assembleWorkingContext(turns []Turn, current string) WorkingContext {
-	return assembleWorkingContextWithCheckpoint(turns, Turn{Text: current}, nil)
+// placedMessage tells where a part of an earlier turn is: the reply of a step, its
+// receipt, or the final answer (step -1).
+type placedMessage struct {
+	turn    uint64
+	step    int
+	receipt bool
+	index   int
+}
+
+// prepend puts a message of the host before all others.
+func (w WorkingContext) prepend(message inference.Message) WorkingContext {
+	w.Messages = append([]inference.Message{message}, w.Messages...)
+	w.CurrentIndex++
+	w.placed = slices.Clone(w.placed)
+	for i := range w.placed {
+		w.placed[i].index++
+	}
+	return w
 }
 
 func appendHistoricalTurn(messages []inference.Message, turn Turn) []inference.Message {
@@ -68,7 +84,7 @@ func appendHistoricalTurn(messages []inference.Message, turn Turn) []inference.M
 }
 
 func appendHistoricalTurnCoverage(messages []inference.Message, turn Turn, coverage []ContextCompactedStep) []inference.Message {
-	return appendHistoricalTurnInput(messages, turn, coverage, turnUserMessage(turn))
+	return appendHistoricalTurnInput(messages, turn, coverage, turnUserMessage(turn), nil)
 }
 
 // historicalStepReplayed reports whether a saved step of a prior turn is
@@ -82,11 +98,17 @@ func historicalStepReplayed(turn Turn, step ToolStep, coverage []ContextCompacte
 // checkpointReplaysTurn reports whether a prior turn follows the checkpoint
 // whole, with its replayed steps, instead of being represented by it.
 func checkpointReplaysTurn(view ContextCheckpointView, previous Turn) bool {
-	archivedOld := view.ThroughTurn > 12 && previous.Number+8 <= view.ThroughTurn
-	return !archivedOld && (previous.Number > view.ThroughTurn || exactTurnInList(view.ExactTurns, previous.Number))
+	return !archivedTurn(view, previous) && (previous.Number > view.ThroughTurn || exactTurnInList(view.ExactTurns, previous.Number))
 }
 
-func appendHistoricalTurnInput(messages []inference.Message, turn Turn, coverage []ContextCompactedStep, input inference.Message) []inference.Message {
+// placed, if any, receives where the parts of the turn went.
+func appendHistoricalTurnInput(messages []inference.Message, turn Turn, coverage []ContextCompactedStep, input inference.Message, placed *[]placedMessage) []inference.Message {
+	place := func(step int, receipt bool, message inference.Message) {
+		if placed != nil {
+			*placed = append(*placed, placedMessage{turn: turn.Number, step: step, receipt: receipt, index: len(messages)})
+		}
+		messages = append(messages, message)
+	}
 	messages = append(messages, input)
 	messages = appendSteeringAt(messages, turn, 0)
 	for index, step := range turn.Steps {
@@ -99,7 +121,8 @@ func appendHistoricalTurnInput(messages []inference.Message, turn Turn, coverage
 			messages = appendSteeringAt(messages, turn, index+1)
 			continue
 		}
-		messages = append(messages, inference.Message{Role: "assistant", Content: step.Reply}, inference.Message{Role: "user", Content: historicalObservation(step)})
+		place(index, false, inference.Message{Role: "assistant", Content: step.Reply})
+		place(index, true, inference.Message{Role: "user", Content: historicalObservation(step)})
 		messages = appendSteeringAt(messages, turn, index+1)
 	}
 	if turn.State == "completed" || turn.State == "incomplete" {
@@ -107,7 +130,7 @@ func appendHistoricalTurnInput(messages []inference.Message, turn Turn, coverage
 		if strings.TrimSpace(output) == "" && turnEndedOnProjectPlanChoice(turn) {
 			output = "[Build stack choice card shown to the user; waiting for their selection.]"
 		}
-		messages = append(messages, inference.Message{Role: "assistant", Content: output})
+		place(-1, false, inference.Message{Role: "assistant", Content: output})
 	}
 	return messages
 }
@@ -132,16 +155,8 @@ func appendCurrentTurn(messages []inference.Message, turn Turn) []inference.Mess
 	return messages
 }
 
-func appendCheckpointExactTurn(messages []inference.Message, turn Turn) []inference.Message {
-	return appendCheckpointExactTurnCoverage(messages, turn, nil)
-}
-
-func appendCheckpointExactTurnCoverage(messages []inference.Message, turn Turn, coverage []ContextCompactedStep) []inference.Message {
-	return appendCheckpointExactTurnInput(messages, turn, coverage, turnUserMessage(turn))
-}
-
-func appendCheckpointExactTurnInput(messages []inference.Message, turn Turn, coverage []ContextCompactedStep, input inference.Message) []inference.Message {
-	messages = appendHistoricalTurnInput(messages, turn, coverage, input)
+func appendCheckpointExactTurnInput(messages []inference.Message, turn Turn, coverage []ContextCompactedStep, input inference.Message, placed *[]placedMessage) []inference.Message {
+	messages = appendHistoricalTurnInput(messages, turn, coverage, input, placed)
 	if turn.State == "completed" || turn.State == "incomplete" || turn.Draft == "" && turn.PendingReply == "" {
 		return messages
 	}
@@ -192,16 +207,13 @@ func attachEditTargetContext(working WorkingContext, target *EditTarget) Working
 	evidence := &EditTargetContext{Schema: "host-edit-target/1", EditTarget: *cloneEditTarget(target)}
 	working.Assembly.EditTarget = evidence
 	raw, _ := json.Marshal(evidence)
-	message := inference.Message{Role: "user", Content: "Host edit target (verified metadata only; source bodies are available through source tools). This ref/base is the immutable historical origin. After this conversation installs or hits a revision conflict, open the current source for the same app with sources.open; never silently reuse or replace the old origin ref:\n" + string(raw)}
-	working.Messages = append([]inference.Message{message}, working.Messages...)
-	working.CurrentIndex++
-	return working
+	return working.prepend(inference.Message{Role: "user", Content: "Host edit target (verified metadata only; source bodies are available through source tools). This ref/base is the immutable historical origin. After this conversation installs or hits a revision conflict, open the current source for the same app with sources.open; never silently reuse or replace the old origin ref:\n" + string(raw)})
 }
 
 // assembleWorkingContextWithCheckpoint applies only a host-validated durable
-// checkpoint. All original user messages remain individual messages, exact
-// protected turns remain in their original roles, and the current tool-loop
-// suffix is rebuilt from its durable steps.
+// checkpoint. User messages remain individual messages, exact protected turns
+// remain in their original roles, and the current tool-loop suffix is rebuilt
+// from its durable steps. The oldest turns are outlined (context_archived_turn.go).
 func assembleWorkingContextWithCheckpoint(turns []Turn, current Turn, checkpoint *contextCheckpointRecord) (assembled WorkingContext) {
 	defer func() { assembled = attachTaskInstructions(assembled, taskInstructionsFor(turns, current)) }()
 	context := WorkingContext{Assembly: ContextAssembly{Strategy: "full/1"}}
@@ -209,7 +221,7 @@ func assembleWorkingContextWithCheckpoint(turns []Turn, current Turn, checkpoint
 	if checkpoint == nil {
 		for _, previous := range turns {
 			context.Assembly.Scope.ThroughTurn = previous.Number
-			messages = appendHistoricalTurn(messages, previous)
+			messages = appendHistoricalTurnInput(messages, previous, nil, turnUserMessage(previous), &context.placed)
 		}
 		context.CurrentIndex = len(messages)
 		context.Messages = appendCurrentTurn(messages, current)
@@ -233,31 +245,17 @@ func assembleWorkingContextWithCheckpoint(turns []Turn, current Turn, checkpoint
 			messages = append(messages, checkpointEvidenceMessage(checkpoint.View.ID, span))
 		}
 	}
-	// Covered successful output/tool pairs are replaced by the checkpoint. Exact
+	// Covered output and tool pairs are replaced by the checkpoint. Exact
 	// exceptions and the newer suffix remain whole after it.
 	for _, previous := range turns {
-		archivedOld := checkpoint.View.ThroughTurn > 12 && previous.Number+8 <= checkpoint.View.ThroughTurn
-		if archivedOld && previous.State != "completed" && compactedInputPresent(checkpoint.View.CompactedInputs, previous.Number) && len(orderedCheckpointInputs(previous)) == 0 {
-			continue
-		}
-		if checkpointReplaysTurn(checkpoint.View, previous) {
-			messages = appendCheckpointExactTurnInput(messages, previous, checkpoint.View.CompactedSteps, checkpointInputMessage(previous, current, checkpoint))
-		} else {
-			inputMsg := checkpointInputMessage(previous, current, checkpoint)
-			if archivedOld && previous.Number > 1 && previous.FinishedAt != nil && len(previous.Attachments) == 0 && !contextInputProtected(previous, checkpoint.View.Protected) && len(inputMsg.Content) > 2048 {
-				inputMsg.Content = compactedInputMarker(compactedInputIdentity(previous))
-			}
-			messages = append(messages, inputMsg)
-			for _, input := range orderedCheckpointInputs(previous) {
-				if input.steering != nil {
-					messages = append(messages, turnUserMessage(Turn{Text: input.steering.Text, Attachments: input.steering.Attachments}))
-				} else {
-					messages = append(messages, questionContextMessage(*input.question))
-				}
-			}
-			if archivedOld && previous.State == "completed" && previous.Output != "" && len(previous.Output) <= 2048 {
-				messages = append(messages, inference.Message{Role: "assistant", Content: previous.Output})
-			}
+		switch {
+		case archivedTurn(checkpoint.View, previous):
+			messages = appendArchivedTurn(messages, previous, current, checkpoint)
+		case checkpointReplaysTurn(checkpoint.View, previous):
+			messages = appendCheckpointExactTurnInput(messages, previous, checkpoint.View.CompactedSteps, checkpointInputMessage(previous, current, checkpoint), &context.placed)
+		default:
+			messages = append(messages, checkpointInputMessage(previous, current, checkpoint))
+			messages = appendCheckpointInputs(messages, orderedCheckpointInputs(previous))
 		}
 	}
 	// Preserve the exact last durable plan instead of relying on a summary's

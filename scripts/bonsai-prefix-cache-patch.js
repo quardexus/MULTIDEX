@@ -100,7 +100,13 @@ function patchWorkerSource(source, emscripten, nativeIdentity, wasmSha256, wasmB
   return normalize(waveCutPrefixCompletion.toString()) + '\n' + normalize(waveCutFindCachedModelShard.toString()) + '\n' + source;
 }
 
-function readNativePayload(root = path.resolve(__dirname, '../../.release-deps/bonsai-prefix-native')) {
+function defaultNativePayloadRoot() {
+  const local = path.resolve(__dirname, '../.release-deps/bonsai-prefix-native');
+  const parent = path.resolve(__dirname, '../../.release-deps/bonsai-prefix-native');
+  return fs.existsSync(local) || !fs.existsSync(parent) ? local : parent;
+}
+
+function readNativePayload(root = defaultNativePayloadRoot()) {
   const contractPath = path.join(__dirname, 'bonsai-prefix-native', 'contract.json');
   const contractBytes = fs.readFileSync(contractPath);
   const contract = JSON.parse(contractBytes);

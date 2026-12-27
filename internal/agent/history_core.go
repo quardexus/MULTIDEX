@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -127,10 +128,6 @@ func (candidate historyCandidate) directText() (string, error) {
 	return string(raw), nil
 }
 
-func (s *Service) historyCandidates(id string, scope HistoryScope) ([]historyCandidate, string, error) {
-	return s.historyCandidatesView(id, scope, false)
-}
-
 // visibleHistoryCandidates leaves out sources that copy a record the model's
 // working history removed. Operator reads and stored-proof checks stay raw.
 func (s *Service) visibleHistoryCandidates(id string, scope HistoryScope) ([]historyCandidate, string, error) {
@@ -138,6 +135,12 @@ func (s *Service) visibleHistoryCandidates(id string, scope HistoryScope) ([]his
 }
 
 func (s *Service) historyCandidatesView(id string, scope HistoryScope, visible bool) ([]historyCandidate, string, error) {
+	return s.historyCandidatesOf(id, scope, 0, visible)
+}
+
+// historyCandidatesOf lists the sources of one turn, or of the whole scope when
+// only is zero.
+func (s *Service) historyCandidatesOf(id string, scope HistoryScope, only uint64, visible bool) ([]historyCandidate, string, error) {
 	conv, err := s.lookup(id)
 	if err != nil {
 		return nil, "", err
@@ -163,6 +166,9 @@ func (s *Service) historyCandidatesView(id string, scope HistoryScope, visible b
 	}
 	out := []historyCandidate{}
 	for number := scope.ThroughTurn; number > 0; number-- {
+		if only != 0 && number != only {
+			continue
+		}
 		turn := conv.turns[number-1]
 		base := historyRef{Version: historyRefVersion, Session: id, Through: scope.ThroughTurn, Turn: turn.Number, TurnID: turn.ID, TurnRevision: turn.Revision}
 		appendHistoryDirect(&out, base, "turn_output", "output", turn.Output, turn.State, nil)
@@ -309,6 +315,7 @@ func directHistoryWindow(text string, offset int64, limit int) (string, int64, e
 }
 
 // ReadHistory reads one source selected by an opaque search result reference.
+// A reference names the scope it was made in and stays readable in later turns.
 // Offsets are Unicode code points; the returned JSON representation is bounded.
 func (s *Service) ReadHistory(id string, scope HistoryScope, value string, offset int64, limit int) (HistoryWindow, error) {
 	return s.readHistoryView(id, scope, value, offset, limit, false)
@@ -328,10 +335,12 @@ func (s *Service) readHistoryView(id string, scope HistoryScope, value string, o
 		limit = 2048
 	}
 	ref, err := decodeHistoryRef(value)
-	if err != nil || ref.Session != id || ref.Through != scope.ThroughTurn {
+	if err != nil || ref.Session != id || ref.Through > scope.ThroughTurn {
 		return out, &Error{Code: "invalid", Detail: "history reference differs from requested scope"}
 	}
-	candidates, _, err := s.historyCandidatesView(id, scope, visible)
+	scope.ThroughTurn = ref.Through
+	out.Scope = scope
+	candidates, _, err := s.historyCandidatesOf(id, scope, ref.Turn, visible)
 	if err != nil {
 		return out, err
 	}
@@ -451,12 +460,23 @@ func (s *Service) searchHistoryView(id string, scope HistoryScope, query, cursor
 			return out, &Error{Code: "invalid", Detail: "history cursor differs from requested scope"}
 		}
 	}
+	passOver := func(call string) {
+		if !slices.Contains(out.Unreadable, call) && len(out.Unreadable) < 8 {
+			out.Unreadable = append(out.Unreadable, call)
+		}
+		cursor.Index++
+		cursor.Ref, cursor.Archive = "", ""
+	}
 	for cursor.Index < len(candidates) && out.ScannedBytes < historyScanBytes && len(out.Matches) < limit {
 		candidate := candidates[cursor.Index]
 		if candidate.archive {
 			candidate, prefix, present, hydrateErr := s.hydrateHistoryArchive(candidate, cursor.Ref)
+			if hydrateErr != nil && cursorValue != "" && cursor.Ref != "" && errorCode(hydrateErr) == "invalid" {
+				return out, hydrateErr // the cursor does not fit its source
+			}
 			if hydrateErr != nil {
-				return out, hydrateErr
+				passOver(candidate.ref.Call)
+				continue
 			}
 			if !present {
 				cursor.Index++
@@ -474,6 +494,10 @@ func (s *Service) searchHistoryView(id string, scope HistoryScope, query, cursor
 			}
 			before := cursor
 			found, searchErr := s.archive.Search(prefix, candidate.ref.Field, query, cursor.Archive, 1, remaining)
+			if searchErr != nil && cursor.Archive == "" {
+				passOver(candidate.ref.Call)
+				continue
+			}
 			if searchErr != nil {
 				return out, historyError(searchErr)
 			}

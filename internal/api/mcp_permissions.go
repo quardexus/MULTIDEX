@@ -10,6 +10,7 @@ import (
 	"github.com/quardexus/multidex/internal/agent"
 	"github.com/quardexus/multidex/internal/appbus"
 	"github.com/quardexus/multidex/internal/config"
+	"github.com/quardexus/multidex/internal/stackmanager"
 )
 
 func (s *Server) mcpPermissions() config.MCPPermissions {
@@ -67,6 +68,33 @@ func mcpNativePermission(name string, args map[string]interface{}) string {
 
 // mcpInstallsStacks need the group of development besides the one to install.
 var mcpInstallsStacks = []string{"stacks.prepare", "stacks.register", "stacks.update", "stacks.import"}
+
+// mcpBuildRunsProjectCode reports whether a build or dependency step runs project
+// build scripts or native compiler hooks directly on the host.
+func mcpBuildRunsProjectCode(spec stackmanager.BuildSpec) bool {
+	if len(spec.Targets) > 0 && stackmanager.HasContainerTargets(spec.Targets) {
+		hasNative := false
+		for _, target := range spec.Targets {
+			if !strings.HasPrefix(target, "docker-") {
+				hasNative = true
+				break
+			}
+		}
+		if !hasNative {
+			return false
+		}
+	}
+	switch spec.ProviderID {
+	case "multidex.dotnet", "multidex.rust", "multidex.cpp":
+		return true
+	case "multidex.jvm":
+		return spec.ProfileID == "multidex.jvm/maven-http" || spec.ProfileID == "multidex.jvm/gradle-http"
+	case "multidex.web", "multidex.node", "multidex.go", "multidex.python", "multidex.php":
+		return false
+	default:
+		return spec.ProviderID != ""
+	}
+}
 
 func (s *Server) authorizeMCPNative(name string, args map[string]interface{}) *agent.ToolError {
 	group := mcpNativePermission(name, args)

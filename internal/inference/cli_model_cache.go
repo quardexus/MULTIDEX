@@ -57,9 +57,10 @@ type cliModelEntry struct {
 }
 
 type cliModelFlight struct {
-	done    chan struct{}
-	catalog agentkit.ModelCatalog
-	err     error
+	done      chan struct{}
+	catalog   agentkit.ModelCatalog
+	err       error
+	abandoned bool // its caller gave up
 }
 
 const (
@@ -71,7 +72,7 @@ const (
 	// is follows the user's own /model, /effort and settings.json, so it keeps
 	// cliModelTTL and its persisted copy only serves the picker's preview.
 	agyModelTTL = 30 * time.Minute
-	// A picker may show a stale AGY catalog this old while it refreshes.
+	// A picker may show a stale catalog this old while it refreshes.
 	cliModelMaxStale       = 7 * 24 * time.Hour
 	cliModelRefreshTimeout = 2 * time.Minute
 	cliModelDiskLimit      = 1 << 20
@@ -133,7 +134,7 @@ func (c *cliModelCache) load(ctx context.Context, key cliModelKey, read func(con
 				return agentkit.ModelCatalog{}, ctx.Err()
 			case <-flight.done:
 				// A cancelled picker must not cancel an independent admission.
-				if errors.Is(flight.err, context.Canceled) || errors.Is(flight.err, context.DeadlineExceeded) {
+				if flight.abandoned {
 					continue
 				}
 				return cloneCLIModelCatalog(flight.catalog), flight.err
@@ -219,7 +220,7 @@ func (c *cliModelCache) finishFlight(key cliModelKey, flight *cliModelFlight, ca
 		delete(c.entries, key)
 		persist = cliModelPersisted(key)
 	}
-	flight.catalog, flight.err = cloneCLIModelCatalog(catalog), err
+	flight.catalog, flight.err, flight.abandoned = cloneCLIModelCatalog(catalog), err, abandoned
 	delete(c.pending, key)
 	close(flight.done)
 	c.mu.Unlock()

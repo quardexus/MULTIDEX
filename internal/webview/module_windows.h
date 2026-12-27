@@ -17,7 +17,7 @@ extern "C" int CgoWebViewPointerOutside(webview_t owner) {
   POINT point{}; RECT rect{};
   if (!hwnd || !IsWindowVisible(hwnd) || IsIconic(hwnd) ||
       !GetCursorPos(&point) || !GetWindowRect(hwnd, &rect) ||
-      (GetAsyncKeyState(VK_LBUTTON) & 0x8000)) return 0;
+      (GetAsyncKeyState(GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON) & 0x8000)) return 0;
   return !PtInRect(&rect, point);
 #else
   (void)owner; return 0;

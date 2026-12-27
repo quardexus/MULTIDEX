@@ -4,18 +4,14 @@ package appbuild
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/quardexus/multidex/internal/stackmanager"
 )
@@ -141,13 +137,13 @@ func prepareComposerDependencies(ctx context.Context, a Artifact, e PlanExecutio
 			if p.Dist.Type != "zip" || (p.Type != "" && p.Type != "library") || p.Version == "" || strings.Contains(strings.ToLower(p.Version), "dev") {
 				return fmt.Errorf("Composer preparation requires stable registry ZIP libraries")
 			}
-			digest, size, err := captureDependencyDigest(ctx, p.Dist.URL, nil)
+			digest, size, err := dependencyStore{root: e.downloads}.digest(ctx, p.Dist.URL)
 			if err != nil {
 				return err
 			}
 			total += size
 			if total > 1<<30 {
-				return fmt.Errorf("Composer distribution closure exceeds 1GiB")
+				return fmt.Errorf("Composer distribution closure exceeds 1 GiB")
 			}
 			lock.Artifacts = append(lock.Artifacts, plannedDependencyArtifact{Path: fmt.Sprintf("package-%d.zip", i), URL: p.Dist.URL, SHA256: digest})
 		}
@@ -164,7 +160,7 @@ func prepareComposerDependencies(ctx context.Context, a Artifact, e PlanExecutio
 		return err
 	}
 	// Composer validates the genuine content-hash against the authored manifest.
-	output, err = run(ctx, a, e, e.Environment.Executable, append(append([]string{}, prefix...), "validate", "--strict", "--no-check-all", "--no-check-publish", "--no-interaction", "--no-plugins")...)
+	output, err = run(ctx, a, e, e.Environment.Executable, append(append([]string{}, prefix...), "validate", "--no-check-all", "--no-check-publish", "--no-interaction", "--no-plugins")...)
 	if err != nil {
 		return fmt.Errorf("Composer lock validation: %s: %w", output, err)
 	}
@@ -173,7 +169,7 @@ func prepareComposerDependencies(ctx context.Context, a Artifact, e PlanExecutio
 		if err != nil {
 			return err
 		}
-		if err = downloadPlannedDependencies(ctx, filepath.Join(filepath.Dir(a.DexPath), "verified-dist"), input.Downloads, nil); err != nil {
+		if err = downloadPlannedDependencies(ctx, filepath.Join(filepath.Dir(a.DexPath), "verified-dist"), input.Downloads, dependencyStore{root: e.downloads}); err != nil {
 			return err
 		}
 	}
@@ -188,48 +184,6 @@ func prepareComposerDependencies(ctx context.Context, a Artifact, e PlanExecutio
 		}
 	}
 	return nil
-}
-
-func captureDependencyDigest(ctx context.Context, address string, client *http.Client) (string, int64, error) {
-	if err := plannedDependencyURL(address); err != nil {
-		return "", 0, err
-	}
-	if client == nil {
-		client = &http.Client{Timeout: 10 * time.Minute}
-	}
-	copyClient := *client
-	copyClient.Jar = nil
-	copyClient.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		if len(via) > 6 {
-			return fmt.Errorf("too many dependency redirects")
-		}
-		return plannedDependencyURL(req.URL.String())
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
-	if err != nil {
-		return "", 0, err
-	}
-	req.Header.Set("User-Agent", "Multidex-Dependency-Preparation/1")
-	response, err := copyClient.Do(req)
-	if err != nil {
-		return "", 0, err
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return "", 0, fmt.Errorf("dependency download returned HTTP%d", response.StatusCode)
-	}
-	hash := sha256.New()
-	n, err := io.Copy(hash, io.LimitReader(response.Body, (128<<20)+1))
-	if err == nil {
-		err = ctx.Err() // a cancelled stream can end like a complete one
-	}
-	if err != nil {
-		return "", n, err
-	}
-	if n > 128<<20 {
-		return "", n, fmt.Errorf("dependency archive exceeds128MiB")
-	}
-	return hex.EncodeToString(hash.Sum(nil)), n, nil
 }
 
 func writeDependencyLock(root, name string, lock plannedDependencyLock) error {
@@ -327,7 +281,7 @@ func prepareJVMDependencies(ctx context.Context, a Artifact, e PlanExecution, lo
 			if err != nil {
 				return err
 			}
-			if err = downloadPlannedDependencies(ctx, repo, lock, nil); err != nil {
+			if err = downloadPlannedDependencies(ctx, repo, lock, dependencyStore{root: e.downloads}); err != nil {
 				return err
 			}
 		}

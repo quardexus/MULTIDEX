@@ -190,7 +190,7 @@ func validateCatalogArchiveBounds(files []*zip.File, doc *qdex.ManifestDocument,
 }
 
 func decodeCatalogManifest(raw []byte) (*Manifest, error) {
-	if err := strictjson.Check(raw); err != nil {
+	if err := strictjson.CheckFold(raw); err != nil {
 		return nil, err
 	}
 	var fields map[string]json.RawMessage

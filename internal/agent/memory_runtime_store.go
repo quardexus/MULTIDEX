@@ -3,7 +3,9 @@
 package agent
 
 import (
+	"encoding/json"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -90,7 +92,7 @@ func (s *memoryRuntimeStore) writeJSON(path string, value any) error {
 	return err
 }
 
-var memoryRuntimeStandaloneLock = *new(sync.RWMutex)
+var memoryRuntimeStandaloneLock sync.RWMutex
 
 func (s *memoryRuntimeStore) loadControl() (memoryControlRecord, error) {
 	var control memoryControlRecord
@@ -233,43 +235,67 @@ func (s *memoryRuntimeStore) deleteOperation(id string) error {
 	return remove(filename)
 }
 
-// scanOperation returns nil for a record that is being removed.
-func (s *memoryRuntimeStore) scanOperation(directory, id string) (*memoryOperationRecord, error) {
+// damagedOperation is a saved operation whose content this version cannot read.
+// session is empty when even its conversation is unknown.
+type damagedOperation struct{ id, session string }
+
+// scanOperation returns nothing for a record that is being removed. A file that
+// cannot be opened, or is gone without a removal, is an error, not damage.
+func (s *memoryRuntimeStore) scanOperation(directory, id string) (*memoryOperationRecord, *damagedOperation, error) {
 	if s.scanStep != nil {
 		s.scanStep(id)
 	}
-	var record memoryOperationRecord
-	if err := s.readJSON(filepath.Join(directory, id+".json"), &record); err != nil {
-		// Only an already committed purge may remove a listed operation.
-		// Unrelated missing/corrupt records remain errors, never guessed away.
+	path := filepath.Join(directory, id+".json")
+	store := &MemoryStore{mu: &memoryRuntimeStandaloneLock, root: s.root, write: s.write}
+	raw, err := store.readMemoryFile(path, maxFileBytes)
+	if err != nil {
 		if _, removing := s.purging.Load(id); removing && os.IsNotExist(err) {
-			return nil, nil
+			return nil, nil, nil
 		}
-		return nil, err
+		return nil, nil, err
 	}
-	// Kind and Trigger are deliberately absent from the public request JSON;
-	// the durable view owns those host-only values.
-	record.Request.Kind, record.Request.Trigger = record.View.Kind, record.View.Trigger
-	return &record, validateMemoryOperation(record, id)
+	var record memoryOperationRecord
+	if err = decodeMemoryJSON(raw, &record); err == nil {
+		// Kind and Trigger are deliberately absent from the public request JSON;
+		// the durable view owns those host-only values.
+		record.Request.Kind, record.Request.Trigger = record.View.Kind, record.View.Trigger
+		err = validateMemoryOperation(record, id)
+	}
+	if err == nil {
+		return &record, nil, nil
+	}
+	log.Printf("A saved memory operation is left out, %s cannot be read: %v", path, err)
+	var named struct {
+		View struct {
+			SessionID string `json:"session_id"`
+		} `json:"view"`
+	}
+	_ = json.Unmarshal(raw, &named)
+	damaged := &damagedOperation{id: id}
+	if sessionName.MatchString(named.View.SessionID) {
+		damaged.session = named.View.SessionID
+	}
+	return nil, damaged, nil
 }
 
-func (s *memoryRuntimeStore) scanOperations() ([]memoryOperationRecord, error) {
+// scanOperations reads every saved operation. A damaged one costs only itself.
+func (s *memoryRuntimeStore) scanOperations() ([]memoryOperationRecord, []damagedOperation, error) {
 	directory := filepath.Join(s.root, "operations")
 	if err := ensureMemoryDirectory(s.root, false); err != nil {
 		if os.IsNotExist(err) {
-			return nil, nil
+			return nil, nil, nil
 		}
-		return nil, err
+		return nil, nil, err
 	}
 	if err := ensureMemoryDirectory(directory, false); err != nil {
 		if os.IsNotExist(err) {
-			return nil, nil
+			return nil, nil, nil
 		}
-		return nil, err
+		return nil, nil, err
 	}
 	entries, err := os.ReadDir(directory)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var ids []string
 	for _, entry := range entries {
@@ -278,25 +304,29 @@ func (s *memoryRuntimeStore) scanOperations() ([]memoryOperationRecord, error) {
 			ids = append(ids, id)
 		}
 	}
-	// Opening a sealed record costs a millisecond or two, and there are thousands.
-	read, failed := make([]*memoryOperationRecord, len(ids)), make([]error, len(ids))
+	// Opening a record costs a millisecond or two, and there are thousands.
+	read, bad, failed := make([]*memoryOperationRecord, len(ids)), make([]*damagedOperation, len(ids)), make([]error, len(ids))
 	var readers sync.WaitGroup
 	free := make(chan struct{}, memoryScanReaders)
 	for i, id := range ids {
 		free <- struct{}{}
 		readers.Go(func() {
 			defer func() { <-free }()
-			read[i], failed[i] = s.scanOperation(directory, id)
+			read[i], bad[i], failed[i] = s.scanOperation(directory, id)
 		})
 	}
 	readers.Wait()
 	var records []memoryOperationRecord
+	var damaged []damagedOperation
 	for i, record := range read {
 		if failed[i] != nil {
-			return nil, failed[i]
+			return nil, nil, failed[i]
 		}
 		if record != nil {
 			records = append(records, *record)
+		}
+		if bad[i] != nil {
+			damaged = append(damaged, *bad[i])
 		}
 	}
 	sort.Slice(records, func(i, j int) bool {
@@ -305,5 +335,5 @@ func (s *memoryRuntimeStore) scanOperations() ([]memoryOperationRecord, error) {
 		}
 		return records[i].View.CreatedAt.Before(records[j].View.CreatedAt)
 	})
-	return records, nil
+	return records, damaged, nil
 }

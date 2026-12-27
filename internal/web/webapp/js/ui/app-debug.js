@@ -466,25 +466,6 @@ async function waitFor(iframe, app, args) {
   throw new Error(`Timed out waiting for ${selector} to become ${state}`);
 }
 
-async function runScript(iframe, app, args) {
-  const script = String(args.script || '');
-  if (!script.trim()) throw new Error('app.run_script requires args.script');
-  if (script.length > MAX_SCRIPT) throw new Error(`Debug script exceeds ${MAX_SCRIPT} characters`);
-  const timeout = Math.max(100, Math.min(10_000, Number(args.timeout_ms) || 3_000));
-  const { win } = frameDocument(iframe, app);
-  const fn = win.Function(`"use strict"; return (async function () {\n${script}\n}).call(this);`);
-  let timer;
-  try {
-    const result = await Promise.race([
-      fn.call(win),
-      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`Script timed out after ${timeout}ms`)), timeout); }),
-    ]);
-    return { value: serialize(result) };
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 export async function executeAppDebugTool(iframe, app, tool, args = {}) {
   if (!iframe || iframe.isConnected === false || iframe.inert || iframe.classList?.contains?.('app-iframe--frozen')) {
     throw new Error(`App "${app}" frame is frozen or unavailable`);
@@ -549,7 +530,6 @@ export async function executeAppDebugTool(iframe, app, tool, args = {}) {
       return { ok: true, scroll_x: win.scrollX, scroll_y: win.scrollY };
     }
     case 'app.wait': return waitFor(iframe, app, args);
-    case 'app.run_script': return runScript(iframe, app, args);
     default: throw new Error(`Unsupported browser debug tool: ${tool}`);
   }
 }

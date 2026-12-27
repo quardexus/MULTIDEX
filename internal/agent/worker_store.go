@@ -17,9 +17,8 @@ const workerJobSchema = "mdx-agent-worker-job/1"
 
 // An empty "<job id>.active" file beside a record marks a job that may not be
 // terminal on disk, so startup finds unfinished work from file names alone.
-// The stamp in the journal root states that this holds for every record:
-// builds without markers never wrote it, and a journal is read in full once
-// before it is stamped. Those builds ignore both names.
+// The stamp in the journal root states that this holds for every record; a
+// journal without it is read in full once and stamped.
 const (
 	workerActiveSuffix = ".active"
 	workerLedgerStamp  = "ledger.v2"
@@ -57,8 +56,6 @@ type workerJournal struct {
 }
 
 func (s *diskStore) workerRoot() string { return filepath.Join(s.root, "worker-jobs") }
-
-func (s *diskStore) saveWorker(record workerRecord) error { return s.saveWorkerRecord(record, false) }
 
 // saveWorkerRecord commits one job record; callers usually hold workers.mu.
 // marked says this process already created the job's marker, so an unfinished

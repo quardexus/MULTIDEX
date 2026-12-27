@@ -225,8 +225,9 @@ func restoreStateRe(state string) bool {
 }
 
 // restoreWindowFor decides what the window says for a status. The rows are
-// only what did not move: the Quardexus ID sign-in, provider keys,
-// the publisher key of a local publisher, and the new node key.
+// only what did not move: the Quardexus ID sign-in, provider keys, the secret
+// variables of modules, the publisher key of a local publisher, and the new
+// node key.
 func restoreWindowFor(status secretStatus, seen string) restoreWindowStatus {
 	if !status.KeyStore.Available {
 		// "Unlock it and press Retry" is for a key store that is locked now; a
@@ -244,7 +245,7 @@ func restoreWindowFor(status secretStatus, seen string) restoreWindowStatus {
 	var parts []string
 	for _, report := range status.Locked {
 		switch report.Kind {
-		case "profile", "providers":
+		case "profile", "providers", moduleSecretsKind:
 			parts = append(parts, fmt.Sprintf("%s:%d:%d:%t", report.Kind, report.Locked, report.Damaged, report.WholeFile))
 		}
 	}
@@ -253,6 +254,9 @@ func restoreWindowFor(status secretStatus, seen string) restoreWindowStatus {
 	}
 	for _, provider := range status.Providers {
 		parts = append(parts, "provider:"+provider.ID)
+	}
+	for _, module := range status.Modules {
+		parts = append(parts, "module:"+module.Module+":"+strings.Join(module.Names, ","))
 	}
 	for _, key := range status.Keys {
 		switch {
@@ -285,11 +289,12 @@ type secretForgetResult struct {
 	Profile     int      `json:"profile"`
 	Keys        []string `json:"keys"`
 	Development int      `json:"development"`
+	Modules     int      `json:"modules"`
 	KeptAside   []string `json:"kept_aside"`
 }
 
 func (r secretForgetResult) total() int {
-	return r.Providers + r.Profile + len(r.Keys) + r.Development
+	return r.Providers + r.Profile + len(r.Keys) + r.Development + r.Modules
 }
 
 // handleSecretForget stops keeping the secrets that cannot be opened on this
@@ -313,8 +318,8 @@ func (s *Server) handleSecretForget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if result.total() > 0 {
-		log.Printf("Protected material: the person forgot the secrets that cannot be opened here (%d provider key(s), %d session(s), keys %v, %d development record(s))",
-			result.Providers, result.Profile, result.Keys, result.Development)
+		log.Printf("Protected material: the person forgot the secrets that cannot be opened here (%d provider key(s), %d session(s), keys %v, %d development record(s), %d secret variable(s) of modules)",
+			result.Providers, result.Profile, result.Keys, result.Development, result.Modules)
 	}
 	jsonOK(w, map[string]interface{}{"forgotten": result, "status": s.secretStatusSnapshot()})
 }
@@ -336,6 +341,15 @@ func (s *Server) forgetUnavailableSecrets() (secretForgetResult, error) {
 		result.KeptAside = append(result.KeptAside, aside...)
 		if err != nil {
 			problems = append(problems, fmt.Errorf("profile: %w", err))
+		}
+	}
+	if s.moduleSecrets != nil {
+		count, aside, err := s.moduleSecrets.forgetUnavailable()
+		if err != nil {
+			problems = append(problems, fmt.Errorf("secret variables of modules: %w", err))
+		}
+		if result.Modules = count; aside != "" {
+			result.KeptAside = append(result.KeptAside, aside)
 		}
 	}
 	if s.secrets != nil {
@@ -669,8 +683,11 @@ func (s *Server) handleSecretTransferExport(w http.ResponseWriter, r *http.Reque
 		}
 	}
 	payload.PublisherKey = s.transferablePublisherKey()
-	if len(payload.Providers) == 0 && payload.PublisherKey == nil {
-		secretActionError(w, http.StatusConflict, "nothing_to_transfer", "there are no provider keys or publisher key to transfer")
+	if s.moduleSecrets != nil {
+		payload.Modules, _ = s.moduleSecrets.transferable()
+	}
+	if payload.contents() == (transferContents{}) {
+		secretActionError(w, http.StatusConflict, "nothing_to_transfer", "there are no secrets to transfer")
 		return
 	}
 	now := time.Now()
@@ -684,7 +701,7 @@ func (s *Server) handleSecretTransferExport(w http.ResponseWriter, r *http.Reque
 		secretActionError(w, http.StatusInternalServerError, "export_failed", "the transfer file could not be made")
 		return
 	}
-	log.Printf("Secrets transfer: made a transfer file with %d provider key(s)%s", header.Contents.ProviderKeys,
+	log.Printf("Secrets transfer: made a transfer file with %d provider key(s), %d secret variable(s) of modules%s", header.Contents.ProviderKeys, header.Contents.ModuleSecrets,
 		map[bool]string{true: " and the publisher key", false: ""}[header.Contents.PublisherKey])
 	w.Header().Set("Cache-Control", "no-store")
 	jsonOK(w, secretTransferExport{
@@ -699,7 +716,7 @@ func wipeTransferPayload(payload *transferPayload) {
 		payload.Providers[i].APIKey = ""
 		payload.Providers[i].ExtraHeaders = nil
 	}
-	payload.PublisherKey = nil
+	payload.PublisherKey, payload.Modules = nil, nil
 }
 
 // ── Transfer: import ─────────────────────────────────────────────────────────
@@ -709,7 +726,8 @@ type secretTransferImport struct {
 	// PublisherKey is "restored" (written; it signs after a restart),
 	// "unchanged" (this installation has the same key), "kept" (this
 	// installation keeps its own working key) or "none" (not in the file).
-	PublisherKey string `json:"publisher_key"`
+	PublisherKey string             `json:"publisher_key"`
+	Modules      moduleSecretImport `json:"modules"`
 	// OldFileAside names the old provider file of another computer that the
 	// transfer replaced and that was kept aside.
 	OldFileAside    string       `json:"old_file_aside,omitempty"`
@@ -759,6 +777,7 @@ func (s *Server) handleSecretTransferImport(w http.ResponseWriter, r *http.Reque
 	result := secretTransferImport{
 		Providers:    inference.ProviderImport{Replaced: []string{}, Added: []string{}, Kept: []string{}},
 		PublisherKey: "none",
+		Modules:      moduleSecretImport{Skipped: []string{}},
 	}
 	if len(providers) > 0 {
 		if s.providers == nil {
@@ -779,6 +798,9 @@ func (s *Server) handleSecretTransferImport(w http.ResponseWriter, r *http.Reque
 			}
 		}
 	}
+	if s.moduleSecrets != nil {
+		result.Modules = s.importModuleSecrets(payload.Modules)
+	}
 	if publisherPEM != nil {
 		outcome, err := s.restoreAuthorKey(publisherPEM)
 		wipe(publisherPEM)
@@ -790,8 +812,9 @@ func (s *Server) handleSecretTransferImport(w http.ResponseWriter, r *http.Reque
 		}
 		result.PublisherKey = outcome
 	}
-	log.Printf("Secrets transfer: loaded a transfer file made %s (%d provider key(s): %d replaced, %d added, %d kept; publisher key %s)",
-		header.CreatedAt, len(payload.Providers), len(result.Providers.Replaced), len(result.Providers.Added), len(result.Providers.Kept), result.PublisherKey)
+	log.Printf("Secrets transfer: loaded a transfer file made %s (%d provider key(s): %d replaced, %d added, %d kept; %d secret variable(s) of modules: %d loaded, %d kept; publisher key %s)",
+		header.CreatedAt, len(payload.Providers), len(result.Providers.Replaced), len(result.Providers.Added), len(result.Providers.Kept),
+		header.Contents.ModuleSecrets, result.Modules.Loaded, result.Modules.Kept, result.PublisherKey)
 	result.Status = s.secretStatusSnapshot()
 	result.RestartRequired = result.Status.RestartRequired
 	jsonOK(w, result)

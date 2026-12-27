@@ -530,7 +530,15 @@ func (s *MemoryStore) Search(query, cursor string, limit int) (MemorySearchPage,
 			}
 			text, err := s.noteText(generation, meta)
 			if err != nil {
-				return MemorySearchPage{}, err
+				candidate := out
+				candidate.Unreadable = append(append([]string(nil), out.Unreadable...), meta.Path)
+				raw, _ := json.Marshal(candidate)
+				if len(out.Unreadable) == maxMemorySearchUnreadable || len(raw) > maxMemoryReplyBytes-1024 { // room for the cursor
+					break
+				}
+				out, notesRead = candidate, notesRead+1
+				pathIndex, byteOffset = pathIndex+1, 0
+				continue
 			}
 			content, loaded, notesRead = text, pathIndex, notesRead+1
 		}

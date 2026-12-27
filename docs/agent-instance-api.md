@@ -120,7 +120,9 @@ inference, create synthetic Multidex turns or resend the old transcript.
 Earlier messages remain with the provider; Multidex retains its own ordinary
 turns from the point of connection. A later explicit `send` continues that
 native session. An unavailable or mismatched binding is an error rather than
-permission to start a replacement conversation. The historical `import` route
+permission to start a replacement conversation. A failed `send` leaves the
+conversation usable: the next one continues the same native session and brings a
+record of the turns that may not have arrived. The historical `import` route
 names remain compatible; they now mean connection, not transcript copying.
 
 The host discovers sources with
@@ -162,8 +164,7 @@ dialogs without an explicit key. Omitted model and effort preserve the native
 session's selection; the source's historical model label is display metadata,
 not an implicit override. The saved composer route uses the same empty defaults.
 A later explicit model/effort selection is accepted only when that transport
-supports it. Cursor GUI and Antigravity GUI require native defaults; Codex GUI
-can apply an explicit selection through its typed turn API.
+supports it.
 
 ```js
 const available = await mdx.agents.nativeSessions({limit: 50});
@@ -240,7 +241,7 @@ The saved archive exposes `view=archive`; other views are rejected. Its
 coverage describes what was retained at the time of the old copy. Compacted
 or deleted native data may be absent; Claude sidechains are display records
 rather than separate resumable parents. A saved archive or a detected provider
-is not proof of exact resume for every native session or GUI surface.
+is not proof of exact resume for every native session.
 
 Claude Code, Codex CLI, Antigravity CLI and Cursor CLI support exact connection
 when the selected source proves its identity and workspace. Antigravity CLI
@@ -273,7 +274,7 @@ for the embedding UI to resend the user's message.
 `mdx.agents.providers()` calls `GET /api/v1/agent/catalog`. It returns
 `{providers:[...]}` with the same route families accepted by agent instances:
 configured `api:`, known `local:`, built-in `builtin:` and detected/supported
-AgentKit `cli:` routes, including managed GUI surfaces. Each entry includes
+AgentKit `cli:` routes. Each entry includes
 `id`, `name`, `kind`, `agent_mode` (`own` or `external`), optional `surface` and
 default `model`, `available`, `state`, and `capabilities`:
 
@@ -725,9 +726,8 @@ the task. The review asks the model to complete verified steps, clear a cancelle
 or replaced plan, or retain unresolved steps with an honest explanation. An
 unchanged checklist is allowed for that explicit status/blocker review.
 
-This uses the current provider/session and the same tool budget. Queued user
-input takes precedence; Stop, provider errors, incomplete output and exhausted
-tool budgets do not start a review. Quota continuation, fallback and compaction
+This uses the current provider and session. Queued user input takes precedence;
+Stop, provider errors and incomplete output do not start a review. Quota continuation, fallback and compaction
 retain its bounded state. A provider that ignores the request does not trigger
 an endless review loop, and the host never invents a successful plan receipt.
 The candidate answer stays available to the review; failure cannot turn it into

@@ -78,9 +78,7 @@ func attachTaskInstructions(working WorkingContext, profile *TaskInstructions) W
 		return working
 	}
 	working.Assembly.Instructions = profile
-	working.Messages = append([]inference.Message{taskInstructionsMessage(profile)}, working.Messages...)
-	working.CurrentIndex++
-	return working
+	return working.prepend(taskInstructionsMessage(profile))
 }
 
 // A live turn keeps its pinned profile. A queued input selecting a different

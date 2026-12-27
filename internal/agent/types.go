@@ -93,6 +93,7 @@ type Turn struct {
 	FallbackSwitch *FallbackSwitch `json:"fallback_switch,omitempty"`
 	QuotaWait      *QuotaWait      `json:"quota_wait,omitempty"`
 	quotaPending   *quotaCheckpoint
+	asSaved        *Turn            // the turn on disk, while the model sees an edited answer
 	LoopRecoveries []LoopRecovery   `json:"loop_recoveries,omitempty"`
 	Questions      []QuestionRecord `json:"questions,omitempty"`
 	QuestionReply  *QuestionRecord  `json:"question_reply,omitempty"`

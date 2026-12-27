@@ -17,17 +17,16 @@ import (
 // nativeCall is one call of a public conversation in the CLI's own session. Its
 // steps run in the order in which they stand here.
 type nativeCall struct {
-	s        *Service
-	ctx      context.Context
-	conv     *conversation
-	run      *activeTurn
-	turn     Turn
-	kind     string
-	tools    bool
-	facts    string
-	request  inference.Request
-	slot     *nativeSlot
-	cleanups []func() // run when the call ends
+	s       *Service
+	ctx     context.Context
+	conv    *conversation
+	run     *activeTurn
+	turn    Turn
+	kind    string
+	tools   bool
+	facts   string
+	request inference.Request
+	slot    *nativeSlot
 
 	// The conversation as the call found it.
 	sessionID string
@@ -93,7 +92,6 @@ func (s *Service) completeNative(ctx context.Context, conv *conversation, run *a
 	slot.mu.Lock()
 	defer slot.mu.Unlock()
 	c := &nativeCall{s: s, ctx: ctx, conv: conv, run: run, turn: turn, kind: kind, tools: tools, facts: facts, request: request, slot: slot}
-	defer c.cleanup()
 	if err := c.load(); err != nil {
 		return inference.Result{}, err
 	}
@@ -119,12 +117,6 @@ func (s *Service) completeNative(ctx context.Context, conv *conversation, run *a
 		return inference.Result{}, err
 	}
 	return c.send()
-}
-
-func (c *nativeCall) cleanup() {
-	for _, cleanup := range slices.Backward(c.cleanups) {
-		cleanup()
-	}
 }
 
 // load reads the conversation and its session record, and settles what an earlier
@@ -272,6 +264,14 @@ func (c *nativeCall) checkContinuity() {
 			c.blocker = "history"
 		}
 	}
+	if c.origin != nil && c.run.native == nil && c.run.quotaNative == nil && slices.Contains([]string{"suspect", "pending", "continuity", "history"}, c.blocker) {
+		if missed, ok := importedGap(c.binding, c.turn, c.history); ok {
+			c.blocker, c.undispatched, c.carried = "", missed, nil
+			c.binding.State, c.binding.Carried = nativeStateClean, nil
+			// Nothing proves that the failed call brought the instructions.
+			c.binding.ReanchorRoot = true
+		}
+	}
 	if c.run.fallbackBootstrap {
 		c.blocker = "fallback"
 		c.run.fallbackBootstrap = false
@@ -367,8 +367,7 @@ func (c *nativeCall) addRecovery() error {
 	if len(c.recoveryTurns) != 0 {
 		notes := make([]inference.Message, 0, len(c.recoveryTurns))
 		for _, stopped := range c.recoveryTurns {
-			note, cleanup, err := c.s.nativeInterruptionMessage(c.ctx, c.sessionID, c.turn.Provider, c.turn.Mode, stopped)
-			c.cleanups = append(c.cleanups, cleanup)
+			note, err := c.s.nativeInterruptionMessage(c.ctx, c.sessionID, c.turn.Provider, c.turn.Mode, stopped)
 			if err != nil {
 				return err
 			}
@@ -388,7 +387,7 @@ func (c *nativeCall) addHostUpdates() error {
 	// A session that started under an earlier Multidex root keeps its own
 	// system text and continues. The complete current system reaches it once
 	// as an update, and again whenever a compaction may have dropped that
-	// update; a quota retry stays an immutable packet (FLW-05).
+	// update; a quota retry stays an immutable packet.
 	c.rootUpdate = c.stableHostRoot && c.quotaPlan == nil && c.blocker == "" && staleNativeRoot(c.binding.HostRoot) &&
 		(c.binding.HostRoot.DeliveredRootVersion != rootVersion || c.binding.HostRoot.Refresh || c.reanchor || compacted)
 	if c.reanchor && c.origin == nil && !c.rootUpdate {
@@ -458,15 +457,16 @@ func (c *nativeCall) fitRecovery() error {
 		// Recovery includes its current request, memory, plan and host policy.
 		// Check the actual combined payload; never discard a proven native
 		// session just because protected reconciliation input is too large.
-		oversized := c.kind == "codex" && inference.CodexDeltaCharacters(c.delta) > inference.CodexIntakeCharacters ||
-			c.kind == "agy" && nativeTranscriptBytes("", c.delta) > agyIntakeBudget
+		oversized := nativeTranscriptBytes("", c.delta) > c.historyBudget()
+		if c.kind == "codex" {
+			oversized = inference.CodexDeltaCharacters(c.delta) > inference.CodexIntakeCharacters
+		}
 		if oversized {
 			// Ordinary recovery stays byte-for-byte exact. Only after the whole
 			// delta fails intake may proven settled receipts use durable refs.
 			// Positions identify host notes; user-authored lookalikes are untouched.
 			for index, stopped := range c.recoveryTurns {
-				note, cleanup, err := c.s.nativeInterruptionMessageProjected(c.ctx, c.sessionID, c.turn.Provider, c.turn.Mode, stopped)
-				c.cleanups = append(c.cleanups, cleanup)
+				note, err := c.s.nativeInterruptionMessageProjected(c.ctx, c.sessionID, c.turn.Provider, c.turn.Mode, stopped)
 				if err != nil {
 					return err
 				}
@@ -516,11 +516,41 @@ func (c *nativeCall) buildRequest() {
 	}
 }
 
+// historyBudget is how many bytes of history a new session of this model takes.
+// The window comes from an earlier answer of the model; about 1.75 bytes of text
+// for each of its tokens leave room for the CLI's own instructions, the answer and
+// dense text. Every refusal for the length halves the rest.
+func (c *nativeCall) historyBudget() int {
+	if c.kind == "agy" {
+		return agyIntakeBudget
+	}
+	window, refused := int64(defaultNativeWindow), 0
+	for _, turn := range slices.Backward(c.history) {
+		if turn.Number >= c.turn.Number {
+			continue
+		}
+		if turn.State != "failed" || !nativePromptTooLong(turn.Error) {
+			break
+		}
+		refused++
+	}
+	for _, turn := range slices.Backward(c.history) {
+		if turn.Provider != c.turn.Provider || turn.Model != c.turn.Model {
+			continue
+		}
+		if last := contextOccupancy([]Turn{turn}); last != nil && last.WindowTokens != nil && *last.WindowTokens > 0 {
+			window = *last.WindowTokens
+			break
+		}
+	}
+	return max(int(window*7/4)>>refused, minNativeHistoryBudget)
+}
+
 // buildContext prepares the whole context, for a new session and for an adapter
 // that has to start over inside a resume.
 func (c *nativeCall) buildContext() error {
 	// The whole context travels on a bootstrap and on a reseed inside a resume.
-	// A public Antigravity conversation may have outgrown its intake by then.
+	// A public conversation may have outgrown what a new session takes by then.
 	messages := c.original
 	if c.facts != "" && c.quotaPlan == nil {
 		messages = append(append([]inference.Message(nil), c.original...), nativeFactsMessage(c.facts))
@@ -532,7 +562,7 @@ func (c *nativeCall) buildContext() error {
 	fitStart := c.start
 	if c.plan != nil && !retryBootstrap {
 		// This exact snapshot is also available to a bootstrap/reseed. It is
-		// current host data, so AGY intake fitting cannot replace it with a
+		// current host data, so intake fitting cannot replace it with a
 		// historical-content marker. Quota deltas above stay byte-identical to
 		// their saved accepted/rejected input contract.
 		fitStart = min(c.start, max(0, len(messages)-1))
@@ -555,7 +585,7 @@ func (c *nativeCall) buildContext() error {
 			c.hostPolicyDelivered = true // a bootstrap/reanchor actually delivers this root
 		}
 	}
-	if c.kind == "agy" && !retryBootstrap {
+	if c.kind != "codex" && !retryBootstrap { // Codex has a projection of its own below
 		profileIndex := 0
 		if c.target != nil {
 			profileIndex++
@@ -563,7 +593,7 @@ func (c *nativeCall) buildContext() error {
 		if c.profile == nil {
 			profileIndex = -1
 		}
-		messages, c.withheldMessages, c.withheldBytes = fitNativeBootstrap(c.request.System, messages, fitStart, agyIntakeBudget, profileIndex)
+		messages, c.withheldMessages, c.withheldBytes = fitNativeBootstrap(c.request.System, messages, fitStart, c.historyBudget(), profileIndex)
 	}
 	c.request.Messages = messages
 	if c.kind == "codex" {
@@ -674,8 +704,7 @@ func (c *nativeCall) send() (inference.Result, error) {
 	}
 	additional := newRunInputs(c.conv, c.run, inputMark)
 	if err == nil && len(additional) > 0 {
-		materialized, cleanup, materializeErr := c.s.materializeAttachmentContext(c.ctx, c.sessionID, c.turn.Provider, c.turn.Mode, additional)
-		cleanup()
+		materialized, materializeErr := c.s.materializeAttachmentContext(c.ctx, c.sessionID, c.turn.Provider, c.turn.Mode, additional)
 		if materializeErr != nil {
 			err = materializeErr
 		} else {

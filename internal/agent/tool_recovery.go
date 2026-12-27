@@ -78,13 +78,14 @@ func emptyReplyCallNotice(tool string) inference.Message {
 	return inference.Message{Role: "user", Content: "[Multidex] Your reply was empty. Your reasoning ended with a call to " + tool + ", but only the reply is read, so nothing was executed. If you still intend that call, send it as your reply now; otherwise answer the user."}
 }
 
-func liveReasoning(conv *conversation, run *activeTurn) string {
+// lastReasoning is the end of the reasoning before this reply.
+func lastReasoning(conv *conversation, run *activeTurn) string {
 	conv.mu.Lock()
 	defer conv.mu.Unlock()
 	if conv.active != run {
 		return ""
 	}
-	return conv.live.Reasoning
+	return run.thoughts
 }
 
 func appendToolObservation(messages []inference.Message, step ToolStep, notice string) []inference.Message {
@@ -157,6 +158,33 @@ func (s *Service) finishToolResponseWithMessages(ctx context.Context, conv *conv
 	return result, nil
 }
 
+// outcomeUnknown: a changing action was sent, and nobody can say how it ended.
+func outcomeUnknown(step ToolStep) bool {
+	sent := step.State == "dispatch_intent" || step.State == "uncertain" || step.Receipt != nil && step.Receipt.MayHaveExecuted && !step.Receipt.OK
+	return sent && toolStepMayMutate(step) && (step.Receipt == nil || !step.Receipt.TargetFailed)
+}
+
+// changedWork: results from before this step may no longer hold.
+func changedWork(step ToolStep) bool {
+	return step.Request != nil && step.Request.Name != "activity.set" && step.Request.Name != "plan.update" && step.Receipt != nil && step.Receipt.OK && toolStepMayMutate(step)
+}
+
+// finishedActions lists the changing actions among the first steps, unless
+// later work gives a reason to run them again.
+func finishedActions(steps []ToolStep, first int) map[string]bool {
+	finished := map[string]bool{}
+	for index, step := range steps {
+		if !changedWork(step) {
+			continue
+		}
+		if index >= first {
+			return map[string]bool{}
+		}
+		finished[normalizedToolRequest(*step.Request)] = true
+	}
+	return finished
+}
+
 // Certainty and side effects are separate. A lost read can be retried; a lost
 // write requires reconciliation. Only host-recorded contracts determine this.
 func toolStepMayMutate(step ToolStep) bool {
@@ -164,7 +192,10 @@ func toolStepMayMutate(step ToolStep) bool {
 		return true
 	}
 	switch step.Request.Name {
-	case "instructions.read", "apps.list", "apps.describe", "results.read", "file.read", "schedules.list", "history.search", "history.read", "memory.history.search", "memory.history.read", "memory.lessons", "sources.versions", "sources.list", "sources.read", "sources.search", "ui.windows", "workers.list", "workers.get", "workers.wait", "workers.read", "context.status":
+	case "instructions.read", "apps.list", "apps.describe", "apps.build_status", "results.read", "file.read", "schedules.list", "history.search", "history.read",
+		"memory.history.search", "memory.history.read", "memory.lessons", "memory.status", "memory.tree", "memory.read", "memory.search", "memory.provenance", "memory.get", "memory.recall",
+		"projects.status", "stacks.list", "stacks.probe", "stacks.resource", "stacks.status", "sources.versions", "sources.list", "sources.read", "sources.search", "ui.windows",
+		"workers.list", "workers.get", "workers.wait", "workers.read", "context.status", "context.optimize":
 		return false
 	case "apps.call":
 		var contract struct {

@@ -88,12 +88,25 @@ const SSE_EVENTS = [
   'publisher_attestation',
 ];
 
+let _esReconnectTimer = 0;
+let _esReconnectDelay = 1000;
+
 function ensureEventSource() {
   if (_es && _es.readyState !== EventSource.CLOSED) return _es;
 
   const nativeQuery = nativeEventWindowID ? `&native_window_id=${encodeURIComponent(nativeEventWindowID)}` : '';
   _es = new EventSource(`/api/v1/events?window_id=${encodeURIComponent(eventWindowID)}${nativeQuery}`);
-  _es.onerror = () => {};
+  _es.onopen = () => { _esReconnectDelay = 1000; };
+  _es.onerror = () => {
+    if (_es?.readyState === EventSource.CLOSED && !_esReconnectTimer) {
+      const delay = _esReconnectDelay;
+      _esReconnectDelay = Math.min(_esReconnectDelay * 2, 30_000);
+      _esReconnectTimer = setTimeout(() => {
+        _esReconnectTimer = 0;
+        ensureEventSource();
+      }, delay);
+    }
+  };
 
   SSE_EVENTS.forEach(name => {
     _es.addEventListener(name, (e) => {

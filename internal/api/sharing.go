@@ -497,6 +497,10 @@ func (s *Server) handleP2PPeerInstall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	candidate := sourceCandidateFromSignature(sha, sigResult)
+	if manifest, err := qboxstore.ReadManifest(tmp); err == nil {
+		candidate.Name = manifest.Name
+		candidate.Version = manifest.Version
+	}
 	source, ok := s.authorizeResolvedSourceInstall(w, sourceIdentity, candidate, body.sourceDecision)
 	if !ok {
 		return
@@ -903,6 +907,10 @@ func (s *Server) downloadVerifiedRemotePackage(w http.ResponseWriter, r *http.Re
 		return verifiedRemotePackage{}, false
 	}
 	candidate := sourceCandidateFromSignature(digest, sigResult)
+	if manifest, err := qboxstore.ReadManifest(tmp); err == nil {
+		candidate.Name = manifest.Name
+		candidate.Version = manifest.Version
+	}
 	candidate.AuthorAccount = accountView(account)
 	source, ok := s.authorizeResolvedSourceInstall(w, sourceIdentity, candidate, decision)
 	if !ok {
@@ -957,7 +965,7 @@ func (s *Server) handlePullRemoteSource(w http.ResponseWriter, r *http.Request) 
 
 	// The configuration mirrors the store's sharing flags (the share switch and
 	// startup keep them equal, as installs rely on), so reading it keeps the
-	// full store scan off this request path (store_scan_guard_test.go).
+	// full store scan off this request path.
 	s.cfgMu.Lock()
 	wasShared := s.cfg.SharedApps[manifest.Name]
 	s.cfgMu.Unlock()

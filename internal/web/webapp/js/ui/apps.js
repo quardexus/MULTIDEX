@@ -573,11 +573,21 @@ function renderAppsGrid(modules, groups, containerId) {
       card.classList.add('app-card--noninteractive');
       return;
     }
-    card.addEventListener('click', () => {
+    card.setAttribute('tabindex', '0');
+    card.setAttribute('role', 'button');
+    card.setAttribute('aria-label', moduleDisplayName(module));
+    const openCard = () => {
       // Opening can fail (capability mint, signature verification): show it
       // instead of losing it to an unhandled rejection.
       openAppView(card.dataset.name, parseInt(card.dataset.port), module)
         .catch(reportAppOpenError);
+    };
+    card.addEventListener('click', openCard);
+    card.addEventListener('keydown', (e) => {
+      if (e.target === card && (e.key === 'Enter' || e.key === ' ')) {
+        e.preventDefault();
+        openCard();
+      }
     });
   });
 }
@@ -654,9 +664,19 @@ function renderAppsListGrid(modules, groups, containerId) {
     const module = visibleModules.find(item => item.name === card.dataset.name);
     if ((isRunning || effectiveState(module) === 'starting') && card.dataset.frontend === 'true') {
       card.style.cursor = 'pointer';
-      card.addEventListener('click', () => {
+      card.setAttribute('tabindex', '0');
+      card.setAttribute('role', 'button');
+      card.setAttribute('aria-label', moduleDisplayName(module));
+      const openCard = () => {
         openAppView(card.dataset.name, parseInt(card.dataset.port), module)
           .catch(reportAppOpenError);
+      };
+      card.addEventListener('click', openCard);
+      card.addEventListener('keydown', (e) => {
+        if (e.target === card && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault();
+          openCard();
+        }
       });
     }
     // Start and Stop share one slot, so a quick transition can swap them under
@@ -1210,15 +1230,25 @@ async function startApp(name, card = null) {
     bindText(status, tr => tr('apps.state_starting', 'Starting...'));
   }
   showToast(`Starting ${label}...`, 'info');
+  let startAccepted = false;
   try {
-    await requestModuleStart(name);
+    try {
+      await requestModuleStart(name);
+      startAccepted = true;
+    } catch (startErr) {
+      if (startErr?.status === 400 && /already running or starting/i.test(String(startErr?.message || ''))) {
+        startAccepted = false;
+      } else {
+        throw startErr;
+      }
+    }
     await waitForModuleStatus(name, 'running', MODULE_READY_TIMEOUT_MS);
     clearPending(name);
     await refreshAppsState();
     showToast(`${label} started`, 'success');
   } catch (e) {
     if (!reportDependencyError(e)) {
-      await stopModuleAfterFailedStart(name);
+      if (startAccepted && !e?.hostError && !e?.statusReadFailed) await stopModuleAfterFailedStart(name);
       showToast(`Start failed: ${formatFriendlyError(e, t)}`, 'error');
     }
     clearPending(name);
@@ -1342,10 +1372,6 @@ function getAppDocking() {
   label: side => t(`apps.dock_${side}`, {left: 'Left', right: 'Right', top: 'Top', bottom: 'Bottom'}[side])});
   return appDocking;
 }
-
-// Capture synchronously in the same browser event as Send. activeAppName is
-// retained while the user visits Dashboard/Library, so only expose it as the
-// selected tab when the application surface itself is actually visible.
 
 function publicAppFrameURL(source) {
   const url = new URL(source, window.location.href);
@@ -1792,7 +1818,7 @@ export async function ensureBackgroundAppFrame(name, port, observed = null) {
   if (observed && (backgroundFrameSnapshot.get(name) !== observed || observed.status !== 'running' || !observed.frontend || versionActivations.get(name)?.pending)) return;
   if (moduleWindows?.has(name)) return;
   const existing = openApps.get(name);
-  const entry = existing || createAppEntry(name, Number(port) || 0, true);
+  const entry = existing || createAppEntry(name, Number(port) || 0, true, false, { ifUnowned: true });
   if (entry && observed) {
     syncOpenAppFrameMetadata(observed, {reload: !!existing});
     restoreVersionActivationTab(observed);
@@ -1950,12 +1976,24 @@ export async function openInstalledApp(name, options = {}) {
         setPending(name, 'starting');
         showToast(`Starting ${moduleDisplayName(app)}...`, 'info');
       }
+      let startAccepted = false;
       try {
-        if (startsHere) await requestModuleStart(name);
+        if (startsHere) {
+          try {
+            await requestModuleStart(name);
+            startAccepted = true;
+          } catch (startErr) {
+            if (startErr?.status === 400 && /already running or starting/i.test(String(startErr?.message || ''))) {
+              startAccepted = false;
+            } else {
+              throw startErr;
+            }
+          }
+        }
         app = await waitForModuleStatus(name, 'running', MODULE_READY_TIMEOUT_MS);
         if (startsHere) showToast(`${moduleDisplayName(app)} started`, 'success');
       } catch (error) {
-        if (startsHere && error?.code !== 'package_dependencies_missing') await stopModuleAfterFailedStart(name);
+        if (startsHere && startAccepted && error?.code !== 'package_dependencies_missing' && !error?.hostError && !error?.statusReadFailed) await stopModuleAfterFailedStart(name);
         throw error;
       } finally {
         if (startsHere) {
@@ -2178,7 +2216,8 @@ export function reloadAppView(name) {
   entry.reloadTimer = window.setTimeout(() => {
     entry.reloadTimer = 0;
     entry.replaceLoad?.();   // a page that is still loading is outdated now
-    void reloadAppFrame(entry).catch(error => {
+    void reloadAppFrame(entry, { ifUnowned: Boolean(entry.background || entry.frozenCover) }).catch(error => {
+      if (error?.code === 'frame_owned') { freezeAppFrame(entry); return; }
       if (error?.name !== 'AbortError' && !reportDependencyError(error)) showToast(`Reload failed: ${formatFriendlyError(error, t)}`, 'error');
     });
   }, 200);

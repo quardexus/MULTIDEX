@@ -109,6 +109,22 @@ func (f *reasoningFilter) finish() bool {
 	return f.close == ""
 }
 
+// Chat templates of some models open the thought themselves, so the reply only
+// closes it. The tag must stand on its own line outside a code fence: an answer
+// may speak about it.
+func splitClosedThought(text string) (answer, thought string, found bool) {
+	const tag = "</think>"
+	before, after, found := strings.Cut(text, tag)
+	if !found || strings.Contains(before, "<think>") || strings.Count(before, "```")%2 != 0 {
+		return text, "", false
+	}
+	line, rest, _ := strings.Cut(after, "\n")
+	if strings.TrimSpace(line) != "" || strings.TrimSpace(rest) == "" || strings.TrimSpace(before[strings.LastIndexByte(before, '\n')+1:]) != "" {
+		return text, "", false
+	}
+	return strings.TrimLeft(rest, "\r\n"), before, true
+}
+
 func splitReasoningText(text string) (answer, thought string, marked, complete bool) {
 	var visible, reasoning strings.Builder
 	f := newReasoningFilter(func(s string) { visible.WriteString(s) }, func(s string) { reasoning.WriteString(s) })

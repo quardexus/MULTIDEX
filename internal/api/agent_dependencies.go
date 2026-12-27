@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 
 	"github.com/quardexus/multidex/internal/agent"
 	"github.com/quardexus/multidex/internal/appbuild"
@@ -101,6 +102,11 @@ func (s *Server) agentAppsDependenciesWithPrepare(ctx context.Context, workspace
 	intentArgs, err := json.Marshal(map[string]any{"ref": ref, "base_ref": base.Ref, "base_source_sha256": baseDigest, "build_spec": execution.Spec, "refresh": input.Refresh})
 	if err != nil {
 		return agentToolFailure("invalid_args", err.Error())
+	}
+	if strings.HasPrefix(scope.SessionID, "mcp/") && mcpBuildRunsProjectCode(execution.Spec) {
+		if denied := s.requireMCPPermission("install"); denied != nil {
+			return agent.ToolReceipt{Error: denied}
+		}
 	}
 	if err := commit(agent.ToolIntent{CallID: ref, App: input.App, Capability: "apps.dependencies", Args: intentArgs, Contract: contract}); err != nil {
 		return agentToolFailure("journal_failed", err.Error())

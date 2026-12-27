@@ -26,9 +26,8 @@ import (
 // Every write goes through SetKernelObjectSecurity on one open handle, which
 // changes exactly that object. SetNamedSecurityInfo and SetSecurityInfo
 // re-propagate inheritable entries into every existing descendant on each
-// call, even when the DACL is unchanged: measured on this machine, one call on
-// the root of a 51 001-entry tree took 4.4 s, against 0 ms for the kernel call.
-// Children created later inherit the root's entries either way.
+// call, even when the DACL is unchanged. Children created later inherit the
+// root's entries either way.
 
 // privateFileAllAccess is FILE_ALL_ACCESS.
 const privateFileAllAccess = windows.ACCESS_MASK(0x1F01FF)
@@ -144,25 +143,28 @@ func (p privatePrincipals) rootIsPrivate(descriptor *windows.SECURITY_DESCRIPTOR
 		if isSandboxSID(entry.sid) {
 			continue
 		}
-		slot := -1
+		matched := false
 		for index, sid := range p.required() {
 			if entry.sid.Equals(sid) {
-				slot = index
+				matched = true
+				if entry.flags&windows.INHERITED_ACE != 0 {
+					return false
+				}
+				full := entry.mask&privateFileAllAccess == privateFileAllAccess || entry.mask&windows.GENERIC_ALL != 0
+				if !full {
+					return false
+				}
+				if entry.flags&windows.INHERIT_ONLY_ACE == 0 {
+					effective[index] = true
+				}
+				both := uint8(windows.OBJECT_INHERIT_ACE | windows.CONTAINER_INHERIT_ACE)
+				if entry.flags&both == both && entry.flags&windows.NO_PROPAGATE_INHERIT_ACE == 0 {
+					inherited[index] = true
+				}
 			}
 		}
-		if slot < 0 || entry.flags&windows.INHERITED_ACE != 0 {
+		if !matched {
 			return false
-		}
-		full := entry.mask&privateFileAllAccess == privateFileAllAccess || entry.mask&windows.GENERIC_ALL != 0
-		if !full {
-			return false
-		}
-		if entry.flags&windows.INHERIT_ONLY_ACE == 0 {
-			effective[slot] = true
-		}
-		both := uint8(windows.OBJECT_INHERIT_ACE | windows.CONTAINER_INHERIT_ACE)
-		if entry.flags&both == both && entry.flags&windows.NO_PROPAGATE_INHERIT_ACE == 0 {
-			inherited[slot] = true
 		}
 	}
 	for slot := range effective {

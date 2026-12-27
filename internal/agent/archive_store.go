@@ -36,6 +36,9 @@ type callArchive struct {
 	maintenanceDone    chan struct{}
 	sessionMaintenance sync.Map // session ID -> *sync.Mutex; deletion fences compaction
 	thinking           callThinking
+	visitMu            sync.Mutex
+	visits             map[string]context.CancelFunc // chats the maintenance works on
+	held               map[string]int                // chats it must leave alone
 	// Tests only; zero values are the production behaviour: observe named
 	// maintenance steps, replace hard links, and bound pack file size.
 	maintenanceStep func(step, call string)
@@ -80,13 +83,40 @@ func (a *callArchive) path(session, call string) (string, error) {
 // Begin never reopens an existing call, including a partial one. The caller
 // owns admission: input must be committed before it invokes a provider.
 func (a *callArchive) Begin(session, call string, input json.RawMessage) (*archiveWriter, error) {
+	if !json.Valid(input) || !utf8.Valid(input) {
+		return nil, fmt.Errorf("invalid archive input JSON")
+	}
+	w, err := a.create(session, call)
+	if err != nil {
+		return nil, err
+	}
+	// The input can be large: other calls must not wait for it.
+	w.mu.Lock()
+	// SyncDirectory follows the platform's existing durability convention. On
+	// Windows directory-sync is unsupported; this is not a power-loss guarantee.
+	if err = securematerial.SyncDirectory(filepath.Join(a.root, session, "calls")); err == nil {
+		err = w.record(archiveRecord{Kind: "begin", Schema: archiveSchema, SessionID: session, CallID: call})
+	}
+	if err == nil {
+		err = w.append("input", string(input))
+	}
+	if err != nil {
+		w.failed = err
+	}
+	w.mu.Unlock()
+	if err != nil {
+		return w, errors.Join(err, w.Close())
+	}
+	return w, nil
+}
+
+// create opens the new file and registers its writer, so that Close and the
+// maintenance know about it from the start.
+func (a *callArchive) create(session, call string) (*archiveWriter, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.closed {
 		return nil, errArchiveOwnerClosed
-	}
-	if !json.Valid(input) || !utf8.Valid(input) {
-		return nil, fmt.Errorf("invalid archive input JSON")
 	}
 	name, err := a.path(session, call)
 	if err != nil {
@@ -107,20 +137,7 @@ func (a *callArchive) Begin(session, call string, input json.RawMessage) (*archi
 	if err != nil {
 		return nil, err
 	}
-	w := &archiveWriter{file: file, prefix: ArchivePrefix{SessionID: session, CallID: call, Fields: map[string]int64{}, Source: "synced"}}
-	// SyncDirectory follows the platform's existing durability convention. On
-	// Windows directory-sync is unsupported; this is not a power-loss guarantee.
-	if err = securematerial.SyncDirectory(parent); err == nil {
-		err = w.record(archiveRecord{Kind: "begin", Schema: archiveSchema, SessionID: session, CallID: call})
-	}
-	if err == nil {
-		err = w.append("input", string(input))
-	}
-	if err != nil {
-		w.failed = err
-		return w, errors.Join(err, w.Close())
-	}
-	w.owner = a
+	w := &archiveWriter{file: file, owner: a, prefix: ArchivePrefix{SessionID: session, CallID: call, Fields: map[string]int64{}, Source: "synced"}}
 	a.writers[w] = struct{}{}
 	return w, nil
 }
@@ -149,37 +166,52 @@ func (a *callArchive) Close() error {
 	return err
 }
 
-func (w *archiveWriter) record(record archiveRecord) error {
-	record.Seq = w.prefix.Seq + 1
-	raw, err := json.Marshal(record)
-	if err != nil {
-		return err
+// record writes the records and flushes them together. The prefix tells only
+// what is flushed.
+func (w *archiveWriter) record(records ...archiveRecord) error {
+	written := 0
+	for index := range records {
+		records[index].Seq = w.prefix.Seq + uint64(index) + 1
+		raw, err := json.Marshal(records[index])
+		if err == nil && len(raw) >= archiveRecordBytes {
+			err = fmt.Errorf("archive record exceeds bound")
+		}
+		if err != nil {
+			if index == 0 {
+				return err
+			}
+			return w.lost(err)
+		}
+		raw = append(raw, '\n')
+		n, err := w.file.Write(raw)
+		if err == nil && n != len(raw) {
+			err = io.ErrShortWrite
+		}
+		if err != nil {
+			return w.lost(err)
+		}
+		written += n
 	}
-	raw = append(raw, '\n')
-	if len(raw) > archiveRecordBytes {
-		return fmt.Errorf("archive record exceeds bound")
+	if err := w.file.Sync(); err != nil {
+		return w.lost(err)
 	}
-	n, err := w.file.Write(raw)
-	if err == nil && n != len(raw) {
-		err = io.ErrShortWrite
-	}
-	if err == nil {
-		err = w.file.Sync()
-	}
-	if err != nil {
-		w.failed = err
-		w.prefix.UnknownTail = true
-		return err
-	}
-	w.prefix.Seq = record.Seq
-	w.prefix.Bytes += int64(len(raw))
-	if record.Kind == "text" {
-		w.prefix.Fields[record.Field] += int64(utf8.RuneCountInString(record.Text))
-	}
-	if record.Kind == "seal" {
-		w.prefix.Sealed = true
+	w.prefix.Seq += uint64(len(records))
+	w.prefix.Bytes += int64(written)
+	for _, record := range records {
+		if record.Kind == "text" {
+			w.prefix.Fields[record.Field] += int64(utf8.RuneCountInString(record.Text))
+		}
+		if record.Kind == "seal" {
+			w.prefix.Sealed = true
+		}
 	}
 	return nil
+}
+
+func (w *archiveWriter) lost(err error) error {
+	w.failed = err
+	w.prefix.UnknownTail = true
+	return err
 }
 
 func (w *archiveWriter) usable() error {
@@ -200,17 +232,17 @@ func (w *archiveWriter) append(field, text string) error {
 		return fmt.Errorf("invalid archive field or UTF-8")
 	}
 	// Empty fields are recorded so unavailable and observed-empty stay distinct.
-	for {
+	var records []archiveRecord
+	for offset := w.prefix.Fields[field]; ; {
 		count := min(len(text), archiveChunkBytes)
 		for count < len(text) && !utf8.RuneStart(text[count]) {
 			count--
 		}
-		if err := w.record(archiveRecord{Kind: "text", Field: field, Offset: w.prefix.Fields[field], Text: text[:count]}); err != nil {
-			return err
-		}
+		records = append(records, archiveRecord{Kind: "text", Field: field, Offset: offset, Text: text[:count]})
+		offset += int64(utf8.RuneCountInString(text[:count]))
 		text = text[count:]
 		if text == "" {
-			return nil
+			return w.record(records...)
 		}
 	}
 }
@@ -468,6 +500,50 @@ func (a *callArchive) List(session string) ([]string, error) {
 	}
 	sort.Strings(calls)
 	return calls, nil
+}
+
+// holdMaintenance ends the maintenance of these chats and keeps it away until
+// release: with its rests one chat can take minutes, and a deletion must not wait.
+func (a *callArchive) holdMaintenance(sessions []string) (release func()) {
+	a.visitMu.Lock()
+	defer a.visitMu.Unlock()
+	if a.held == nil {
+		a.held = map[string]int{}
+	}
+	for _, session := range sessions {
+		a.held[session]++
+		if stop := a.visits[session]; stop != nil {
+			stop()
+		}
+	}
+	return func() {
+		a.visitMu.Lock()
+		defer a.visitMu.Unlock()
+		for _, session := range sessions {
+			if a.held[session]--; a.held[session] <= 0 {
+				delete(a.held, session)
+			}
+		}
+	}
+}
+
+func (a *callArchive) beginVisit(ctx context.Context, session string) (_ context.Context, end func(), allowed bool) {
+	a.visitMu.Lock()
+	defer a.visitMu.Unlock()
+	if a.held[session] > 0 {
+		return ctx, func() {}, false
+	}
+	if a.visits == nil {
+		a.visits = map[string]context.CancelFunc{}
+	}
+	ctx, stop := context.WithCancel(ctx)
+	a.visits[session] = stop
+	return ctx, func() {
+		a.visitMu.Lock()
+		delete(a.visits, session)
+		a.visitMu.Unlock()
+		stop()
+	}, true
 }
 
 func (a *callArchive) sessionMaintenanceLock(id string) *sync.Mutex {

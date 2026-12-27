@@ -226,9 +226,27 @@ func (s *flowConfigStore) writeLocked(config FlowConfig) error {
 	return nil
 }
 
+// loadLocked gives a built-in profile that nobody has edited the tools of this
+// release: it was saved by an earlier one, or while the host had no tools.
 // Caller owns the lock.
 func (s *flowConfigStore) loadLocked() (FlowConfig, bool, error) {
-	return s.readLocked()
+	config, found, err := s.readLocked()
+	if err != nil || !found {
+		return config, found, err
+	}
+	builtin := s.initial.Profiles[0]
+	if config.Revision != 1 || len(config.Profiles) != 1 || config.Profiles[0].ID != builtin.ID || config.Profiles[0].Name != builtin.Name ||
+		config.Profiles[0].Mode == builtin.Mode || !supportedFlowMode(builtin.Mode, config.Profiles[0].Mode) {
+		return config, true, nil
+	}
+	next := cloneFlowConfig(s.initial)
+	next.Revision, next.Profiles[0].Revision = 2, 2
+	next.Profiles[0].SHA256 = profileHash(next.Profiles[0])
+	next.SHA256 = flowConfigHash(next)
+	if err := s.writeLocked(next); err != nil {
+		return FlowConfig{}, false, err
+	}
+	return next, true, nil
 }
 
 func (s *flowConfigStore) getLocked() (FlowConfig, error) {

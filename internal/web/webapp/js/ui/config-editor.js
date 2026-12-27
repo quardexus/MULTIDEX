@@ -506,7 +506,11 @@ function buildValueNode(value) {
   const input = document.createElement('input');
   input.type = 'text';
   input.className = 'cfg-input';
-  input.value = value === null || value === undefined ? '' : String(value);
+  const initialText = value === null || value === undefined ? '' : String(value);
+  input.value = initialText;
+  input._cfgOriginalValue = value;
+  input._cfgOriginalText = initialText;
+  input._cfgOriginalType = value === null || value === undefined ? 'null' : typeof value;
   input.placeholder = t('cfg.value_ph', 'value');
   wrap.appendChild(input);
   return wrap;
@@ -560,8 +564,7 @@ function collectConfig(container) {
 
 function collectArguments(container) {
   return [...container.querySelectorAll('.cfg-argument-row .cfg-argument-value')]
-    .map(input => input.value)
-    .filter(value => value !== '');
+    .map(input => input.value);
 }
 
 function collectEnvironment(container) {
@@ -636,7 +639,21 @@ function collectValue(el) {
   const arr = el.querySelector(':scope > .cfg-array');
   if (arr) return collectArray(arr);
   const input = el.querySelector(':scope > .cfg-value-wrap > .cfg-input');
-  if (input) return parseScalar(input.value);
+  if (input) {
+    if (Object.hasOwn(input, '_cfgOriginalType')) {
+      if (input.value === input._cfgOriginalText) return input._cfgOriginalValue;
+      if (input._cfgOriginalType === 'string') return input.value;
+      if (input._cfgOriginalType === 'number') {
+        const num = Number(input.value);
+        return input.value.trim() !== '' && Number.isFinite(num) ? num : input.value;
+      }
+      if (input._cfgOriginalType === 'boolean') {
+        if (input.value === 'true') return true;
+        if (input.value === 'false') return false;
+      }
+    }
+    return parseScalar(input.value);
+  }
   return null;
 }
 

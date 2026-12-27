@@ -25,7 +25,8 @@ extern "C" int mdx_native_drag_sample_at(uintptr_t window,int px,int py,int down
 extern "C" int mdx_native_drag_sample(void *window,double *x,double *y,double *sx,double *sy,int *down,int *escape,int *hit) {
   POINT point{};
   if(!GetCursorPos(&point))return 0;
-  int down_in=(GetAsyncKeyState(VK_LBUTTON)&0x8000)!=0;
+  int primary = GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON;
+  int down_in=(GetAsyncKeyState(primary)&0x8000)!=0;
   int escape_in=(GetAsyncKeyState(VK_ESCAPE)&0x8000)!=0;
   return mdx_native_drag_sample_at(reinterpret_cast<uintptr_t>(window),point.x,point.y,down_in,escape_in,x,y,sx,sy,down,escape,hit);
 }

@@ -68,6 +68,8 @@ func run() int {
 			fmt.Fprintln(os.Stderr, "Multidex: prepare built-in engine portable runtime:", err)
 			return 2
 		}
+		engineURL = engineprofile.PageURL(engineURL, os.Getenv(engineprofile.BootEnv))
+		_ = os.Unsetenv(engineprofile.BootEnv)
 		enginewindow.Run(engineURL, "Multidex — Built-in AI", engineProfile, true)
 		return 0
 	}
@@ -169,7 +171,7 @@ func run() int {
 		hostLog = f
 		// api.DebugLogWriter mirrors host logs into RAM only while the
 		// diagnostic debug port is open; otherwise it discards every write.
-		if serverMode {
+		if serverMode && mode != hostDaemonChild {
 			log.SetOutput(io.MultiWriter(f, os.Stdout, api.DebugLogWriter()))
 		} else {
 			log.SetOutput(io.MultiWriter(f, api.DebugLogWriter()))
@@ -189,16 +191,24 @@ func run() int {
 	if hostModeOwnsInstallation(mode) {
 		logHostStartup("attempt", mode, installationDirectory, executablePath, startupArgs, restartGateBypass)
 		var err error
-		hostInstance, err = acquireHostInstance(installationDirectory, restartGateBypass)
+		var activated bool
+		if mode == hostGUI {
+			hostInstance, activated, err = acquireOrActivateGUIHost(
+				func() (*hostFileLock, error) { return acquireHostInstance(installationDirectory, restartGateBypass) },
+				func() error { return requestDesktopActivation(portableRuntime.Locks) },
+				30*time.Second,
+				200*time.Millisecond,
+			)
+			if activated {
+				return 0
+			}
+		} else {
+			hostInstance, err = acquireHostInstance(installationDirectory, restartGateBypass)
+		}
 		if err != nil {
 			logHostStartup("rejected", mode, installationDirectory, executablePath, startupArgs, restartGateBypass)
 			if errors.Is(err, errHostAlreadyRunning) || errors.Is(err, errHostRestartInProgress) {
 				log.Printf("Host startup rejected: %v", err)
-				if mode == hostGUI && errors.Is(err, errHostAlreadyRunning) {
-					if err := requestDesktopActivation(portableRuntime.Locks); err != nil {
-						log.Printf("Existing desktop could not be restored: %v", err)
-					}
-				}
 				if consoleMode || serverMode {
 					fmt.Fprintln(os.Stderr, "Multidex:", err)
 				}
@@ -1087,10 +1097,6 @@ func singleAppStorageDirectoryName(name string) string {
 	return cleaned
 }
 
-func reserveHTTPListener(host string, start, end int) (net.Listener, int, error) {
-	return reserveHTTPListenerContext(context.Background(), host, start, end)
-}
-
 func reserveHTTPListenerContext(ctx context.Context, host string, start, end int) (net.Listener, int, error) {
 	ports := make([]int, 0, max(end-start+1, 1))
 	if start == 0 && end == 0 {
@@ -1333,4 +1339,28 @@ func waitForServer(url string, timeout time.Duration, errCh <-chan error) error 
 		time.Sleep(200 * time.Millisecond)
 	}
 	return fmt.Errorf("timed out after %s", timeout)
+}
+
+// acquireOrActivateGUIHost retries while a closing desktop host finishes
+// releasing its lock, or returns activated=true once an existing window responds.
+func acquireOrActivateGUIHost(acquire func() (*hostFileLock, error), activate func() error, timeout, interval time.Duration) (*hostFileLock, bool, error) {
+	lock, err := acquire()
+	if err == nil || !errors.Is(err, errHostAlreadyRunning) {
+		return lock, false, err
+	}
+	deadline := time.Now().Add(timeout)
+	for {
+		if activate() == nil {
+			return nil, true, nil
+		}
+		if lock, retryErr := acquire(); retryErr == nil || !errors.Is(retryErr, errHostAlreadyRunning) {
+			return lock, false, retryErr
+		}
+		if !time.Now().Before(deadline) {
+			return nil, false, errHostAlreadyRunning
+		}
+		if interval > 0 {
+			time.Sleep(interval)
+		}
+	}
 }

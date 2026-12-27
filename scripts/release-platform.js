@@ -259,7 +259,7 @@ function assertWindowsAppResources(artifactPath, target, { version = '' } = {}) 
       throw new Error(`Windows Multidex resource metadata is missing ${value}: ${artifactPath}`);
     }
   }
-  if (version && !encodedTextPresent(image, version)) {
+  if (version && !image.includes(Buffer.from(version, 'utf16le'))) {
     throw new Error(`Windows Multidex version resource is missing ${version}: ${artifactPath}`);
   }
 }

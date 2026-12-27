@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -32,6 +33,7 @@ type activeTurn struct {
 	done     chan struct{}
 	cause    string
 	lastSave time.Time
+	saveTook time.Duration
 	// nativeStart is where this turn's own messages begin in the working
 	// context; native is what the CLI's session holds after the last call.
 	nativeStart int
@@ -53,6 +55,7 @@ type activeTurn struct {
 	fallbackDispatched      bool // read/written with conversation.mu
 	fallbackInferenceFailed bool // only the generation owner uses this
 	pause                   buildPause
+	thoughts                string // the end of this answer's reasoning, with conversation.mu
 }
 type conversation struct {
 	mu                        sync.Mutex
@@ -76,13 +79,13 @@ type conversation struct {
 	loaded                    bool
 	revision, durable         uint64
 	storageError              string
-	checkpointError           string // the storageError set by a failed checkpoint proof
 	pendingWrite              *Turn
 	legacyActivity            time.Time
 	active                    *activeTurn
 	live                      LiveState
 	checkpoint                *contextCheckpointRecord
 	checkpointRecoveryPending bool
+	checkpointRecoveryAt      time.Time // not before
 	checkpointRecoveryMu      sync.Mutex
 	contextObservation        *contextOccupancyObservation
 	native                    map[string]*nativeSlot
@@ -97,6 +100,7 @@ type Service struct {
 	publications  sync.Mutex
 	mu            sync.RWMutex
 	sessions      map[string]*conversation
+	retired       []string // finished conversations of service jobs that are still in sessions
 	deleted       map[string]bool
 	store         *diskStore
 	archive       *callArchive
@@ -104,6 +108,7 @@ type Service struct {
 	ctx           context.Context
 	cancel        context.CancelFunc
 	closed        bool
+	startedAt     time.Time
 	workers       workerRuntime
 	memory        *memoryRuntime
 	flow          *flowConfigStore
@@ -112,6 +117,8 @@ type Service struct {
 	nativeImports *nativeImportRuntime
 	quotaNow      func() time.Time
 	quotaTimer    func(time.Duration) (<-chan time.Time, func())
+	quotaCheck    time.Duration // how often a wait looks at the clock; 0 = quotaClockCheck
+	queueTick     time.Duration // how often a queue looks for work; 0 = a second
 
 	// Indexed internal sessions not opened yet, opens in progress and opens
 	// that failed (internal_sessions.go), sessions opened from the index, and
@@ -133,6 +140,9 @@ type Service struct {
 	behind                  sync.WaitGroup // files that only speed up the next start
 	purgeLocks              sync.Map       // root ID -> *sync.Mutex, independent from admission
 	purgeRunning            sync.WaitGroup
+
+	attachmentCopies sync.Map       // path -> attachmentCopyStamp of the copies this process wrote
+	compacting       sync.WaitGroup // keepArchivesCompact
 }
 
 func New(deps Deps) (*Service, error) {
@@ -195,7 +205,7 @@ func New(deps Deps) (*Service, error) {
 		cancel()
 		return nil, err
 	}
-	s := &Service{ahead: conversationQueue{again: readAheadAgain}, sessions: map[string]*conversation{}, deleted: deleted, store: store, archive: archive, deps: deps, ctx: ctx, cancel: cancel, workers: newWorkerRuntime(), memory: memory, approvals: approvals,
+	s := &Service{ahead: conversationQueue{again: readAheadAgain}, startedAt: time.Now().UTC(), sessions: map[string]*conversation{}, deleted: deleted, store: store, archive: archive, deps: deps, ctx: ctx, cancel: cancel, workers: newWorkerRuntime(), memory: memory, approvals: approvals,
 		nativeRoot: filepath.Clean(deps.NativeWorkspaceRoot), nativeImports: newNativeImportRuntime(),
 		internalOpening: map[string]chan struct{}{}, internalOpenErrors: map[string]string{}, openedInternal: map[string]internalIndexEntry{}}
 	if deps.NativeWorkspaceRoot == "" {
@@ -222,7 +232,9 @@ func New(deps Deps) (*Service, error) {
 		}
 	}
 	toRead, unread, pending := internalSessionsAt(names, index, deleted)
-	metadata := store.readSessionMetas(toRead)
+	metadata := slices.DeleteFunc(store.readSessionMetas(toRead), func(meta sessionMeta) bool {
+		return meta.Schema == "" && store.dropUnfinished(meta.ID)
+	})
 	var learned []internalIndexEntry
 	for _, meta := range metadata {
 		if meta.Internal != nil {
@@ -291,10 +303,7 @@ func New(deps Deps) (*Service, error) {
 		}
 		s.sessions[id] = &conversation{meta: sessionMeta{ID: id}, legacy: entry}
 	}
-	if err := s.restoreWorkers(); err != nil {
-		cancel()
-		return nil, err
-	}
+	s.restoreWorkers()
 	s.restoreContextCheckpoints()
 	// Every directory keeps its call archives maintained, unopened ones too.
 	archiveSessions := make([]string, 0, len(names))
@@ -304,6 +313,7 @@ func New(deps Deps) (*Service, error) {
 		}
 	}
 	s.archive.StartMaintenance(s.ctx, archiveSessions, deps.ArchiveMaintenanceReady)
+	s.compacting.Go(func() { s.keepArchivesCompact(deps.ArchiveMaintenanceReady) })
 	s.startSessionDeletionMaintenance(deps.ArchiveMaintenanceReady)
 	return s, nil
 }
@@ -498,6 +508,9 @@ func (s *Service) loadPrepared(conv *conversation) {
 	if err == nil {
 		s.persistHistoryBehind(conv)
 	}
+	if legacy == nil && conv.meta.Internal == nil {
+		s.behind.Go(func() { s.removeAbandonedCopies(id) })
+	}
 }
 
 func summaryLocked(conv *conversation) SessionSummary {
@@ -643,6 +656,17 @@ func clipUTF8(text string, limit int) (string, bool) {
 		limit--
 	}
 	return text[:limit], true
+}
+
+// lastUTF8 keeps the end of a text.
+func lastUTF8(text string, limit int) string {
+	if len(text) <= limit {
+		return text
+	}
+	for text = text[len(text)-limit:]; text != "" && !utf8.RuneStart(text[0]); {
+		text = text[1:]
+	}
+	return text
 }
 func viewTurn(turn Turn) Turn {
 	turn.Instructions = cloneTaskInstructionInput(turn.Instructions)
@@ -876,9 +900,13 @@ func (s *Service) admitPrepared(id string, request SendRequest, profile inferenc
 	}
 	conv.mu.Lock()
 	isInternal := conv.meta.Internal != nil
+	appOwner := metaAgentOwner(conv.meta).Kind == "app"
 	conv.mu.Unlock()
 	if isInternal != internal {
 		return TurnReceipt{}, &Error{Code: "read_only", Detail: "internal worker conversations cannot be started publicly"}
+	}
+	if appOwner && isACPProvider(request.Provider) {
+		return TurnReceipt{}, &Error{Code: "unsupported_provider", Detail: "module-owned agent instances cannot use ACP CLI agents"}
 	}
 	s.loadPrepared(conv)
 	conv.writes.Lock()
@@ -1088,12 +1116,15 @@ func (s *Service) checkpointTurn(conv *conversation, run *activeTurn, force bool
 		conv.mu.Unlock()
 		return context.Canceled
 	}
-	if !force && !run.lastSave.IsZero() && time.Since(run.lastSave) < 100*time.Millisecond {
+	// The whole turn is written each time: a long one may take a twentieth of
+	// the time while its answer grows.
+	if !force && time.Since(run.lastSave) < min(max(100*time.Millisecond, 20*run.saveTook), 5*time.Second) {
 		conv.mu.Unlock()
 		return nil
 	}
 	turn, id := conv.turns[len(conv.turns)-1], conv.meta.ID
 	conv.mu.Unlock()
+	begun := time.Now()
 	err := s.store.save(id, turn)
 	conv.mu.Lock()
 	defer conv.mu.Unlock()
@@ -1104,6 +1135,7 @@ func (s *Service) checkpointTurn(conv *conversation, run *activeTurn, force bool
 	} else {
 		conv.durable = turn.Revision
 		run.lastSave = time.Now()
+		run.saveTook = run.lastSave.Sub(begun)
 	}
 	return err
 }
@@ -1225,13 +1257,10 @@ func (s *Service) generateAttempt(ctx context.Context, conv *conversation, run *
 		system += nativeQuestionSystemRules(nativeKind)
 		system += nativeCollaborationSystemRules(nativeKind)
 	}
-	var attachmentCleanup func()
-	var attachmentErr error
-	messages, attachmentCleanup, attachmentErr = s.materializeAttachmentContext(ctx, sessionID, turn.Provider, turn.Mode, messages)
+	messages, attachmentErr := s.materializeAttachmentContext(ctx, sessionID, turn.Provider, turn.Mode, messages)
 	if attachmentErr != nil {
 		return inference.Result{}, attachmentErr
 	}
-	defer attachmentCleanup()
 	// Input rules are part of the stable native root, even before the first
 	// attachment. Adding a file must append data, not rotate the native session.
 	if !internalWorker && nativeAttachmentProvider(turn.Provider) {
@@ -1303,7 +1332,10 @@ func (s *Service) generateAttempt(ctx context.Context, conv *conversation, run *
 			s.checkpoint(conv, run)
 		},
 		OnReasoning: func(delta string) {
-			s.update(conv, run, func(_ *Turn, live *LiveState) { live.Reasoning, _ = clipUTF8(live.Reasoning+delta, 64<<10) })
+			s.update(conv, run, func(_ *Turn, live *LiveState) {
+				live.Reasoning, _ = clipUTF8(live.Reasoning+delta, 64<<10)
+				run.thoughts = lastUTF8(run.thoughts+delta, 64<<10)
+			})
 		},
 		OnProgress: func(progress inference.GenerationProgress) {
 			s.update(conv, run, func(current *Turn, live *LiveState) {
@@ -1669,6 +1701,7 @@ func (s *Service) Close() {
 	s.earlier.worker.Wait()
 	s.ahead.worker.Wait()
 	s.behind.Wait()
+	s.compacting.Wait()
 	s.purgeRunning.Wait()
 	if s.deletionMaintenanceDone != nil {
 		<-s.deletionMaintenanceDone

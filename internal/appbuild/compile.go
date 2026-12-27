@@ -74,7 +74,7 @@ func (w *Workspace) compileGoResolved(ctx context.Context, a *Artifact, resolved
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return failure("compile_failed", "Read go.mod: "+compilerFailure(err, detail))
+		return failure("compile_failed", "Read go.mod: "+compilerFailure(stoppedByLimit(ctx, err, goBuildTimeout), detail))
 	}
 	var module struct {
 		Module  struct{ Path string }
@@ -164,7 +164,7 @@ func (w *Workspace) compileGoResolved(ctx context.Context, a *Artifact, resolved
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
-			return failure("compile_failed", fmt.Sprintf("Go build for %s/%s failed: %s", target.platform, target.arch, compilerFailure(err, detail)))
+			return failure("compile_failed", fmt.Sprintf("Go build for %s/%s failed: %s", target.platform, target.arch, compilerFailure(stoppedByLimit(ctx, err, goBuildTimeout), detail)))
 		}
 		info, err := os.Lstat(output)
 		if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
@@ -238,10 +238,23 @@ func (w *Workspace) previousGoBuildInfo(ctx context.Context, a Artifact, output 
 }
 
 func compilerFailure(err error, detail string) string {
-	if detail = strings.TrimSpace(detail); detail != "" {
+	detail = strings.TrimSpace(detail)
+	if detail == "" {
+		return err.Error()
+	}
+	var status *exec.ExitError
+	if errors.As(err, &status) { // the exit status adds nothing to the output
 		return detail
 	}
-	return err.Error()
+	return detail + "\n" + err.Error()
+}
+
+// stoppedByLimit names the time limit that ended a command. ctx is without it.
+func stoppedByLimit(ctx context.Context, err error, limit time.Duration) error {
+	if ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
+		return fmt.Errorf("stopped after %.0f minutes, the time limit of a build", limit.Minutes())
+	}
+	return err
 }
 
 func portableGoBuildEnvironment(base []string, root, goos, goarch string) ([]string, error) {

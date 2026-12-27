@@ -112,6 +112,8 @@ func (s *Service) workingHistoryLocked(conv *conversation) (*workingHistoryJourn
 				journal = &saved
 			case err == nil:
 				conv.workingError = "working history journal belongs to another chat or schema"
+			case isUnread(err):
+				return nil, &Error{Code: "storage", Detail: "read working history: " + err.Error()} // read again the next time
 			case !os.IsNotExist(err):
 				conv.workingError = "read working history: " + err.Error()
 			}
@@ -199,9 +201,9 @@ func workingStepProtection(step ToolStep) string {
 	switch {
 	case step.Request != nil && step.Request.Name == "user.ask":
 		return "a question step carries the user's answers"
-	case step.Receipt == nil || step.State != "completed" && step.State != "failed" && step.State != "rejected":
+	case step.Receipt == nil || step.State == "dispatch_intent":
 		return "this step's effect is unresolved"
-	case step.Receipt.MayHaveExecuted && !step.Receipt.OK:
+	case outcomeUnknown(step):
 		return "this step may have taken effect"
 	}
 	return ""
@@ -237,8 +239,9 @@ func workingRemovals(turns []Turn, journal *workingHistoryJournal) map[string]bo
 				}
 				if json.Unmarshal(step.Receipt.Result, &read) == nil {
 					if target, err := decodeWorkingRef(read.Ref); err == nil {
-						record, changed := journal.Records[workingHistoryKey(target.TurnID, target.Field)]
-						if changed && (record.Deleted || record.Revision != read.Revision) {
+						source := workingHistoryKey(target.TurnID, target.Field)
+						record, edited := journal.Records[source]
+						if removed[source] || edited && record.Revision != read.Revision {
 							removed[key] = true
 						}
 					}
@@ -296,8 +299,7 @@ func historySourceWorkingKey(turns []Turn, source HistorySource) string {
 }
 
 // applyWorkingHistory returns prior turns as the model's working history
-// presents them. Edits live in unexported fields, so saved JSON and the
-// checkpoint hashes of a turn never change.
+// presents them. A turn with an edited answer remembers the saved one.
 func applyWorkingHistory(turns []Turn, journal *workingHistoryJournal) []Turn {
 	if journal == nil || len(journal.Records) == 0 {
 		return turns
@@ -307,7 +309,9 @@ func applyWorkingHistory(turns []Turn, journal *workingHistoryJournal) []Turn {
 	copy(out, turns)
 	for index := range out {
 		turn := &out[index]
+		edited := false
 		if record, ok := journal.Records[workingHistoryKey(turn.ID, "output")]; ok {
+			edited = record.Deleted || record.Edited
 			if record.Deleted {
 				turn.Output = workingRemovedAnswer
 			} else if record.Edited {
@@ -321,6 +325,7 @@ func applyWorkingHistory(turns []Turn, journal *workingHistoryJournal) []Turn {
 				if !ok {
 					continue
 				}
+				edited = edited || record.Deleted || record.Edited
 				if record.Deleted {
 					steering[position].PreviousOutput = ""
 				} else if record.Edited {
@@ -328,6 +333,9 @@ func applyWorkingHistory(turns []Turn, journal *workingHistoryJournal) []Turn {
 				}
 			}
 			turn.Steering = steering
+		}
+		if edited {
+			turn.asSaved = &turns[index]
 		}
 		if len(turn.Steps) > 0 {
 			steps := append([]ToolStep(nil), turn.Steps...)
@@ -651,6 +659,22 @@ func readWorkingHistory(view workingView, value string, offset int64, limit int)
 	}
 }
 
+// pinsChangedRecord: a checkpoint keeps the exact text of a record that the agent
+// changed or removed, or of a read that copied it.
+func pinsChangedRecord(turns []Turn, journal *workingHistoryJournal, spans []ContextProtectedSpan) bool {
+	if len(spans) == 0 || len(journal.Records) == 0 {
+		return false
+	}
+	removed := workingRemovals(turns, journal)
+	for _, span := range spans {
+		key := historySourceWorkingKey(turns, span.Source)
+		if _, changed := journal.Records[key]; key != "" && (changed || removed[key]) {
+			return true
+		}
+	}
+	return false
+}
+
 type workingHistoryChange struct {
 	RequestID        string `json:"request_id"`
 	Ref              string `json:"ref"`
@@ -731,7 +755,8 @@ func (s *Service) changeWorkingHistory(scope CallScope, kind string, change work
 	checkpoint := conv.checkpoint
 	conv.mu.Unlock()
 	invalidated := ""
-	if checkpoint != nil && record.turn <= checkpoint.View.ThroughTurn && !journal.checkpointInvalidated(checkpoint.View.ID) {
+	if checkpoint != nil && !journal.checkpointInvalidated(checkpoint.View.ID) &&
+		(record.turn <= checkpoint.View.ThroughTurn || pinsChangedRecord(view.turns, journal, checkpoint.View.Protected)) {
 		journal.Checkpoints = append(journal.Checkpoints, checkpoint.View.ID)
 		invalidated = checkpoint.View.ID
 	}
@@ -749,6 +774,12 @@ func (s *Service) changeWorkingHistory(scope CallScope, kind string, change work
 	encoded, _ := json.Marshal(receipt)
 	journal.Operations = append(journal.Operations, workingHistoryOperation{RequestID: change.RequestID, ArgsSHA256: argsHash, Kind: kind,
 		Key: record.key, Revision: journal.Revision, By: scope.TurnID + "/" + scope.StepID, At: time.Now().UTC(), Receipt: encoded})
+	// Another process may own the journal once this one has been closed.
+	s.admissions.RLock()
+	defer s.admissions.RUnlock()
+	if s.isClosed() {
+		return nil, &Error{Code: "closed", Detail: "conversation service is closed"}
+	}
 	if err := s.saveWorkingHistory(scope.SessionID, journal); err != nil {
 		return nil, err
 	}

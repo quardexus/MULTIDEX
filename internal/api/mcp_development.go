@@ -389,7 +389,7 @@ func (s *Server) runMCPDevelopment(runtime *mcpDevelopmentRuntime, key string, r
 	if receipt.Error != nil && !receipt.MayHaveExecuted && mcpDevelopmentApprovalPending(receipt.Error.Code) {
 		record.State = "awaiting_approval"
 	}
-	if receipt.MayHaveExecuted && !receipt.OK {
+	if receipt.MayHaveExecuted && !receipt.OK && !receipt.TargetFailed {
 		record.State = "unknown"
 	}
 	if err := runtime.save(key, record); err != nil {
@@ -467,22 +467,7 @@ func (s *Server) executeMCPDevelopment(ctx context.Context, runtime *mcpDevelopm
 		}
 		return commit(agent.ToolIntent{CallID: intent.CallID, App: intent.Target, Capability: intent.Capability.Tool.Name, Args: raw, Contract: contract})
 	}})
-	receipt := agent.ToolReceipt{OK: response.OK, CallID: response.CallID, ElapsedMS: response.ElapsedMS, IdemHit: response.IdemHit, MayHaveExecuted: response.MayHaveExecuted}
-	if response.Error != nil {
-		receipt.Error = &agent.ToolError{Code: response.Error.Code, Message: response.Error.Message, SchemaPath: response.Error.SchemaPath, Hint: response.Error.Hint, Retryable: response.Error.Retryable}
-	}
-	if response.Result != nil {
-		encoded := agentToolResult(response.Result)
-		if !encoded.OK {
-			receipt.OK, receipt.Error = false, encoded.Error
-		} else {
-			receipt.Result = encoded.Result
-		}
-	}
-	if response.Plan != nil {
-		receipt.Result = agentToolResult(map[string]interface{}{"plan": response.Plan}).Result
-	}
-	return receipt
+	return busReceipt(response)
 }
 
 func (s *Server) mcpDevelopmentStatus(session *mcpSession, requestID string) agent.ToolReceipt {

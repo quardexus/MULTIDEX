@@ -26,6 +26,8 @@ provider `proxy_base` as `/v1/providers/<id>`. Both `/api/v1/` and `/api/v1.0/`
 return the current list of contracts and `/api/v1/providers/<id>`. Internal
 validation always uses the current representation. Signature verification and
 signed responses bind the path the peer actually sent, before alias dispatch.
+A signed request also names its receiver and an id of its own, and the answer
+names that request: neither can be passed on to another device or used twice.
 Outgoing peer actions choose a compatible address using read-only discovery;
 an error, timeout or redirect never causes that action to be sent to a second
 address.
@@ -104,13 +106,14 @@ such as `providers` belong only in `uses`, not in package dependencies. See
 
 The manifest's `api` is a list of complete contracts, each identified by
 `version`, the version of the **Multidex standard** the application implements.
-It is independent of the package's top-level `version`. Currently only standard
-`1.0` exists: supply exactly one complete declaration with `version: "1.0"`.
-The shorthand `version: "1"` is also accepted and normalized in the validated
-working copy; signed source bytes are never rewritten. The list
-reserves separate contracts for future standards; it is not a list of tool or
-application release versions. Unsupported standards, duplicates and empty lists
-are rejected rather than merged or silently selected.
+It is independent of the package's top-level `version`. Supported standards are
+`1.0` and `1.1` (the shorthand `version: "1"` normalizes to `"1.0"` in the
+validated working copy; signed source bytes are never rewritten). Standard
+`1.1` adds the optional `console` contract for native terminal interfaces
+(`supported`, `mode: "native"`, `renderer: "pseudographic" | "plain"`,
+`endpoint`, and `features`). If a list contains both `1.0` and `1.1`, the
+runtime selects `1.1`. Unsupported standards, duplicate versions and empty lists
+are rejected rather than merged.
 
 Supply the runtime-appropriate transport explicitly, including `http_base` for
 HTTP. The host validates declarations and published compatibility; it does not
@@ -225,10 +228,9 @@ For app-to-app calls, add the exact dependency to the caller's declaration:
 
 Platform AI providers and module-owned AI instructions use the reserved
 `providers` target.
-Remote applications use `peer:<alias>/app:<name>` in the SDK and
-`<alias>:<name>.<tool>` in the panel agent. A module reaches a paired device
-only after the user allowed that device, application and tool; the first call
-answers `not_granted` and opens the request.
+Remote applications use `peer:<alias>/app:<name>` in the SDK. A module reaches
+a paired device only after the user allowed that device, application and tool;
+the first call answers `not_granted` and opens the request.
 
 `meta.dedup_key` names one operation for five minutes: a repeat with the same
 arguments returns the saved answer, a repeat with other arguments is refused
@@ -246,7 +248,8 @@ Reload there. With **Allow multiple windows** in the module's settings
 window keeps its own authenticated frame, the module's frame tools are callable
 while any of them is ready, and each tool call is delivered to exactly one
 frame: the first that polls the inbox. A frame that closes before completing a
-call returns it to the other frames. Turning the setting off keeps the most
+call fails that call with `transport_error` (execution outcome is unknown) and
+does not re-dispatch it to another frame. Turning the setting off keeps the most
 recently opened frame and freezes the others.
 
 ## Theme and language context

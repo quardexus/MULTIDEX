@@ -25,8 +25,6 @@ const (
 	lmStudioStructuredMetadataTimeout = 15 * time.Second
 )
 
-// A provider is resolved for one immutable configuration/model. Its cache is
-// private to that instance, never a shared sink for concurrent completions.
 type lmStudioMetadataCache struct {
 	mu         sync.Mutex
 	value      LMStudioNativeMetadata
@@ -72,18 +70,18 @@ func (p *openAIProvider) lmStudioMetadataWithBudget(ctx context.Context, budget 
 		if err := probeCtx.Err(); err != nil {
 			return LMStudioNativeMetadata{}, time.Time{}, time.Time{}, lmStudioMetadataRequestFailure(probeCtx, err)
 		}
-		p.nativeMetadata.mu.Lock()
+		p.facts.nativeMetadata.mu.Lock()
 		// A failed short optional probe is not proof that the mandatory route is
 		// unsupported. A larger qualification may reread metadata, never replay
 		// inference or reuse expired positive evidence.
-		retryShortTimeout := errors.Is(p.nativeMetadata.failure, context.DeadlineExceeded) && budget > p.nativeMetadata.budget
-		if time.Now().Before(p.nativeMetadata.until) && !retryShortTimeout {
-			value, observed, until, err := p.nativeMetadata.value, p.nativeMetadata.observedAt, p.nativeMetadata.until, p.nativeMetadata.failure
-			p.nativeMetadata.mu.Unlock()
+		retryShortTimeout := errors.Is(p.facts.nativeMetadata.failure, context.DeadlineExceeded) && budget > p.facts.nativeMetadata.budget
+		if time.Now().Before(p.facts.nativeMetadata.until) && !retryShortTimeout {
+			value, observed, until, err := p.facts.nativeMetadata.value, p.facts.nativeMetadata.observedAt, p.facts.nativeMetadata.until, p.facts.nativeMetadata.failure
+			p.facts.nativeMetadata.mu.Unlock()
 			return value, observed, until, err
 		}
-		if inFlight := p.nativeMetadata.inFlight; inFlight != nil {
-			p.nativeMetadata.mu.Unlock()
+		if inFlight := p.facts.nativeMetadata.inFlight; inFlight != nil {
+			p.facts.nativeMetadata.mu.Unlock()
 			select {
 			case <-inFlight:
 				continue
@@ -92,8 +90,8 @@ func (p *openAIProvider) lmStudioMetadataWithBudget(ctx context.Context, budget 
 			}
 		}
 		inFlight := make(chan struct{})
-		p.nativeMetadata.inFlight = inFlight
-		p.nativeMetadata.mu.Unlock()
+		p.facts.nativeMetadata.inFlight = inFlight
+		p.facts.nativeMetadata.mu.Unlock()
 
 		value, probeErr := p.probeLMStudioMetadata(probeCtx, endpoint)
 		if err := probeCtx.Err(); err != nil {
@@ -105,15 +103,15 @@ func (p *openAIProvider) lmStudioMetadataWithBudget(ctx context.Context, budget 
 		}
 		observed := time.Now()
 		until := observed.Add(ttl)
-		p.nativeMetadata.mu.Lock()
+		p.facts.nativeMetadata.mu.Lock()
 		// Caller cancellation is not negative capability evidence for others.
 		if ctx.Err() == nil {
-			p.nativeMetadata.value, p.nativeMetadata.observedAt, p.nativeMetadata.until = value, observed, until
-			p.nativeMetadata.failure, p.nativeMetadata.budget = probeErr, budget
+			p.facts.nativeMetadata.value, p.facts.nativeMetadata.observedAt, p.facts.nativeMetadata.until = value, observed, until
+			p.facts.nativeMetadata.failure, p.facts.nativeMetadata.budget = probeErr, budget
 		}
-		p.nativeMetadata.inFlight = nil
+		p.facts.nativeMetadata.inFlight = nil
 		close(inFlight)
-		p.nativeMetadata.mu.Unlock()
+		p.facts.nativeMetadata.mu.Unlock()
 		if err := ctx.Err(); err != nil {
 			return LMStudioNativeMetadata{}, time.Time{}, time.Time{}, err
 		}

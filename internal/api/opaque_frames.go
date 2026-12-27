@@ -255,6 +255,7 @@ func setOpaqueResourceHeaders(w http.ResponseWriter, headers http.Header, rewrit
 	}
 	// These responses carry frame-private bytes and can be fetched by a module
 	// script/font loader whose serialized origin is null. Never allow cookies.
+	dropOriginWideHeaders(w.Header())
 	w.Header().Del("Content-Length")
 	w.Header().Del("ETag")
 	w.Header().Del("Set-Cookie")

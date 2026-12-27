@@ -143,8 +143,10 @@ func (a *callArchive) saveThinking(root *os.Root, session string) {
 	}
 	known.unsaved = false
 	c.mu.Unlock()
-	if raw, err := json.Marshal(saved); err == nil && len(raw) <= thinkingFileBytes {
-		_ = replaceArchiveState(root, thinkingFileName, raw)
+	if raw, err := json.Marshal(saved); err == nil && len(raw) <= thinkingFileBytes && replaceArchiveState(root, thinkingFileName, raw) != nil {
+		c.mu.Lock()
+		c.session(session).unsaved = true // the next save tries again
+		c.mu.Unlock()
 	}
 }
 

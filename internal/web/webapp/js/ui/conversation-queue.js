@@ -113,8 +113,7 @@ export function createConversationQueue({composer,api,t,onChange,onError,onEffor
         try{await refresh();}catch(refreshError){if(!disposed&&owner===session&&token===epoch)onError(refreshError.message||String(refreshError));}
         return;
       }
-      const key={steer_effort_unavailable:'agent.queue_steer_effort_unavailable',steer_route_mismatch:'agent.queue_steer_route_mismatch'}[error.code];
-      onError(key?t(key,error.message):error.message||String(error));
+      onError(error.code==='steer_route_mismatch'?t('agent.queue_steer_route_mismatch',error.message):error.message||String(error));
     }}
     finally{if(!disposed&&owner===session&&token===epoch){busy=false;render();onChange();}}
   }

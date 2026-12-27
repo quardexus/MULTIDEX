@@ -3,13 +3,19 @@
 package appbuild
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 )
+
+// plannedWork is where one target is built: outside the project, so that nothing
+// left there can enter the package.
+func plannedWork(a Artifact, execution PlanExecution, name string) (string, error) {
+	work := filepath.Join(plannedCacheRoot(a, execution), "work-"+name)
+	return work, os.MkdirAll(work, 0700)
+}
 
 func plannedCacheRoot(a Artifact, execution PlanExecution) string {
 	if execution.cacheRoot != "" {
@@ -21,7 +27,7 @@ func plannedCacheRoot(a Artifact, execution PlanExecution) string {
 // NuGet and several native build tools still use MAX_PATH on Windows. Keep
 // their disposable caches on local disk, independent of a long/UNC project
 // location, and remove only the exact directory this invocation created.
-func preparePlannedCache() (string, func() error, error) {
+func preparePlannedCache() (string, func(), error) {
 	parent := os.TempDir()
 	if runtime.GOOS == "windows" && (len(parent) > 100 || strings.HasPrefix(parent, `\\`)) {
 		var err error
@@ -37,15 +43,11 @@ func preparePlannedCache() (string, func() error, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	cleanup := func() error {
-		if filepath.Dir(root) != filepath.Clean(parent) || !strings.HasPrefix(filepath.Base(root), "mdx-build-") {
-			return fmt.Errorf("compiler cache escaped its owned directory")
-		}
-		return os.RemoveAll(root)
-	}
+	cleanup := func() { discardScratch(root) }
 	for _, name := range []string{"home", "temp", "npm", "pip", "cargo", "nuget", "go-build", "go-mod", "gopath"} {
 		if err = os.MkdirAll(filepath.Join(root, name), 0700); err != nil {
-			return "", nil, errors.Join(err, cleanup())
+			cleanup()
+			return "", nil, err
 		}
 	}
 	return root, cleanup, nil

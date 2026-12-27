@@ -53,8 +53,7 @@ func (s *Server) prepareAppCallTarget(ctx context.Context, target string, capabi
 // become ready by itself: its document failed, its credential lapsed while it
 // was hidden, or its app never registered the tool. It cannot see the calls
 // the host refuses meanwhile, so the shell is asked to replace the module's
-// frame. Without this, Agent Manager stayed unready for six hours
-// after a host restart, until someone opened it by hand.
+// frame.
 const (
 	frameReloadAfter    = 10 * time.Second
 	frameReloadInterval = 2 * time.Minute

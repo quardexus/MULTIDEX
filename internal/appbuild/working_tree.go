@@ -23,7 +23,7 @@ func (w *Workspace) workingDirectory(app string) (string, error) {
 		return "", err
 	}
 	dir := w.root
-	for _, part := range []string{"worktrees", app} {
+	for _, part := range []string{worktreesDirectory, app} {
 		dir = filepath.Join(dir, part)
 		if _, err := os.Lstat(dir); errors.Is(err, os.ErrNotExist) {
 			if err := w.mkdirAll(dir, 0700); err != nil {

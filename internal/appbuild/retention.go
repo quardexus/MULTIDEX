@@ -210,6 +210,13 @@ func (w *Workspace) peekRecord(ctx context.Context, ref string) (savedArtifact, 
 	return record, true
 }
 
+// Owners lists everybody who holds an artifact here.
+func (w *Workspace) Owners(ctx context.Context) (map[string]bool, error) {
+	owners := map[string]bool{}
+	err := w.eachRecord(ctx, func(record savedArtifact) { owners[record.Owner] = true })
+	return owners, err
+}
+
 // DiscardOwners removes every artifact and ref that one of owners holds, such
 // as those of a deleted conversation. Other owners' artifacts and the shared
 // source objects are not touched.

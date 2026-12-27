@@ -38,6 +38,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -50,8 +51,8 @@ import (
 )
 
 // Built-in engine defaults: Bonsai 27B with a context sized so the q4_0 KV
-// cache stays around ~3 GB (250k ctx measured 4.6 GB → 160k ≈ 3.0 GB). Both
-// offered weight builds (binary Q1_0 and Bonsai 2 PQ2) run with the same context.
+// cache stays around ~3 GB (250k ctx measured 4.6 GB → 160k ≈ 3.0 GB). All
+// three offered weight builds (Q1, 2.5 PQ2 and 2.5 PTQ1) run with the same context.
 // nBatch == nUbatch deliberately: the native reader only returns a decode
 // batch after all of it is ready. At the Q1 runtime's observed ~2 tok/s a
 // 64-token batch left the UI silent for roughly 30 seconds and then dumped
@@ -77,10 +78,6 @@ func (v hostedVariant) runtimeContextSize(configured int) int {
 		configured = hostedContextSize
 	}
 	return configured
-}
-
-func (v hostedVariant) runtimeMaxTokens(profile GenerationProfile) int {
-	return profileMaxTokens(profile, hostedMaxTokens, hostedMaxTokens)
 }
 
 func (v hostedVariant) loadParameters(manifestURL string, configuredContext int) map[string]interface{} {
@@ -308,7 +305,7 @@ var retiredHostedVariants = []hostedVariant{
 	{ID: "v2_pq2", ModelID: "27b_v2_pq2", Label: "Bonsai 2 27B PQ2"},
 }
 
-// replacedHostedVariants: a retired build's routes run on its replacement, its weights go once that is verified.
+// replacedHostedVariants: the routes of a retired build run on its replacement.
 var replacedHostedVariants = map[string]string{"v2_pq2": "v25_pq2"}
 
 // retiredVariantsFromManifest keeps the retired builds the engine dist still
@@ -386,7 +383,9 @@ type hostedResult struct {
 }
 
 type hostedPending struct {
+	method  string
 	resolve chan hostedOutcome
+	events  sync.Mutex // one event at a time reaches onEvent
 	onEvent func(event map[string]interface{})
 	epoch   uint64
 }
@@ -677,15 +676,8 @@ func (h *BuiltinHost) passEngineStartGate() error {
 	return nil
 }
 
-// NewBuiltinHost prepares (but does not start) a host for the given engine
-// dist directory. It fails when the directory does not look like a built
-// engine (worker bundle + wasm present).
-func NewBuiltinHost(engineDir string) (*BuiltinHost, error) {
-	return NewBuiltinHostFS(os.DirFS(engineDir), engineDir)
-}
-
-// NewBuiltinHostFS is NewBuiltinHost over any engine dist filesystem (a disk
-// directory or the dist embedded into the release binary).
+// NewBuiltinHostFS prepares, but does not start, a host for an engine: a dist on
+// disk or the one embedded into the release binary.
 func NewBuiltinHostFS(fsys fs.FS, src string) (*BuiltinHost, error) {
 	worker, err := findEngineWorkerFS(fsys, src)
 	if err != nil {
@@ -1109,13 +1101,6 @@ func (h *BuiltinHost) PageConnected() bool {
 	return h.connected
 }
 
-// ModelLoaded reports whether any variant is resident on the engine.
-func (h *BuiltinHost) ModelLoaded() bool {
-	h.loadMu.Lock()
-	defer h.loadMu.Unlock()
-	return h.active != "" && h.vstate[h.active] != nil && h.vstate[h.active].State == "loaded"
-}
-
 // VariantLoaded reports whether the given variant is the resident one.
 func (h *BuiltinHost) VariantLoaded(id string) bool {
 	v := h.variant(id)
@@ -1482,7 +1467,9 @@ func (h *BuiltinHost) dispatchEngineMessage(raw json.RawMessage, epoch uint64) {
 		if pending.onEvent != nil {
 			var event map[string]interface{}
 			if json.Unmarshal(raw, &event) == nil {
+				pending.events.Lock()
 				pending.onEvent(event)
+				pending.events.Unlock()
 			}
 		}
 	case "response":
@@ -1524,13 +1511,6 @@ func (h *BuiltinHost) failPendingEpoch(epoch uint64, err error) {
 	}
 }
 
-// sendAbort never silently loses Stop just because the browser command queue
-// is momentarily full. The common path stays non-blocking; the fallback waits
-// in its own goroutine until the SSE consumer catches up.
-func (h *BuiltinHost) sendAbort(targetRequestID, suffix string) {
-	h.sendAbortEpoch(targetRequestID, suffix, h.engineEpoch.Load())
-}
-
 func (h *BuiltinHost) sendAbortEpoch(targetRequestID, suffix string, epoch uint64) {
 	payload, _ := json.Marshal(map[string]interface{}{
 		"type": "request", "requestId": targetRequestID + suffix,
@@ -1552,14 +1532,20 @@ func (h *BuiltinHost) sendAbortEpoch(targetRequestID, suffix string, epoch uint6
 	}
 }
 
-// abortPending fails every in-flight engine request AND tells the worker to
-// abort the operations behind them. Unload uses it so a running generation
-// stops FIRST: the chat stream ends the moment the user confirms, and the
-// worker stops burning GPU between chunks instead of finishing the reply.
-func (h *BuiltinHost) abortPending(reason string) {
+// abortPending fails the in-flight engine requests, except those of the spared
+// methods, AND tells the worker to abort the operations behind them. Unload
+// uses it so a running generation stops FIRST: the chat stream ends the moment
+// the user confirms, and the worker stops burning GPU between chunks instead of
+// finishing the reply.
+func (h *BuiltinHost) abortPending(reason string, spared ...string) {
+	pendings := map[string]*hostedPending{}
 	h.mu.Lock()
-	pendings := h.pending
-	h.pending = map[string]*hostedPending{}
+	for id, p := range h.pending {
+		if !slices.Contains(spared, p.method) {
+			pendings[id] = p
+			delete(h.pending, id)
+		}
+	}
 	h.mu.Unlock()
 	for id, p := range pendings {
 		h.sendAbortEpoch(id, "-abort", p.epoch)
@@ -1575,9 +1561,8 @@ func (h *BuiltinHost) abortPending(reason string) {
 
 // markSlotDirty records that a generation on the resident slot was cancelled
 // mid-flight. The native runtime does not always trim the aborted tail out of
-// the slot's cache bookkeeping cleanly (observed live: the NEXT reply
-// continued the dead reasoning mid-word with its think-tag framing broken),
-// so the next generation resynchronizes with one full uncached prefill.
+// the slot's cache bookkeeping: the next reply would continue the dead one in
+// the middle of a word. One full uncached prefill resynchronizes it.
 func (h *BuiltinHost) markSlotDirty() {
 	h.mu.Lock()
 	h.slotDirty = true
@@ -2068,18 +2053,6 @@ func isHostedDownloadNetworkMessage(message string) bool {
 	return false
 }
 
-// requestRetryBusy is Request for mutable operations: the worker serializes
-// them, and short ENGINE_BUSY windows are normal right after a Stop (the
-// aborted generation is settling its current native poll) or an unload.
-// Instead of surfacing a scary transient error, wait a beat and retry until
-// the window passes.
-// Self-heal: a busy error naming an operation NOBODY awaits anymore is a
-// zombie — its abort got lost or its wllama promise wedged mid-poll — so it
-// gets re-aborted directly; otherwise the worker would stay busy forever.
-func (h *BuiltinHost) requestRetryBusy(ctx context.Context, patience time.Duration, method string, params map[string]interface{}, onEvent func(map[string]interface{})) (json.RawMessage, error) {
-	return h.requestRetryBusyForEpoch(ctx, patience, h.engineEpoch.Load(), method, params, onEvent)
-}
-
 func (h *BuiltinHost) clockNow() time.Time {
 	if h.now != nil {
 		return h.now()
@@ -2197,7 +2170,7 @@ func (h *BuiltinHost) requestForEpoch(ctx context.Context, epoch uint64, method 
 	}
 	h.seq++
 	requestID := fmt.Sprintf("mdx-%d-%d", time.Now().UnixNano(), h.seq)
-	pending := &hostedPending{resolve: make(chan hostedOutcome, 1), onEvent: onEvent, epoch: epoch}
+	pending := &hostedPending{method: method, resolve: make(chan hostedOutcome, 1), onEvent: onEvent, epoch: epoch}
 	h.pending[requestID] = pending
 	h.mu.Unlock()
 
@@ -2254,10 +2227,10 @@ func (h *BuiltinHost) startVariantForEpoch(variantID string, epoch uint64) {
 // queue behind adapter recovery, probes, or unloads. The one
 // exception is a blocked boot probe, where accepting the request owns the
 // bounded worker replacement needed to make any later cache read safe.
-func (h *BuiltinHost) StartCachedVariant(variantID string) (BuiltinCachedLoadAdmission, error) {
-	variantID, ok := h.ResolveExplicitVariantID(variantID)
+func (h *BuiltinHost) StartCachedVariant(requested string) (BuiltinCachedLoadAdmission, error) {
+	variantID, ok := h.ResolveExplicitVariantID(requested)
 	if !ok {
-		return BuiltinCachedLoadPending, fmt.Errorf("unknown built-in variant %q", variantID)
+		return BuiltinCachedLoadPending, fmt.Errorf("unknown built-in variant %q", requested)
 	}
 	if h.PageConnected() && h.VariantLoaded(variantID) {
 		return BuiltinCachedLoadLoaded, nil
@@ -2288,10 +2261,15 @@ func (h *BuiltinHost) MarkCachedVariantPending(variantID string) {
 	h.setRecoveryLocked(vs, "load", "running", 1, 0)
 }
 
+// CachedLoadPatience covers the check of another build on the disk, which reads
+// several gigabytes before the engine takes any load.
+const CachedLoadPatience = 8 * time.Minute
+
 // StartCachedVariantWhenConnected owns one bounded pending admission returned
-// by the HTTP endpoint. It waits through engine boot and short probe/unload or
-// recovery holds. A timeout only marks an otherwise-idle intent as failed; it
-// never overwrites an explicit download or another active flow.
+// by the HTTP endpoint. It waits through engine boot, the checks of the builds
+// on the disk and short unload or recovery holds. A timeout only marks an
+// otherwise-idle intent as failed; it never overwrites an explicit download or
+// another active flow.
 func (h *BuiltinHost) StartCachedVariantWhenConnected(variantID string, timeout time.Duration) {
 	stopGen := h.stopGen.Load()
 	deadline := time.Now().Add(timeout)
@@ -2408,7 +2386,7 @@ func (h *BuiltinHost) retryStartVariantWhenFree(variantID string) {
 }
 
 func (h *BuiltinHost) retryStartVariantWhenFreeEpoch(variantID string, epoch uint64) {
-	deadline := time.Now().Add(8 * time.Minute) // beyond both sequential cache probes
+	deadline := time.Now().Add(CachedLoadPatience)
 	for time.Now().Before(deadline) {
 		if !h.epochCurrent(epoch) {
 			return
@@ -2597,12 +2575,6 @@ func (h *BuiltinHost) applyProgress(variantID string, event map[string]interface
 	}
 }
 
-// probeVariantCache checks whether a freshly connected engine already has v's
-// shards cached from an earlier run, without downloading anything: passing
-// cacheOnly means a cache miss returns fromCache:false instead of falling
-// through to a real fetch, since this runs automatically for every variant on
-// every page connect — a normal download must never start on its own just
-// because the user never touched that variant.
 func (h *BuiltinHost) startBootProbeBatchWhenReady(epoch uint64) {
 	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
@@ -2725,13 +2697,19 @@ func (h *BuiltinHost) startBootProbeBatch(epoch uint64) {
 	}()
 }
 
+// probeVariantCache checks whether a freshly connected engine already has v's
+// shards cached from an earlier run, without downloading anything: passing
+// cacheOnly means a cache miss returns fromCache:false instead of falling
+// through to a real fetch, since this runs automatically for every variant on
+// every page connect — a normal download must never start on its own just
+// because the user never touched that variant.
 func (h *BuiltinHost) probeVariantCache(v hostedVariant, epoch uint64) (settled bool) {
 	h.loadMu.Lock()
 	vs := h.vstate[v.ID]
 	// A real flow (h.busy) always wins outright — never compete with it. Its
 	// own guard lives in h.probing, separate from h.busy, so a StartVariant
 	// call that arrives while this runs can tell the difference: it must wait
-	// out a probe and retry (see retryStartVariantAfterProbe), never silently
+	// out a probe and retry (see retryStartVariantWhenFree), never silently
 	// no-op the way it correctly does against another real flow.
 	if h.probeEpoch != epoch || vs == nil || h.busy[v.ID] || vs.State != "idle" {
 		h.loadMu.Unlock()
@@ -2741,7 +2719,7 @@ func (h *BuiltinHost) probeVariantCache(v hostedVariant, epoch uint64) (settled 
 	h.loadMu.Unlock()
 
 	// Generous timeout: a cache hit still SHA256-verifies every cached shard
-	// (several GB for either build) before answering, same cost the download
+	// (several GB) before answering, same cost the download
 	// flow already pays on a cache-hit click; this just runs in the background.
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
@@ -2913,7 +2891,7 @@ func (h *BuiltinHost) unloadVariant(expected string) {
 	// pending request resolves with a clear error right now, and the worker
 	// receives an abort so it quits between chunks instead of finishing the
 	// reply it was asked to forget.
-	h.abortPending("Generation stopped: the model is being unloaded")
+	h.abortPending("Generation stopped: the model is being unloaded", "downloadModel")
 	go func() {
 		defer func() {
 			h.loadMu.Lock()
@@ -3733,6 +3711,7 @@ func (h *BuiltinHost) runVariantFlow(v hostedVariant, needDownload, cacheOnly bo
 		return
 	}
 	if h.adapterRecovery != nil && h.adapterRecovery.variantID != v.ID {
+		h.vstate[v.ID].Recovery = nil
 		h.loadMu.Unlock()
 		if cacheOnly {
 			h.setVariantError(v.ID, &hostedEngineError{
@@ -3743,6 +3722,7 @@ func (h *BuiltinHost) runVariantFlow(v hostedVariant, needDownload, cacheOnly bo
 		return
 	}
 	if h.active != "" && h.active != v.ID && h.vstate[h.active] != nil && h.vstate[h.active].State == "loading" {
+		h.vstate[v.ID].Recovery = nil // downloaded, and nothing runs for it any more
 		h.loadMu.Unlock()
 		if cacheOnly {
 			h.setVariantError(v.ID, &hostedEngineError{
@@ -4160,6 +4140,12 @@ func (h *BuiltinHost) StartEngineWindow() error {
 	return h.spawnEngineWindowLocked(url, epoch)
 }
 
+func engineHostCommand(exe, pageURL, boot string) *exec.Cmd {
+	cmd := exec.Command(exe, engineprofile.HostFlag, pageURL)
+	cmd.Env = append(os.Environ(), engineprofile.LifetimePipeEnv+"=1", engineprofile.BootEnv+"="+boot)
+	return cmd
+}
+
 func (h *BuiltinHost) spawnEngineWindowLocked(url string, epoch uint64) (spawnErr error) {
 	defer func() {
 		h.mu.Lock()
@@ -4174,7 +4160,7 @@ func (h *BuiltinHost) spawnEngineWindowLocked(url string, epoch uint64) (spawnEr
 			return
 		}
 	}()
-	windowURL := fmt.Sprintf("%s/?boot=%s&epoch=%d", url, h.bootID, epoch)
+	windowURL := fmt.Sprintf("%s/?epoch=%d", url, epoch)
 	mode := h.engineFallbackMode.Load()
 	pageMode := engineFallbackModeName(mode)
 	if mode == engineFallbackAuto {
@@ -4189,14 +4175,13 @@ func (h *BuiltinHost) spawnEngineWindowLocked(url string, epoch uint64) (spawnEr
 	var cmd *exec.Cmd
 	requireIsolatedProfile := false
 	if h.engineCommand != nil {
-		cmd = h.engineCommand(windowURL)
+		cmd = h.engineCommand(engineprofile.PageURL(windowURL, h.bootID))
 	} else {
 		exe, err := os.Executable()
 		if err != nil {
 			return err
 		}
-		cmd = exec.Command(exe, engineprofile.HostFlag, windowURL)
-		cmd.Env = append(os.Environ(), engineprofile.LifetimePipeEnv+"=1")
+		cmd = engineHostCommand(exe, windowURL, h.bootID)
 		requireIsolatedProfile = true
 	}
 	if err := configureEngineWindowProc(cmd, requireIsolatedProfile); err != nil {
@@ -4298,8 +4283,6 @@ func (h *BuiltinHost) DebugSetForceF32(enabled bool) {
 	}
 	h.DebugSetEngineFallbackMode("auto")
 }
-
-func (h *BuiltinHost) DebugForceF32() bool { return h.debugForceF32.Load() }
 
 func (h *BuiltinHost) DebugSetEngineFallbackMode(mode string) bool {
 	var value int32
@@ -4844,8 +4827,24 @@ const hello = async (reassert) => {
 
 const info = await (await fetch('/engine/info' + q)).json();
 const worker = new Worker(info.worker, { type: 'module', name: 'bonsai-browser-engine' });
-worker.onmessage = (e) => { post({ message: e.data }); };
-worker.onerror = (e) => { say('worker error: ' + (e.message || 'unknown')); };
+// One message after another, or two tokens could change places on the way.
+let relay = Promise.resolve();
+const tell = (message) => { relay = relay.then(() => post({ message })); };
+// A worker that fails before its first word never answers anything.
+const asked = new Set();
+let alive = false, broken = '';
+const refuse = (requestId) => tell({ type: 'response', requestId, ok: false, error: { code: 'ENGINE_ERROR', message: broken } });
+worker.onmessage = (e) => {
+  alive = true;
+  if (e.data?.type === 'response') asked.delete(e.data.requestId);
+  tell(e.data);
+};
+worker.onerror = (e) => {
+  say('worker error: ' + (e.message || 'unknown'));
+  if (alive) return;
+  broken = 'The engine could not start: ' + (e.message || 'unknown worker error');
+  asked.forEach(refuse); asked.clear();
+};
 
 if (await hello()) {
   say(navigator.gpu ? 'engine relay online (WebGPU available)' : 'engine relay online — WebGPU is NOT available in this WebView');
@@ -4906,7 +4905,8 @@ events.onmessage = (e) => {
     const cmd = JSON.parse(e.data);
     if (cmd.kind === 'engine' && cmd.payload) {
       if (cmd.payload.method === 'pruneOpfsCache') void pruneOpfsCache(cmd.payload);
-      else worker.postMessage(cmd.payload);
+      else if (broken) refuse(cmd.payload.requestId);
+      else { asked.add(cmd.payload.requestId); worker.postMessage(cmd.payload); }
     }
     // Crash recovery: a fresh page brings a fresh worker + wasm runtime.
     else if (cmd.kind === 'reload') location.reload();
@@ -5124,7 +5124,7 @@ func (p *hostedChatProvider) StreamCompletion(ctx context.Context, system string
 }
 
 func (p *hostedChatProvider) capacityForProfile(profile GenerationProfile) *CallCapacity {
-	capacity := &CallCapacity{OutputCap: &TokenFact{Tokens: int64(p.variant.runtimeMaxTokens(profile)), Precision: "configured", Relation: "exact", Source: "bonsai.generate.maxTokens"}}
+	capacity := &CallCapacity{OutputCap: &TokenFact{Tokens: int64(hostedMaxTokens), Precision: "configured", Relation: "exact", Source: "bonsai.generate.maxTokens"}}
 	epoch := p.host.engineEpoch.Load()
 	p.host.mu.Lock()
 	ready := p.host.connected && p.host.connectedEpoch == epoch && p.host.helloEpoch == epoch
@@ -5197,24 +5197,19 @@ func (p *hostedChatProvider) generateOnPage(ctx context.Context, system string, 
 	}
 	// Prompt caching is on for the normal flow (the transcript resends the
 	// same system+history prefix, so each turn only prefills the NEW
-	// message) — EXCEPT the first generation after a cancelled one. A cancel
-	// leaves the slot's cache bookkeeping out of sync with the aborted tail
-	// (observed live: the next reply continued the dead reasoning MID-WORD,
-	// never opened its own think block, and streamed everything — plus a
-	// literal </think> — as visible text). One full uncached prefill wipes
-	// that poison; every following turn is cached again.
+	// message), except the first generation after a cancelled one (see
+	// markSlotDirty).
 	slotDirtyConsumed := p.host.consumeSlotDirty()
 	if slotDirtyConsumed {
 		log.Printf("builtin generate: clean prefill (previous generation was cancelled mid-flight)")
 	}
 	temperature, topP, topK, seed := profileSamplingForProvider(p.samplingProviderID(), profile)
-	baseProfile, _ := splitGenerationProfile(profile)
 	if seed == 0 {
 		seed = time.Now().UnixNano() % 2_147_483_647
 	}
 	params := map[string]interface{}{
 		"messages":    engineMsgs,
-		"maxTokens":   p.variant.runtimeMaxTokens(profile),
+		"maxTokens":   hostedMaxTokens,
 		"temperature": temperature,
 		"topP":        topP,
 		"topK":        topK,
@@ -5295,8 +5290,7 @@ func (p *hostedChatProvider) generateOnPage(ctx context.Context, system string, 
 			// spoiler); toward the reply it is forwarded as an EMPTY delta so
 			// the orchestrator counts it for throughput and flips the status
 			// off "prefill" — without leaking the thinking text into the
-			// reply. Skipping it entirely (the old behavior) left the UI
-			// stuck at "prefill 0%" for the whole silent reasoning stretch.
+			// reply.
 			if reasoning, _ := event["reasoningDelta"].(string); reasoning != "" && structured == nil {
 				p.reportReasoning(reasoning)
 				if onDelta != nil {
@@ -5338,6 +5332,7 @@ func (p *hostedChatProvider) generateOnPage(ctx context.Context, system string, 
 		return nil
 	}}
 	raw, err := p.host.requestRetryBusyGuarded(dispatchContext(), 120*time.Second, requestEpoch, "generate", params, handler, generateGuard)
+	reloading := false
 
 	// Reset is reserved for the ONE case a wait cannot fix: the native
 	// runtime actually crashed ((ABORT)/device loss) — the engine is dead,
@@ -5354,14 +5349,16 @@ func (p *hostedChatProvider) generateOnPage(ctx context.Context, system string, 
 			log.Printf("builtin engine: automatic replay suppressed after generation work")
 		}
 		recovery := p.host.recoverAfterCrash(p.variant.ID, err, requestEpoch)
-		if p.host.autoRecoverGenerate && <-recovery == nil {
+		if p.host.autoRecoverGenerate {
+			select {
+			case failure := <-recovery:
+				reloading = failure == nil
+			case <-ctx.Done():
+			}
+		}
+		if reloading {
 			go p.host.retryStartVariantWhenFree(p.variant.ID)
-			// The final metadata-only transaction promises exactly one model
-			// generation. Recover the crashed worker and reload the model for a
-			// future turn, but never hide a second generate behind this call.
-			// Prefix-state recovery fails before any output generation begins;
-			// even a metadata-only call still owes its one clean generation.
-			if !replayBlocked && (baseProfile != ProfileMetaRepair || failureCategory == "prefix_state_invalid") && p.waitLoaded(ctx, 8*time.Minute) {
+			if !replayBlocked && p.waitLoaded(ctx, 8*time.Minute) {
 				// The retry re-streams the reply from scratch; drop whatever
 				// partial text the crashed attempt accumulated, or the stored
 				// reply would contain it twice. (The chat bubble self-heals:
@@ -5403,10 +5400,10 @@ func (p *hostedChatProvider) generateOnPage(ctx context.Context, system string, 
 			return CompletionResult{Text: text.String()}, err
 		}
 		if isFatalHostedError(err) {
-			if replayBlocked && p.host.autoRecoverGenerate {
+			if replayBlocked && reloading {
 				return CompletionResult{Text: text.String()}, fmt.Errorf("%v — the model is reloading; this request was not repeated automatically because prompt evaluation or generation had already started; retry when the model is ready", err)
 			}
-			if p.host.autoRecoverGenerate {
+			if reloading {
 				return CompletionResult{Text: text.String()}, fmt.Errorf("%v — the engine was reset and the model is reloading; resend your message in a moment", err)
 			}
 			return CompletionResult{Text: text.String()}, fmt.Errorf("%v — the engine was reset; press \"Load model\" to reload it", err)

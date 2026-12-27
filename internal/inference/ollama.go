@@ -75,6 +75,8 @@ type ollamaChatChunk struct {
 		Role     string `json:"role"`
 		Content  string `json:"content"`
 		Thinking string `json:"thinking"`
+		// Ollama parses the call syntax of some models itself.
+		ToolCalls []openAIToolCallDelta `json:"tool_calls"`
 	} `json:"message"`
 	Done                  bool   `json:"done"`
 	DoneReason            string `json:"done_reason"`
@@ -177,7 +179,7 @@ func (p *ollamaProvider) streamCompletionProfile(ctx context.Context, system str
 	if seed == 0 {
 		seed = -1
 	}
-	maxTokens := profileMaxTokens(profile, p.cfg.MaxTokens, 0)
+	maxTokens := max(p.cfg.MaxTokens, 0)
 	// A local tool-protocol call answers inside the reply envelope (ollama_envelope.go).
 	envelope, envelopeSchema := p.ollamaReplyEnvelope(ctx, structured)
 	if envelope {
@@ -263,6 +265,7 @@ func (p *ollamaProvider) streamCompletionProfile(ctx context.Context, system str
 		return full.String()
 	}
 	reportedModel := ""
+	var native nativeToolCalls
 	var terminal ollamaChatChunk
 	done := false
 	completionTokens := 0
@@ -322,6 +325,12 @@ func (p *ollamaProvider) streamCompletionProfile(ctx context.Context, system str
 				onDelta(chunk.Message.Content)
 			}
 		}
+		for _, call := range chunk.Message.ToolCalls {
+			reportDeltaProgress(native.add(nil, call.Function))
+			if onDelta != nil {
+				onDelta("")
+			}
+		}
 		if chunk.Done {
 			terminal = chunk
 			done = true
@@ -344,7 +353,8 @@ func (p *ollamaProvider) streamCompletionProfile(ctx context.Context, system str
 	if envelope {
 		text, _ = unwrapOllamaReplyEnvelope(text)
 	}
-	return CompletionResult{ReportedModel: reportedModel, Text: text, FinishReason: terminal.DoneReason, Usage: usage}, nil
+	text, one := native.withText(text)
+	return CompletionResult{ReportedModel: reportedModel, Text: text, FinishReason: terminal.DoneReason, Usage: usage, NativeCall: one}, nil
 }
 
 func (chunk ollamaChatChunk) completionUsage() *CompletionUsage {
@@ -414,9 +424,9 @@ func ollamaDurationRate(tokens, durationNS *int64) float64 {
 	return float64(*tokens) / (float64(*durationNS) / float64(time.Second))
 }
 
-// canonicalOllamaWire matches the benchmarked native wire exactly: trusted
-// system text is folded into the first user turn, separated by one stable
-// marker. History cannot smuggle additional system authority; only assistant
+// canonicalOllamaWire folds the trusted system text into the first user turn,
+// separated by one stable marker: small local models follow it best there.
+// History cannot smuggle additional system authority; only assistant
 // survives as assistant and every other role is ordinary user context.
 func canonicalOllamaWire(system string, msgs []Message) []ollamaWireMessage {
 	history := make([]ollamaWireMessage, 0, len(msgs)+1)

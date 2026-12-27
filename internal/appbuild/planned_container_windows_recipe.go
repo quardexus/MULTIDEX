@@ -17,7 +17,7 @@ func windowsContainerFamily(osVersion string) (string, error) {
 	if family := stackmanager.WindowsContainerFamily(osVersion); family != "" {
 		return family, nil
 	}
-	return "", fmt.Errorf("Windows container recipes require a verified Server2022(20348) or Server2025(26100) engine kernel")
+	return "", fmt.Errorf("Windows container recipes require a verified Server 2022 (20348) or Server 2025 (26100) engine kernel")
 }
 
 func windowsContainerRecipe(ctx context.Context, a Artifact, e PlanExecution, entry, root string, r containerRecipe) (containerRecipe, error) {
@@ -47,7 +47,7 @@ func windowsContainerRecipe(ctx context.Context, a Artifact, e PlanExecution, en
 		if _, ok := fileByPath(a, "requirements.lock"); ok {
 			b.WriteString(dockerJSON("RUN", "python", "-I", "-m", "pip", "--isolated", "install", "--require-hashes", "--only-binary=:all:", "--no-compile", "--target", "_vendor", "-r", "requirements.lock"))
 		}
-		b.WriteString(dockerJSON("RUN", "python", "-I", "-c", "import pathlib,py_compile,tempfile; [py_compile.compile(str(p),cfile=tempfile.mktemp(suffix='.pyc'),doraise=True) for p in pathlib.Path('.').rglob('*.py')]"))
+		b.WriteString(dockerJSON("RUN", "python", "-I", "-c", "import pathlib,py_compile,tempfile; [py_compile.compile(str(p),cfile=tempfile.mktemp(suffix='.pyc'),doraise=True) for p in pathlib.Path('.').rglob('*.py') if p.parts[0]!='_vendor']"))
 		cmd = []string{"python", "-I", entry}
 	case "go":
 		b.WriteString("ENV CGO_ENABLED=0 GOTOOLCHAIN=local\n")
@@ -55,9 +55,9 @@ func windowsContainerRecipe(ctx context.Context, a Artifact, e PlanExecution, en
 		if arg != "." && !strings.HasPrefix(arg, "./") {
 			arg = "./" + arg
 		}
-		b.WriteString(dockerJSON("RUN", "go", "build", "-mod=readonly", "-trimpath", "-o", "C:/out/app.exe", arg))
+		b.WriteString(dockerJSON("RUN", "go", "build", "-mod=mod", "-trimpath", "-o", "C:/out/"+containerProgram+".exe", arg))
 		publish = "C:/out"
-		cmd = []string{"C:/app/app.exe"}
+		cmd = []string{"C:/app/" + containerProgram + ".exe"}
 	case "jvm":
 		main, files, javaErr := containerJavaMain(ctx, a, entry)
 		if javaErr != nil {

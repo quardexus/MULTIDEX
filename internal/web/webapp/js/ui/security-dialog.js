@@ -106,7 +106,7 @@ export function createSecurityDialog({className = '', title, opener = null, onCa
     },
   };
   const dismiss = () => handle.cancel();
-  dialog.addEventListener('cancel', event => { event.preventDefault(); handle.cancel(); });
+  dialog.addEventListener('cancel', event => { if (event.target !== dialog) return; event.preventDefault(); handle.cancel(); });
   dialog.addEventListener('close', () => { if (!closed) handle.close(); });
   dialog.addEventListener('keydown', event => {
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); handle.cancel(); return; }

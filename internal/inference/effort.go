@@ -174,20 +174,6 @@ func (p *openAIProvider) applyEffort(payload map[string]interface{}) {
 	case "openai", "gemini":
 		payload["reasoning_effort"] = p.effort
 	}
-	if openAIEffortDialect(p.cfg.BaseURL) == "openai" {
-		if cap, exists := payload["max_tokens"]; exists {
-			payload["max_completion_tokens"] = cap
-			delete(payload, "max_tokens")
-		}
-		// Only documented reasoning-model families disallow these profile
-		// presets. Other models/dialects keep their existing sampling settings.
-		model := p.cfg.Model
-		if p.effort != "none" && (strings.HasPrefix(model, "gpt-5") || strings.HasPrefix(model, "gpt-6") || modelFamily(model, "o1") || modelFamily(model, "o3") || modelFamily(model, "o4")) {
-			delete(payload, "temperature")
-			delete(payload, "top_p")
-			delete(payload, "seed")
-		}
-	}
 }
 
 func modelFamily(model, family string) bool {

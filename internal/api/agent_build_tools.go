@@ -384,6 +384,11 @@ func (s *Server) agentAppsPrepare(ctx context.Context, workspace *appbuild.Works
 	if stage {
 		capability = "apps.stage"
 	}
+	if execution != nil && !stage && strings.HasPrefix(scope.SessionID, "mcp/") && mcpBuildRunsProjectCode(execution.Spec) {
+		if denied := s.requireMCPPermission("install"); denied != nil {
+			return agent.ToolReceipt{Error: denied}
+		}
+	}
 	if err = commit(agent.ToolIntent{CallID: ref, App: input.App, Capability: capability, Args: intentArgs, Contract: contract}); err != nil {
 		return agentToolFailure("journal_failed", err.Error())
 	}

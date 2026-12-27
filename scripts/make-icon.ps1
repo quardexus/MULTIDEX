@@ -1,4 +1,4 @@
-# ══════════════════════════════════════════════════════════════════════════════
+﻿# ══════════════════════════════════════════════════════════════════════════════
 #  QUARDEXUS — MDX app icon generator ─────────────────────────────────────────
 #  Renders the "MDX" lettermark exactly as the collapsed sidebar draws it
 #  (assets/style.css: .sidebar.side-compact .brand-title--short) and emits the
@@ -381,8 +381,14 @@ $bw.Dispose(); $ico.Dispose()
 Write-Host ("  -> {0} ({1} bytes, {2} sizes)" -f $icoOut, (Get-Item $icoOut).Length, $sizes.Count)
 
 # ── webapp favicons (the webview tab/window mark) ─────────────────────────────
+$icon180Bmp = New-MarkBitmap 180
+$icon180Ms = New-Object System.IO.MemoryStream
+$icon180Bmp.Save($icon180Ms, [System.Drawing.Imaging.ImageFormat]::Png)
+$icon180Bytes = $icon180Ms.ToArray()
+$icon180Ms.Dispose()
+$icon180Bmp.Dispose()
 [System.IO.File]::WriteAllBytes((Join-Path $webAssets 'icon-32.png'),  $pngs[32])
-[System.IO.File]::WriteAllBytes((Join-Path $webAssets 'icon-180.png'), $pngs[128])
+[System.IO.File]::WriteAllBytes((Join-Path $webAssets 'icon-180.png'), $icon180Bytes)
 [System.IO.File]::WriteAllBytes((Join-Path $webAssets 'icon-256.png'), $pngs[256])
 Write-Host '  -> assets/icon-32.png, icon-180.png, icon-256.png'
 

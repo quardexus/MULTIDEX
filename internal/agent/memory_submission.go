@@ -226,13 +226,7 @@ func (s *Service) StartMemorySubmission(ctx context.Context, owner AgentOwner, s
 		return MemoryOperationView{}, &Error{Code: "storage", Detail: composerError}
 	}
 	s.memory.retainOperationsIfDueLocked(time.Now().UTC())
-	active := 0
-	for _, old := range s.memory.operations {
-		if !memoryOperationTerminal(old.View.State) {
-			active++
-		}
-	}
-	if active >= maxActiveMemoryOperations {
+	if s.memory.activeForOwnerLocked(sessionID) >= maxActiveMemoryOperations {
 		return MemoryOperationView{}, &Error{Code: "busy", Detail: "memory operation queue is full"}
 	}
 	store, err := s.memory.storeForSessionLocked(sessionID)

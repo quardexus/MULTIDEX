@@ -119,10 +119,3 @@ func (g *hostedGenerationGate) handOff() {
 	g.waiters = g.waiters[1:]
 	close(next)
 }
-
-// queued reports how many callers wait behind the current holder.
-func (g *hostedGenerationGate) queued() int {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	return len(g.waiters)
-}

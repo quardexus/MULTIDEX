@@ -177,7 +177,7 @@ func (s *Server) plexusApplication(principal string) (name string, through bool)
 	if owner == agent.MainAgentOwner() {
 		return "", false
 	}
-	return owner.ID, true
+	return namespaceApp(owner.ID), true
 }
 
 // plexusReach refuses what nobody may reach through another device: the inner
@@ -521,8 +521,6 @@ func (s *Server) plexusPicture(node *plexus.Node, contour string) appbus.CallRes
 	return appbus.CallResponse{OK: true, Result: map[string]any{"contours": out}}
 }
 
-// plexusRule joins what the owner allows for this kind of work with what the
-// task asks for; the stricter of the two wins.
 // plexusLimits are the models this device lets such work use.
 func (s *Server) plexusLimits(kind string) plexus.Rule {
 	choice := s.plexus.chooses()
@@ -533,6 +531,8 @@ func (s *Server) plexusLimits(kind string) plexus.Rule {
 	return plexus.Rule{Where: limits.Where, Private: limits.Private, Free: limits.Free, Models: limits.Models}
 }
 
+// plexusRule joins what the owner allows for this kind of work with what the
+// task asks for; the stricter of the two wins.
 func (s *Server) plexusRule(kind string, asked plexus.Rule) plexus.Rule {
 	allowed := s.plexusLimits(kind)
 	rule := plexus.Rule{Where: asked.Where, Private: asked.Private || allowed.Private, Free: asked.Free || allowed.Free, Models: asked.Models}

@@ -64,7 +64,7 @@ func (s *Server) handleAgentFileUpload(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, "upload must contain exactly one file", http.StatusBadRequest)
 		return
 	}
-	if app != "" && !s.instanceCredentialCurrent(w, r, agent.AgentOwner{Kind: "app", ID: app}, token) {
+	if app != "" && !s.instanceCredentialCurrent(w, r, s.appAgentOwner(app), token) {
 		return
 	}
 	file, err := s.conversations.AttachFile(r.Context(), r.PathValue("id"), name, part.Header.Get("Content-Type"), bytes.NewReader(data))

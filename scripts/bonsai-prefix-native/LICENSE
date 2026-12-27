@@ -3,10 +3,10 @@ MIT License
 Copyright (c) 2026 Quardexus
 
 The patches in this directory target upstream MIT-licensed sources from:
-- ggml-org/llama.cpp (MIT License)
-- ngxson/wllama (MIT License)
-- PrismML-Eng/llama.cpp (MIT License)
-- PrismML-Eng/Bonsai-demo (MIT License)
+- ggml-org/llama.cpp — Copyright (c) 2023-2024 The ggml authors (MIT License)
+- ngxson/wllama — Copyright (c) 2024 Xuan-Son Nguyen (MIT License)
+- PrismML-Eng/llama.cpp & PrismML-Eng/Bonsai-demo — Copyright (c) PrismML-Eng contributors (MIT License)
+- Google Dawn / emdawnwebgpu — Copyright (c) The Dawn Authors (BSD-3-Clause License)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

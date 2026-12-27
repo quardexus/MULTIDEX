@@ -371,18 +371,6 @@ revision/provenance checks. A failed provider job reports its bounded original
 failure rather than being described as an invalid memory proposal. No failed or
 partial response commits notes.
 
-`TestLiveCodexMemoryStructuredSchemas` is an opt-in acceptance probe using only
-synthetic selection, create, patch and recall data in fresh isolated Codex
-contexts. Set `MULTIDEX_LIVE_CODEX_MEMORY_SCHEMA=1` and an explicit
-`MULTIDEX_LIVE_CODEX_MODEL` to run it; it does not access the user's conversation
-or memory store. Normal tests use local fixtures and do not call the provider.
-`TestLiveOtherCLIMemoryStructuredSchemas` applies the same four synthetic cases
-to Claude and Antigravity using their canonical schemas. It requires
-`MULTIDEX_LIVE_CLI_MEMORY_SCHEMA=1`, `MULTIDEX_LIVE_CLAUDE_MODEL` and
-`MULTIDEX_LIVE_AGY_MODEL`. Provider errors, malformed/off-schema output, absent
-terminal results, failing exit/cleanup and cancellation after output are also
-covered by local CLI fixtures for all three adapters.
-
 For a native resume, only the new turn is appended. The Smart Memory
 announcement is a mutable host fact: turning memory on or off preserves the
 native session ID and its stable system root. Existing roots are migrated only
@@ -464,8 +452,8 @@ Under the default `multistor/agent-conversations` root:
 - `smart-memory-runtime-v1/operations` contains operation records and receipts.
 - `<chat-id>/working-history/journal.json` is the working-history journal of
   that chat.
-- Worker conversations and their `calls/*.jsonl` archives preserve the actual
-  model input and output for diagnosis.
+- Conversations of memory workers and their `calls/*.jsonl` archives, with the
+  actual model input and output, are kept only while the debug port is open.
 
 The internal store reads legacy `mdx-agent-memory-state/1` generations unchanged.
 New commits use `mdx-agent-memory-state/2`: changing notes writes a self-contained
@@ -475,14 +463,21 @@ References are one hop, checksum-bound and validated against published receipts
 and complete note metadata. Chains, cycles, corrupt references and unpublished
 snapshots are rejected. The active pointer atomically publishes notes, dialog
 state and receipts together; a failed publication leaves the prior generation
-usable. Old note refs and provenance keep their exact revisions. Generations
+usable. Old note refs and provenance keep their exact revisions. A note whose
+file is missing or was edited outside Multidex is reported by name when it is
+read and left out of a search; it never stops the other notes. Generations
 that hold note revisions, the published one and those an unfinished operation
 needs are kept; other generation directories, including ones left by an
 interrupted commit, are removed in the background.
 
-This is a forward store-format upgrade on the first new commit, not an eager
-rewrite on startup. An older Multidex release that only reads state/1 cannot open
-an active state/2 store. Rolling the application binary back therefore requires
+A store with more than 256 notes or 4 MB of them, one that was regrouped and one
+with a damaged note go on in `mdx-agent-memory-state/3`: a commit writes only the
+notes it changes, and every other note stays in the generation that wrote it.
+
+These are forward store-format upgrades on a new commit, not an eager rewrite on
+startup. An older Multidex release cannot open an active store of a newer format:
+one that reads state/1 does not open state/2, and one that reads state/2 does not
+open state/3. Rolling the application binary back therefore requires
 restoring its pre-upgrade memory store backup as well; do not delete or rewrite
 older generations to attempt a downgrade. The public memory API and note token
 formats remain unchanged.

@@ -9,6 +9,7 @@ package inference
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -26,14 +27,12 @@ type openAIProvider struct {
 	cfg    ProviderConfig
 	effort string
 
-	reasoningMu    sync.Mutex
-	reasoning      func(string)
-	progressMu     sync.RWMutex
-	progress       func(GenerationProgress)
-	compatMu       sync.RWMutex
-	systemAsUser   bool
-	nativeMetadata lmStudioMetadataCache
-	imageMetadata  effortMetadataCache
+	reasoningMu   sync.Mutex
+	reasoning     func(string)
+	progressMu    sync.RWMutex
+	progress      func(GenerationProgress)
+	facts         *openAIServerFacts
+	imageMetadata effortMetadataCache
 }
 
 type openAIWireMessage struct {
@@ -42,7 +41,9 @@ type openAIWireMessage struct {
 	Parts   []openAIContentPart `json:"-"`
 }
 
-func newOpenAIProvider(cfg ProviderConfig) *openAIProvider { return &openAIProvider{cfg: cfg} }
+func newOpenAIProvider(cfg ProviderConfig) *openAIProvider {
+	return &openAIProvider{cfg: cfg, facts: &openAIServerFacts{}}
+}
 
 func (p *openAIProvider) Label() string        { return p.cfg.Name }
 func (p *openAIProvider) progressMode() string { return "estimated" }
@@ -139,8 +140,8 @@ func (p *openAIProvider) streamCompletionProfile(ctx context.Context, system str
 	if profile != ProfileChat || p.getDispatchSink() != nil || structured != nil || len(attachments) != 0 {
 		metadata, metadataObservedAt, metadataUntil = p.lmStudioMetadata(ctx)
 	}
-	post := func(systemAsUser bool) (*http.Response, error) {
-		messages := canonicalOpenAIWire(system, msgs, systemAsUser)
+	post := func(shape openAIWireShape) (*http.Response, error) {
+		messages := canonicalOpenAIWire(system, msgs, shape.systemAsUser)
 		if err := prepareOpenAIImages(ctx, messages); err != nil {
 			return nil, err
 		}
@@ -177,7 +178,7 @@ func (p *openAIProvider) streamCompletionProfile(ctx context.Context, system str
 		if seed != 0 {
 			payload["seed"] = seed
 		}
-		maxTokens := lmStudioCallMaxTokens(profileMaxTokens(profile, p.cfg.MaxTokens, 0), contextCheck)
+		maxTokens := lmStudioCallMaxTokens(max(p.cfg.MaxTokens, 0), contextCheck)
 		if maxTokens > 0 {
 			payload["max_tokens"] = maxTokens
 		}
@@ -190,6 +191,8 @@ func (p *openAIProvider) streamCompletionProfile(ctx context.Context, system str
 			}
 		}
 		p.applyEffort(payload)
+		openAIModelShape(p.cfg, p.effort).apply(payload)
+		shape.apply(payload)
 		body, err := json.Marshal(payload)
 		if err != nil {
 			return nil, err
@@ -231,32 +234,29 @@ func (p *openAIProvider) streamCompletionProfile(ctx context.Context, system str
 		return providerHTTPClient.Do(req)
 	}
 
-	systemAsUser := p.usesSystemAsUser()
-	resp, err := post(systemAsUser)
-	if err != nil {
-		return CompletionResult{}, providerTransportError(err)
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+	known := p.facts.shape()
+	shape := known
+	var resp *http.Response
+	for {
+		var err error
+		if resp, err = post(shape); err != nil {
+			return CompletionResult{}, providerTransportError(err)
+		}
+		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+			break
+		}
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, (16<<10)+1))
 		resp.Body.Close()
-		if len(attachments) == 0 && structured == nil && !systemAsUser && isSystemPlacementParserError(body) {
-			// Recent llama.cpp/Ollama auto-parsers can reject an otherwise
-			// valid strict Qwen/Bonsai template with “system must be at the
-			// beginning”. Retrying without a system role bypasses that parser
-			// edge case while preserving the instructions verbatim.
-			resp, err = post(true)
-			if err != nil {
-				return CompletionResult{}, providerTransportError(err)
-			}
-			if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-				retryErr := apiError(p.cfg.Name, resp)
-				resp.Body.Close()
-				return CompletionResult{}, lmStudioContextFailure(retryErr, metadata.Recognized)
-			}
-			p.rememberSystemAsUser()
-		} else {
+		// llama.cpp and Ollama can refuse a strict chat template with a system
+		// message; the instructions then travel in the first user message.
+		next, accepted := shape.accepting(resp.StatusCode, body, len(attachments) == 0 && structured == nil && !shape.systemAsUser)
+		if !accepted {
 			return CompletionResult{}, lmStudioContextFailure(newProviderAPIError(p.cfg.Name, resp.StatusCode, body, resp.Header.Get("Retry-After")), metadata.Recognized)
 		}
+		shape = next
+	}
+	if shape != known {
+		p.facts.learned(shape)
 	}
 	defer resp.Body.Close()
 
@@ -363,13 +363,8 @@ func (p *openAIProvider) streamCompletionProfile(ctx context.Context, system str
 				// the first visible content fragment together. Process both,
 				// reasoning first: treating the fields as alternatives loses the
 				// final thought and makes the UI leave its Thinking block early.
-				piece := rawString(c.Delta.ReasoningContent) + rawString(c.Delta.Reasoning) + rawString(c.Delta.Thinking)
-				// OpenRouter can expose the same reasoning both as a plain
-				// string and as structured details. Use details only as a
-				// fallback so the Thinking block never duplicates text.
-				if piece == "" {
-					piece = rawReasoningDetails(c.Delta.ReasoningDetails)
-				}
+				// Some servers send the same thought under several names.
+				piece := cmp.Or(rawString(c.Delta.ReasoningContent), rawString(c.Delta.Reasoning), rawString(c.Delta.Thinking), rawReasoningDetails(c.Delta.ReasoningDetails))
 				p.reportReasoning(piece)
 				reportDeltaProgress(piece)
 				onDelta("")
@@ -411,12 +406,8 @@ func (p *openAIProvider) streamCompletionProfile(ctx context.Context, system str
 	if !seenDone {
 		terminalUsage = nil // Preserve legacy finish_reason-only text success.
 	}
-	text := full.String()
-	if len(native.calls) > 0 {
-		// The tool protocol takes one tool_call object as the whole reply.
-		text = native.reply()
-	}
-	return CompletionResult{ReportedModel: reportedModel, Text: text, FinishReason: finishReason, Usage: terminalUsage}, nil
+	text, one := native.withText(full.String())
+	return CompletionResult{ReportedModel: reportedModel, Text: text, FinishReason: finishReason, Usage: terminalUsage, NativeCall: one}, nil
 }
 
 func lmStudioContextFact(metadata LMStudioNativeMetadata, observedAt, validUntil, now time.Time) *TokenFact {
@@ -460,18 +451,6 @@ func openAICompletionUsage(raw json.RawMessage) *CompletionUsage {
 		return nil
 	}
 	return usage
-}
-
-func (p *openAIProvider) usesSystemAsUser() bool {
-	p.compatMu.RLock()
-	defer p.compatMu.RUnlock()
-	return p.systemAsUser
-}
-
-func (p *openAIProvider) rememberSystemAsUser() {
-	p.compatMu.Lock()
-	p.systemAsUser = true
-	p.compatMu.Unlock()
 }
 
 // canonicalOpenAIWire emits one strict message sequence for OpenAI-compatible
@@ -583,11 +562,7 @@ func sseErrorMessage(raw json.RawMessage) string {
 	if s := rawString(raw); s != "" {
 		return s
 	}
-	msg := strings.TrimSpace(string(raw))
-	if len(msg) > 300 {
-		msg = msg[:300] + "…"
-	}
-	return msg
+	return shortProviderText(string(raw))
 }
 
 type openAIFunctionDelta struct {
@@ -639,6 +614,18 @@ func (n *nativeToolCalls) add(index *int, fn openAIFunctionDelta) string {
 	}
 	call.args.WriteString(piece)
 	return fn.Name + piece
+}
+
+// withText puts the text a model wrote before its single call in front of it.
+func (n *nativeToolCalls) withText(text string) (reply string, one bool) {
+	if len(n.calls) == 0 {
+		return text, false
+	}
+	one, reply = len(n.calls) == 1, n.reply()
+	if spoken := strings.TrimSpace(text); spoken != "" && one {
+		reply = spoken + "\n" + reply
+	}
+	return reply, one
 }
 
 // reply renders each call as a tool_call object on its own line; the agent

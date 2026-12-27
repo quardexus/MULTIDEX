@@ -3,6 +3,7 @@
 package agent
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/quardexus/multidex/internal/inference"
@@ -46,7 +47,11 @@ func (p *planReconciliation) rememberCompleted(conv *conversation, run *activeTu
 		return
 	}
 	steps := conv.turns[len(conv.turns)-1].Steps
-	for _, step := range steps[:min(p.afterStep, len(steps))] {
+	before := min(p.afterStep, len(steps))
+	if slices.ContainsFunc(steps[before:], changedWork) {
+		return // a build or a test may run again after new work
+	}
+	for _, step := range steps[:before] {
 		if step.Request != nil && step.Request.Name != "plan.update" && step.Request.Name != "activity.set" && step.State == "completed" && step.Revision > 0 && step.Revision <= conv.durable && step.Receipt != nil && step.Receipt.OK && !step.Receipt.MayHaveExecuted && step.Intent != nil && toolStepMayMutate(step) {
 			p.completed[normalizedToolRequest(*step.Request)] = true
 		}
