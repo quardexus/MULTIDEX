@@ -44,7 +44,11 @@ func (w *Workspace) PrepareDependencies(ctx context.Context, in DependencyReques
 	return w.prepareDependenciesWith(ctx, in, runPlannedCommand)
 }
 
-func (w *Workspace) prepareDependenciesWith(ctx context.Context, in DependencyRequest, run interpretedRunner) (result DependencyResult, resultErr error) {
+func (w *Workspace) prepareDependenciesWith(ctx context.Context, in DependencyRequest, run interpretedRunner) (DependencyResult, error) {
+	return w.prepareDependenciesWithCleanup(ctx, in, run, removeScratch)
+}
+
+func (w *Workspace) prepareDependenciesWithCleanup(ctx context.Context, in DependencyRequest, run interpretedRunner, cleanup func(string) error) (result DependencyResult, resultErr error) {
 	fail := func(code string, err error) (DependencyResult, error) {
 		return DependencyResult{}, &DependencyError{Code: code, Message: err.Error(), Cause: err}
 	}
@@ -88,7 +92,7 @@ func (w *Workspace) prepareDependenciesWith(ctx context.Context, in DependencyRe
 	}
 	executed := false
 	defer func() {
-		if cleanupErr := removeScratch(root); cleanupErr != nil && (resultErr == nil || !executed) {
+		if cleanupErr := cleanup(root); cleanupErr != nil && (resultErr == nil || !executed) {
 			// The new draft is saved or nothing ran; only scratch files stay behind.
 			log.Printf("Warning: could not remove dependency scratch %s: %v", root, cleanupErr)
 		} else if cleanupErr != nil {
