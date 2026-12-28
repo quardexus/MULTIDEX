@@ -326,8 +326,12 @@ func (ring *attestationKeyring) verifyRevocationList(token string) (*revocationL
 		if err := decodeExactJSON(raw, &item); err != nil || item.Fingerprint == nil || item.Pubkey == nil || item.RevokedAt == nil {
 			return nil, errors.New("revoked key must hold exactly fingerprint, pubkey and revoked_at")
 		}
-		if _, err := parseCanonicalPublisherKey(*item.Pubkey); err != nil {
+		public, err := parseCanonicalPublisherKey(*item.Pubkey)
+		if err != nil {
 			return nil, errors.New("revoked key is not a raw Ed25519 key")
+		}
+		if *item.Fingerprint != qsign.Fingerprint(public) {
+			return nil, errors.New("revocation fingerprint does not match its key")
 		}
 		list.Revoked = append(list.Revoked, revokedKey{Fingerprint: *item.Fingerprint, Pubkey: *item.Pubkey, RevokedAt: *item.RevokedAt})
 		list.byKey[*item.Pubkey] = *item.RevokedAt

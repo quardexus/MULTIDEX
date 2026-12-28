@@ -256,7 +256,7 @@ func (s *Store) ServeP2PBlob(w http.ResponseWriter, r *http.Request, sha string,
 	downloadName := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)) + qdex.Extension
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": downloadName}))
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	http.ServeFile(w, r, path)
+	s.serveArchive(w, r, path)
 }
 
 // ServeIdentity advertises the signer's public identity, signed by that same

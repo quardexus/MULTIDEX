@@ -23,6 +23,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/quardexus/multidex/internal/atomicfile"
 )
 
 // b64 is URL-safe base64 without padding — compact and safe in headers and JSON.
@@ -46,23 +48,8 @@ type identityFile struct {
 // LoadOrCreate reads the identity at path, or generates and persists a new one
 // (0600) if none exists. path is a JSON file, e.g. <dataDir>/identity.json.
 func LoadOrCreate(path string) (*Identity, error) {
-	if data, err := os.ReadFile(path); err == nil {
-		var f identityFile
-		if err := json.Unmarshal(data, &f); err != nil {
-			return nil, fmt.Errorf("parse identity %s: %w", path, err)
-		}
-		pub, err := b64.DecodeString(f.PublicKey)
-		if err != nil || len(pub) != ed25519.PublicKeySize {
-			return nil, fmt.Errorf("identity %s: bad public key", path)
-		}
-		priv, err := b64.DecodeString(f.PrivateKey)
-		if err != nil || len(priv) != ed25519.PrivateKeySize {
-			return nil, fmt.Errorf("identity %s: bad private key", path)
-		}
-		created, _ := time.Parse(time.RFC3339, f.CreatedAt)
-		return &Identity{pub: pub, priv: priv, createdAt: created}, nil
-	} else if !os.IsNotExist(err) {
-		return nil, err
+	if id, err := loadIdentity(path); !os.IsNotExist(err) {
+		return id, err
 	}
 
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
@@ -82,30 +69,34 @@ func LoadOrCreate(path string) (*Identity, error) {
 	if err != nil {
 		return nil, err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".identity-*.tmp")
-	if err != nil {
-		return nil, err
-	}
-	tmpName := tmp.Name()
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmpName)
-		return nil, err
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmpName)
-		return nil, err
-	}
-	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmpName)
-		return nil, err
-	}
-	if err := os.Rename(tmpName, path); err != nil {
-		_ = os.Remove(tmpName)
+	if err := atomicfile.CreatePrivate(path, data); err != nil {
+		if os.IsExist(err) {
+			return loadIdentity(path)
+		}
 		return nil, err
 	}
 	return id, nil
+}
+
+func loadIdentity(path string) (*Identity, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var f identityFile
+	if err := json.Unmarshal(data, &f); err != nil {
+		return nil, fmt.Errorf("parse identity %s: %w", path, err)
+	}
+	pub, err := b64.DecodeString(f.PublicKey)
+	if err != nil || len(pub) != ed25519.PublicKeySize {
+		return nil, fmt.Errorf("identity %s: bad public key", path)
+	}
+	priv, err := b64.DecodeString(f.PrivateKey)
+	if err != nil || len(priv) != ed25519.PrivateKeySize {
+		return nil, fmt.Errorf("identity %s: bad private key", path)
+	}
+	created, _ := time.Parse(time.RFC3339, f.CreatedAt)
+	return &Identity{pub: pub, priv: priv, createdAt: created}, nil
 }
 
 // Public returns the Ed25519 public key.

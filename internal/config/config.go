@@ -50,17 +50,11 @@ type Config struct {
 	// 127.0.0.1 when OnlyLocalhost is enabled (or on managed test
 	// installations) and 0.0.0.0 otherwise.
 	MCPPort int `json:"mcp_port,omitempty"`
-	// DebugPort opens a diagnostic control port when non-zero (0 = disabled).
-	// It binds 127.0.0.1 when OnlyLocalhost or DebugOnlyLocalhost is enabled
-	// (or on managed test installations); otherwise 0.0.0.0. It has no
-	// authentication, so use it only on a trusted network.
-	DebugPort int `json:"debug_port,omitempty"`
-	// DebugOnlyLocalhost binds the optional diagnostic listener to 127.0.0.1.
-	// It defaults to false; the global OnlyLocalhost restriction still applies.
-	// Managed test installations bind loopback
-	// automatically when their identity is encoded in app_name, without
-	// serializing this newer key into configs consumed by older releases.
-	DebugOnlyLocalhost bool `json:"debug_only_localhost,omitempty"`
+	// Debug is off until a port is chosen. Sharing the main API does not
+	// implicitly share diagnostics. LAN debug requires both restrictions off
+	// and uses the configured admin token, if any.
+	DebugPort          int  `json:"debug_port,omitempty"`
+	DebugOnlyLocalhost bool `json:"debug_only_localhost"`
 	// RequireTrustedPeer rejects P2P catalog pulls from peers that are not paired
 	// (see trusted_peers.json). Off by default so first contact still works;
 	// turn on to require an explicit pairing before any peer is consulted.
@@ -106,20 +100,21 @@ const DefaultDexArchivePath = "multistor/apps"
 func Default() *Config {
 	busEnabled, mcpEnabled, mcpFrameTools := true, true, true
 	return &Config{
-		AppName:          "Multidex",
-		Port:             8000,
-		DexusConfigPath:  "dexus.yml",
-		OpenBrowser:      true,
-		CloseToTray:      true,
-		OnlyLocalhost:    true,
-		AdminToken:       strings.TrimSpace(os.Getenv("MULTIDEX_ADMIN_TOKEN")),
-		AutostartModules: true,
-		Version:          AppVersion,
-		UpdateProduct:    "multidex",
-		DexArchivePath:   DefaultDexArchivePath,
-		DefaultStoreURL:  "https://multidex.quardexus.com",
-		SharedApps:       map[string]bool{},
-		SignaturePolicy:  "enforce",
+		AppName:            "Multidex",
+		Port:               8000,
+		DexusConfigPath:    "dexus.yml",
+		OpenBrowser:        true,
+		CloseToTray:        true,
+		OnlyLocalhost:      true,
+		DebugOnlyLocalhost: true,
+		AdminToken:         strings.TrimSpace(os.Getenv("MULTIDEX_ADMIN_TOKEN")),
+		AutostartModules:   true,
+		Version:            AppVersion,
+		UpdateProduct:      "multidex",
+		DexArchivePath:     DefaultDexArchivePath,
+		DefaultStoreURL:    "https://multidex.quardexus.com",
+		SharedApps:         map[string]bool{},
+		SignaturePolicy:    "enforce",
 		Bus: BusConfig{
 			Enabled: &busEnabled, PolicyMode: "declared",
 		},

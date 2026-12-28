@@ -90,6 +90,7 @@ Multidex embeds the [Dexus](https://github.com/quardexus/dexus) runtime in-proce
 Multidex turns installed local applications and their live graphical interfaces into an **MCP server** for external AI clients (Claude Code, Codex, Cursor, custom MCP hosts, etc.).
 
 - **Activation**: configure **Settings → MCP port** (empty disables the listener). The server listens at `http://127.0.0.1:<port>/mcp`, and on the local network when **Only localhost** is off (also accepts `/` and `/api/v1/mcp` on the dedicated MCP port; the main host port does not serve MCP).
+- **Development storage** accepts up to 4,096 workspace records and 16,384 journal records between cleanup passes. Existing credentials and recorded request IDs remain usable at the limit. An unsuccessful address change keeps sessions when the original listener can be restored.
 - **Protocol Support**: serves both MCP session generations — protocol revisions `2025-03-26`, `2025-06-18`, `2025-11-25` and the `2026-07-28` revision — over Streamable HTTP (JSON-RPC `POST`, SSE `GET`, session termination `DELETE`).
 - **8 Granular Operator Permissions** (all enabled by default, toggled individually under **Settings → MCP connection and permissions**):
   1. `read` — **Documentation and metadata** (documentation, discovery, source reads, environment catalogue, and owned plan/operation status)
@@ -126,7 +127,7 @@ The slide-out **AI Panel** provides a full multi-provider agent workspace wired 
 - **Message Queue & Steering**: messages submitted during an active turn queue (up to 32 items) and survive window closes or restarts. Supported routes allow **Send into the current turn** to steer an in-flight turn immediately.
 - **Structured Agent Questions**: the agent can present interactive forms (up to 3 questions at a time, choice or free-text) and pauses until the user submits answers.
 - **Conversation History**: reopen past chats, paginate archives (*"Load more"*), delete individual chats, or delete all idle history (never deleting running chats, queued chats, schedule-owning chats, Smart Memory notes, or external CLI sessions).
-- **Agent Context Log & Flow Editor**: inspect the exact model context via **Providers & settings → Agent context log → Open**, or customize flow profiles locally at `/flow-editor/`.
+- **Agent Context Log & Flow Editor**: inspect the exact model context via **Providers & settings → Agent context log → Open**, or customize flow profiles locally at `/flow-editor/`. A separate development editor must set `MULTIDEX_FLOW_EDITOR_ORIGIN` on the host to its exact loopback origin, including scheme and port.
 
 ### Scheduler, Subtasks & Smart Memory
 
@@ -201,7 +202,7 @@ Inter-application and agent tool calls flow through Multidex's capability bus (`
   - **Settings → Only localhost** is **on** by default (`127.0.0.1`). Turning it off without an admin token prompts an explicit confirmation warning because LAN clients receive full control.
   - Setting `MULTIDEX_ADMIN_TOKEN` before startup protects non-localhost and reverse-proxy/tunnel access with a Bearer token or browser unlock screen (`multidex_session` + `multidex_csrf` cookies). Tunneled/proxied clients are refused unless `MULTIDEX_ADMIN_TOKEN` is configured. Modules do not inherit the token.
 - **Host Self-Update**: checks `https://update.quardexus.com` after launch and every 6 hours, displaying release notes with **Later** / **Update**. Uses signed atomic replacement (detached updater on Windows, atomic directory/file swap on macOS `.app`/DMG and Linux `.deb`/portable) with health-gated rollback on failure.
-- **Diagnostics**: live module logs (**Dexus Engine → Logs**), host log (`multistor/runtime/logs/multidex-app.log`), Agent context log, and an opt-in **Settings → Debug port** (unauthenticated diagnostic API — keep disabled unless debugging; note that UI queries/snapshots may activate app frames).
+- **Diagnostics**: live module logs (**Dexus Engine → Logs**), host log (`multistor/runtime/logs/multidex-app.log`), Agent context log, and an opt-in **Settings → Debug port**. It listens on loopback by default. If LAN access is explicitly enabled, a configured administrator token is required for remote requests. An empty token leaves the API open. Keep diagnostics disabled when idle. Queries and snapshots may activate app frames.
 
 ---
 

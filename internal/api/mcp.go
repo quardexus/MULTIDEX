@@ -756,11 +756,10 @@ func writeMCP(w http.ResponseWriter, response mcpResponse) {
 }
 
 func randomSessionID() string {
-	raw := make([]byte, 24)
-	if _, err := rand.Read(raw); err != nil {
-		return fmt.Sprintf("%d", time.Now().UnixNano())
-	}
-	return base64.RawURLEncoding.EncodeToString(raw)
+	var raw [24]byte
+	// Go 1.25's crypto/rand.Read fills the buffer or terminates the process.
+	rand.Read(raw[:])
+	return base64.RawURLEncoding.EncodeToString(raw[:])
 }
 
 func hasRequiredArguments(schema map[string]interface{}) bool {

@@ -9,8 +9,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/quardexus/multidex/internal/agent"
@@ -88,6 +90,11 @@ func (s *Server) openMCPWorkspace(resume string) (string, string, error) {
 	}
 	path := filepath.Join(dir, owner+".json")
 	if fresh {
+		s.mcpWorkspaceCreateMu.Lock()
+		defer s.mcpWorkspaceCreateMu.Unlock()
+		if err := checkMCPRecordCapacity(dir, mcpWorkspaceLimit); err != nil {
+			return "", "", err
+		}
 		record, _ := json.Marshal(map[string]interface{}{"format": "mdx.mcp.workspace/1", "owner": owner, "created_at": time.Now().UTC()})
 		if _, err = os.Lstat(path); !os.IsNotExist(err) {
 			return "", "", errors.New("workspace already exists")
@@ -173,4 +180,36 @@ func (s *Server) mcpCallWorkspace(session *mcpSession, name string, args, meta m
 	}
 	selected.Workspace, selected.WorkspaceCredential = owner, secret
 	return &selected, nil
+}
+
+// Bound new records between maintenance sweeps. Never evict a pending request
+// or break an existing resume credential just to admit a new record.
+const (
+	mcpWorkspaceLimit = 4096
+	mcpRequestLimit   = 16384
+)
+
+func checkMCPRecordCapacity(dir string, limit int) error {
+	f, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	for {
+		names, err := f.Readdirnames(128)
+		for _, name := range names {
+			if strings.HasSuffix(name, ".json") {
+				limit--
+				if limit <= 0 {
+					return errors.New("MCP record limit reached")
+				}
+			}
+		}
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
 }

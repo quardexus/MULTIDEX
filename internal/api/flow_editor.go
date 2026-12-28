@@ -5,6 +5,7 @@ package api
 import (
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 
 	floweditor "github.com/quardexus/multidex/flow-editor"
@@ -13,9 +14,11 @@ import (
 func allowFlowEditorOrigin(w http.ResponseWriter, r *http.Request) bool {
 	origin := r.Header.Get("Origin")
 	allowed := origin == "" || requestOriginMatches(r, origin)
-	if !allowed {
+	// A separate development editor must be pinned to its exact origin,
+	// including scheme and port. Other loopback pages have no implicit grant.
+	if !allowed && origin == strings.TrimSpace(os.Getenv("MULTIDEX_FLOW_EDITOR_ORIGIN")) {
 		parsed, err := url.Parse(origin)
-		if err == nil && parsed.User == nil && parsed.Path == "" && parsed.RawQuery == "" && parsed.Fragment == "" && (parsed.Scheme == "http" || parsed.Scheme == "https") {
+		if err == nil && parsed.Port() != "" && parsed.User == nil && parsed.Path == "" && parsed.RawQuery == "" && parsed.Fragment == "" && (parsed.Scheme == "http" || parsed.Scheme == "https") {
 			switch parsed.Hostname() {
 			case "localhost", "127.0.0.1", "::1":
 				allowed = true

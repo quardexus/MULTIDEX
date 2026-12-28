@@ -80,6 +80,7 @@ type Server struct {
 	mcpSessions                map[string]*mcpSession
 	mcpModern                  *mcpModernRuntime
 	mcpDevelopmentMu           sync.Mutex
+	mcpWorkspaceCreateMu       sync.Mutex
 	mcpDevelopment             *mcpDevelopmentRuntime
 	mcpDevelopmentClosed       bool
 	mcpListenerMu              sync.Mutex

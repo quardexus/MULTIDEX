@@ -950,13 +950,26 @@ func (s *Store) downloadPath(name, version, filename string, publicOnly bool, ch
 }
 
 func (s *Store) isValidStorePath(path string) bool {
-	cleanRoot := filepath.Clean(s.root) + string(os.PathSeparator)
-	cleanPath := filepath.Clean(path)
-	if !strings.HasPrefix(cleanPath, cleanRoot) {
+	rel, err := filepath.Rel(s.root, path)
+	if err != nil || !filepath.IsLocal(rel) || rel == "." {
 		return false
 	}
-	info, err := os.Stat(cleanPath)
-	return err == nil && !info.IsDir()
+	current := s.root
+	parts := strings.Split(rel, string(filepath.Separator))
+	for i, part := range parts {
+		current = filepath.Join(current, part)
+		info, err := os.Lstat(current)
+		if err != nil || info.Mode()&os.ModeSymlink != 0 {
+			return false
+		}
+		if i == len(parts)-1 {
+			return info.Mode().IsRegular()
+		}
+		if !info.IsDir() {
+			return false
+		}
+	}
+	return false
 }
 
 func (s *Store) productFromManifest(m Manifest, app appMetadata, archived bool) *Product {

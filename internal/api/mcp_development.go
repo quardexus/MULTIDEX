@@ -336,6 +336,12 @@ func (s *Server) mcpDevelopmentCall(ctx context.Context, session *mcpSession, na
 	if runtime.closed {
 		return agentToolFailure("host_unavailable", "The developer runtime is shutting down")
 	}
+	if saved == nil {
+		// runtime.mu serializes admission through the initial durable save.
+		if err := checkMCPRecordCapacity(runtime.root, mcpRequestLimit); err != nil {
+			return agentToolFailure("journal_failed", "The request journal is full or unavailable. No action was dispatched")
+		}
+	}
 	if len(runtime.active) >= mcpDevelopmentMaxActive {
 		return agentToolFailure("busy", "The bounded developer operation queue is full; wait for an existing request")
 	}

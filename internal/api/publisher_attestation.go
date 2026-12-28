@@ -704,7 +704,6 @@ func (m *publisherAttestationManager) loadRevocationsLocked() {
 	if m.revLoaded {
 		return
 	}
-	m.revLoaded = true
 	raw, err := securematerial.ReadBounded(m.revocationsPath(), maxPublisherRevocationsBytes)
 	if err != nil {
 		return
@@ -714,14 +713,21 @@ func (m *publisherAttestationManager) loadRevocationsLocked() {
 		log.Printf("Publisher attestation: ignoring an unreadable %s", publisherRevocationsFileName)
 		return
 	}
+	// Retry transient read/parse/signature failures on the next lookup.
+	// A retry must not roll back a newer in-memory list from a refresh.
+	complete := true
 	for issuer, cached := range stored.Lists {
 		list, err := m.keyring.verifyRevocationList(cached.Token)
 		if err != nil || list.Issuer != issuer || list.IssuedAt != cached.IssuedAt {
+			complete = false
 			continue
 		}
-		m.revocations[issuer] = list
-		m.revTokens[issuer] = cached
+		if current := m.revocations[issuer]; current == nil || current.IssuedAt < list.IssuedAt {
+			m.revocations[issuer] = list
+			m.revTokens[issuer] = cached
+		}
 	}
+	m.revLoaded = complete
 }
 
 func (m *publisherAttestationManager) revokedAt(issuer, pubkey string) (int64, bool) {
@@ -782,6 +788,9 @@ func (m *publisherAttestationManager) acceptRevocationList(token string) (*revoc
 	if err != nil {
 		// The list still protects this run; the next run fetches it again.
 		log.Printf("Publisher attestation: could not save the revocation list: %v", err)
+	}
+	if err == nil {
+		m.revLoaded = true
 	}
 	m.revocations[list.Issuer] = list
 	m.revTokens = next

@@ -11,6 +11,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 )
@@ -76,7 +77,7 @@ func (s *Store) ServeDownload(w http.ResponseWriter, r *http.Request, name, vers
 	downloadName := strings.TrimSuffix(filename, filepath.Ext(filename)) + qdex.Extension
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": downloadName}))
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	http.ServeFile(w, r, path)
+	s.serveArchive(w, r, path)
 }
 
 func requestBaseURL(r *http.Request, basePath string) string {
@@ -104,4 +105,32 @@ func writeJSON(w http.ResponseWriter, status int, v interface{}) {
 
 func writeJSONError(w http.ResponseWriter, msg string, status int) {
 	writeJSON(w, status, map[string]string{"error": msg})
+}
+
+// Reopen relative to a directory handle so a raced ancestor cannot redirect
+// a validated package path outside the archive. Serve the same open file.
+func (s *Store) serveArchive(w http.ResponseWriter, r *http.Request, path string) {
+	rel, err := filepath.Rel(s.root, path)
+	if err != nil || !s.isValidStorePath(path) {
+		http.NotFound(w, r)
+		return
+	}
+	root, err := os.OpenRoot(s.root)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer root.Close()
+	file, err := root.Open(rel)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		http.NotFound(w, r)
+		return
+	}
+	http.ServeContent(w, r, info.Name(), info.ModTime(), file)
 }

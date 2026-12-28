@@ -290,17 +290,29 @@ func removeDexusIdentityPlaceholder(path string) {
 	}
 }
 
-// finishDexusP2PIdentity makes the engine load its key now, seals a key it
-// created, and removes the plaintext. When the engine cannot load it the
-// plaintext stays for this run and the next start tries again.
-func finishDexusP2PIdentity(engine *dexussrv.Server, m keyMaterial, state keyState) keyState {
+// A startup failure must not leave a temporary plaintext copy behind.
+// Keep a newly created identity recoverable by sealing and verifying it first.
+func finishDexusP2PIdentity(engine http.Handler, m keyMaterial, state keyState) keyState {
 	request := httptest.NewRequest(http.MethodGet, "/v1/p2p/status", nil)
 	request.RemoteAddr = "127.0.0.1:1"
 	recorder := httptest.NewRecorder()
 	engine.ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusOK {
-		log.Printf("Protected material: Dexus did not load its P2P key (HTTP %d); its plaintext file stays until the next start", recorder.Code)
-		return state
+		loadErr := fmt.Errorf("Dexus did not load its P2P key (HTTP %d)", recorder.Code)
+		if state.State != "ok" {
+			plain, err := securematerial.ReadBounded(m.oldPath, maxPrivateIdentityBytes)
+			if err != nil {
+				return failedKeyState(state, errors.Join(loadErr, err))
+			}
+			if err := m.writeNew(plain); err != nil {
+				return failedKeyState(state, errors.Join(loadErr, err))
+			}
+			state.Fingerprint = m.fingerprint(plain)
+		}
+		if err := os.Remove(m.oldPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+			loadErr = errors.Join(loadErr, err)
+		}
+		return failedKeyState(state, loadErr)
 	}
 	plain, err := securematerial.ReadBounded(m.oldPath, maxPrivateIdentityBytes)
 	if err != nil {

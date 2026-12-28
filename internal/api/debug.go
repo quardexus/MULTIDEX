@@ -3,16 +3,14 @@
 
 // debug.go implements the optional diagnostic debug port. It is disabled by
 // default (cfg.DebugPort == 0). When a port is set — in settings, applied hot —
-// the server opens a SECOND listener (0.0.0.0 by default, or 127.0.0.1 when
-// only_localhost or debug_only_localhost is enabled) with its own mux and no authentication,
+// the server opens a separate listener on loopback by default. The debug mux
 // arms host-log capture, and exposes platform diagnostics: version, health,
 // logs, live SSE, providers, builtin-engine state, DOM actions, settings,
 // self-update and orderly desktop shutdown.
 //
-// This is an operator escape hatch for live debugging on a trusted network. It
-// intentionally bypasses the admin-token boundary of the main API, but honors
-// its global loopback-only setting, so
-// it stays off unless a human sets a port. Log capture is released when
+// Remote connections honor the same LAN and configured bearer-token
+// boundary as the main API. Direct loopback stays available to operators.
+// It stays off unless a human sets a port. Log capture is released when
 // the port is cleared; bounded update operation IDs remain until process exit
 // so toggling the port cannot replay an already-issued update.
 package api
@@ -219,7 +217,17 @@ func (s *Server) newDebugMux() *http.ServeMux {
 // debugListenerHandler is what the debug port serves.
 func (s *Server) debugListenerHandler() http.Handler {
 	own, _ := os.Hostname()
-	return guardDebugHost(s.newDebugMux(), own)
+	mux := s.newDebugMux()
+	return guardDebugHost(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.clientNeedsAdminToken(r) {
+			r = s.judgeAdminBearer(r)
+			if !s.validAdminToken(r) {
+				s.refuseAdmin(w, r, "Multidex debug", "administrator credentials required")
+				return
+			}
+		}
+		mux.ServeHTTP(w, r)
+	}), own)
 }
 
 // guardDebugHost refuses foreign DNS names in Host, the way a DNS-rebound page arrives.
@@ -263,7 +271,7 @@ func guardDebugBrowserOrigin(next http.Handler) http.Handler {
 			site := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")))
 			origin := strings.TrimSpace(r.Header.Get("Origin"))
 			isFlowEditorWrite := r.URL.Path == "/api/v1/agent/flow/config" || r.URL.Path == "/api/v1/agent/flow/draft"
-			if site == "cross-site" || (!isFlowEditorWrite && site == "same-site") {
+			if site == "cross-site" || (site == "same-site" && (!isFlowEditorWrite || origin == "")) {
 				jsonErr(w, "cross-origin browser requests may not mutate debug state", http.StatusForbidden)
 				return
 			}

@@ -27,6 +27,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/quardexus/multidex/internal/atomicfile"
 	"github.com/quardexus/multidex/internal/qdex"
 )
 
@@ -55,13 +56,20 @@ func LoadOrCreateAuthorKey(path string) (ed25519.PrivateKey, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(path, pemData, 0600); err != nil {
+	if err := atomicfile.CreatePrivate(path, pemData); err != nil {
+		if os.IsExist(err) {
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return nil, err
+			}
+			return ParseAuthorKey(data)
+		}
 		return nil, err
 	}
 	pub := priv.Public().(ed25519.PublicKey)
 	if spki, err := x509.MarshalPKIXPublicKey(pub); err == nil {
 		pubPem := pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: spki})
-		_ = os.WriteFile(strings.TrimSuffix(path, ".pem")+".pub", pubPem, 0644)
+		_ = atomicfile.Replace(strings.TrimSuffix(path, ".pem")+".pub", pubPem, 0644)
 	}
 	return priv, nil
 }
@@ -154,7 +162,7 @@ func SignDir(dir, authorName string, priv ed25519.PrivateKey) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, SignatureName), data, 0644)
+	return atomicfile.Replace(filepath.Join(dir, SignatureName), data, 0644)
 }
 
 // PackDir zips the contents of srcDir (not the dir itself) into a package at

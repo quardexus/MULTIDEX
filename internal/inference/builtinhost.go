@@ -4251,19 +4251,17 @@ func (h *BuiltinHost) spawnEngineWindowLocked(url string, epoch uint64) (spawnEr
 		return fmt.Errorf("guard built-in engine process: %w", err)
 	}
 	if err := resumeEngineWindowProcess(cmd); err != nil {
-		_ = guard.terminateAndWait(5 * time.Second)
+		stopErr := terminateGuardedProcess(guard, cmd.Process, 5*time.Second)
 		_ = cmd.Wait()
-		_ = guard.close()
-		return fmt.Errorf("resume guarded built-in engine process: %w", err)
+		return errors.Join(fmt.Errorf("resume guarded built-in engine process: %w", err), stopErr)
 	}
 	proc := &engineWindowProcess{cmd: cmd, guard: guard, done: make(chan struct{}), epoch: epoch, shutdownPipe: shutdownPipe, stderr: stderr}
 	h.mu.Lock()
 	if h.engineEpoch.Load() != epoch || h.engineProc != nil {
 		h.mu.Unlock()
-		_ = guard.terminateAndWait(5 * time.Second)
+		stopErr := terminateGuardedProcess(guard, cmd.Process, 5*time.Second)
 		_ = cmd.Wait()
-		_ = guard.close()
-		return errors.New("built-in engine spawn was superseded")
+		return errors.Join(errors.New("built-in engine spawn was superseded"), stopErr)
 	}
 	h.engineProc = proc
 	// Clear the preceding startup failure before Wait can publish an early
@@ -4319,11 +4317,15 @@ func (h *BuiltinHost) waitEngineWindow(proc *engineWindowProcess) {
 		if drain, ok := proc.guard.(interface{ waitForExit(time.Duration) error }); ok {
 			if err := drain.waitForExit(3 * time.Second); err != nil {
 				log.Printf("builtin engine browser cleanup: %v; forcing owned cohort cleanup", err)
-				_ = proc.guard.terminateAndWait(2 * time.Second)
+				if stopErr := proc.guard.terminateAndWait(2 * time.Second); stopErr != nil {
+					log.Printf("builtin engine browser termination: %v", stopErr)
+				}
 			}
 		}
 	}
-	_ = proc.guard.close()
+	if err := proc.guard.close(); err != nil {
+		log.Printf("builtin engine guard close: %v", err)
+	}
 	h.recordEngineWindowExit(proc)
 	close(proc.done)
 }
@@ -4389,6 +4391,7 @@ func (h *BuiltinHost) stopEngineWindowProcess(proc *engineWindowProcess, timeout
 	}
 	stopErr := proc.guard.terminateAndWait(timeout)
 	if stopErr != nil {
+		log.Printf("builtin engine termination: %v", stopErr)
 		// Closing the per-process Windows Job is the hard kill-on-close
 		// backstop; Process.Kill covers a direct child if group termination
 		// failed on another platform. cmd.Wait remains owned by exactly one

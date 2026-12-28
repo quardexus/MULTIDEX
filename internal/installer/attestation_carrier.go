@@ -33,6 +33,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/quardexus/multidex/internal/atomicfile"
 	"github.com/quardexus/multidex/internal/qsign"
 )
 
@@ -241,7 +242,7 @@ func settleQBOX2ManifestAttestation(manifestPath, token string) (attached bool, 
 	if err != nil {
 		return false, false, nil, err
 	}
-	if err := os.WriteFile(manifestPath, updated, 0o644); err != nil {
+	if err := atomicfile.Replace(manifestPath, updated, 0o644); err != nil {
 		return false, false, nil, fmt.Errorf("update manifest.json attestation: %w", err)
 	}
 	return token != "", true, raw, nil
@@ -301,7 +302,7 @@ func SignDirWithAttestation(dir, authorName string, priv ed25519.PrivateKey, tok
 		if err != nil {
 			return false, err
 		}
-		if err := os.WriteFile(carrier, raw, 0o644); err != nil {
+		if err := atomicfile.Replace(carrier, raw, 0o644); err != nil {
 			return false, fmt.Errorf("write %s: %w", AttestationName, err)
 		}
 		attached = true
@@ -312,7 +313,9 @@ func SignDirWithAttestation(dir, authorName string, priv ed25519.PrivateKey, tok
 			_ = os.Remove(carrier)
 		}
 		if manifestChanged {
-			_ = os.WriteFile(manifestPath, originalManifest, 0o644)
+			if restoreErr := atomicfile.Replace(manifestPath, originalManifest, 0o644); restoreErr != nil {
+				return false, errors.Join(err, fmt.Errorf("restore manifest: %w", restoreErr))
+			}
 		}
 		return false, err
 	}

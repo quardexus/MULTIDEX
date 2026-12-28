@@ -19,6 +19,10 @@ import (
 // to a different port: a busy new port leaves the previous listener and its
 // sessions intact. Disabling closes connections and revokes MCP sessions.
 func (s *Server) ApplyMCPPort(port int) error {
+	return s.applyMCPPort(port, net.Listen)
+}
+
+func (s *Server) applyMCPPort(port int, listen func(string, string) (net.Listener, error)) error {
 	if port < 0 || port > 65535 {
 		return fmt.Errorf("MCP port %d is out of range", port)
 	}
@@ -47,10 +51,12 @@ func (s *Server) ApplyMCPPort(port int) error {
 		// Same port across overlapping addresses (127.0.0.1 <-> 0.0.0.0) on Windows:
 		// release the old acceptor first and best-effort restore it on failure.
 		prevHost := s.mcpHost
-		s.stopMCPLocked()
-		ln, err = net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+		// A refused move can restore the original endpoint. Close its
+		// transports now, but only revoke sessions once the outcome is known.
+		s.closeMCPListenerLocked()
+		ln, err = listen("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
 		if err != nil {
-			if restoreLn, restoreErr := net.Listen("tcp", net.JoinHostPort(prevHost, strconv.Itoa(port))); restoreErr == nil {
+			if restoreLn, restoreErr := listen("tcp", net.JoinHostPort(prevHost, strconv.Itoa(port))); restoreErr == nil {
 				restoreSrv := newBoundedHTTPServer(s.newMCPListenerHandler())
 				s.mcpListener, s.mcpHTTPServer, s.mcpPort, s.mcpHost = restoreLn, restoreSrv, port, prevHost
 				go func() {
@@ -58,11 +64,15 @@ func (s *Server) ApplyMCPPort(port int) error {
 						log.Printf("MCP listener stopped: %v", serveErr)
 					}
 				}()
+			} else {
+				s.closeMCPSessions()
+				return fmt.Errorf("open MCP port %d on %s: %w; restore %s: %w", port, host, err, prevHost, restoreErr)
 			}
 			return fmt.Errorf("open MCP port %d on %s: %w", port, host, err)
 		}
+		s.closeMCPSessions()
 	} else {
-		ln, err = net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+		ln, err = listen("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
 		if err != nil {
 			return fmt.Errorf("open MCP port %d: %w", port, err)
 		}
@@ -80,6 +90,11 @@ func (s *Server) ApplyMCPPort(port int) error {
 }
 
 func (s *Server) stopMCPLocked() {
+	s.closeMCPListenerLocked()
+	s.closeMCPSessions()
+}
+
+func (s *Server) closeMCPListenerLocked() {
 	if s.mcpListener != nil {
 		_ = s.mcpListener.Close()
 		s.mcpListener = nil
@@ -97,7 +112,6 @@ func (s *Server) stopMCPLocked() {
 	}
 	s.mcpPort = 0
 	s.mcpHost = ""
-	s.closeMCPSessions()
 }
 
 func (s *Server) stopMCP() {

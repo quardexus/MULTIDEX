@@ -969,6 +969,9 @@ func (p *cliProvider) execCLIOnce(ctx context.Context, inv cliInvocation, onDelt
 		return cliOutcome{}, fmt.Errorf("%s: launch: %w", p.name, err)
 	}
 	cmd := commandContext(launchCtx, program, args...)
+	if cmd.Env == nil {
+		cmd.Env = agentkit.ProcessEnvironment()
+	}
 	if p.kind == "agy" {
 		configureAgyCommand(cmd)
 	} else {
