@@ -181,6 +181,7 @@ func imageBlobPath(digest string) string {
 	}
 	return "blobs/sha256/" + strings.TrimPrefix(digest, "sha256:")
 }
+
 const maxOCIManifestVisits = 1024
 
 func verifyOCIImageChain(ctx context.Context, imageID, configID, target string, layers []string, hashes map[string]string, sizes map[string]int64, jsonFiles map[string][]byte) error {

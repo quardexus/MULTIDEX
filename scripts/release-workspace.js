@@ -14,8 +14,8 @@ const {
 } = require('./bonsai-release');
 
 const DEPENDENCY_CONTRACT_VERSION = 'quardexus.release-dependencies.v2';
-const DEFAULT_DEXUS_RELEASE_COMMIT = 'ddf483c227697551e3e6edc935ba4539f984dfe8';
-const DEFAULT_AGENTKIT_RELEASE_COMMIT = '63abdf79285de4ae6fc754e57f1169b7e9ce19cd';
+const DEFAULT_DEXUS_RELEASE_COMMIT = 'f8621e2bdcfd1d1a65c3634942adbdcc60fc06d9';
+const DEFAULT_AGENTKIT_RELEASE_COMMIT = '58b553b05fb0438a9e4c623ce872c232db92c043';
 const FORMAL_RELEASE_DEPENDENCY_FLAG = '--require-prepared-dependencies';
 
 function releaseDependencyPolicy(args = []) {
