@@ -42,17 +42,13 @@ function keptWithout(kept, name) {
   return kept.map(node => layoutNames(node).includes(name) ? removeLayoutName(node, name) : node).filter(isSplit);
 }
 
-// Showing a tab of a set-aside split brings back that whole split and sets
-// the visible split aside. Any other tab goes into the focused pane of the
-// visible layout; the tab it replaces becomes an ordinary tab. A stale focus
-// falls back to the first pane.
-export function showInWorkspace(workspace, name, focused = null) {
+// Selecting a different module preserves the visible split as a group.
+// Only an explicit docking gesture can add a tab to another layout.
+export function showInWorkspace(workspace, name) {
   const {tree = null, kept = []} = workspace;
   if (!name || layoutNames(tree).includes(name)) return workspace;
   const split = kept.find(node => layoutNames(node).includes(name));
-  if (split) return {tree: split, kept: setAside(kept.filter(node => node !== split), tree)};
-  const names = layoutNames(tree);
-  return {tree: tree ? replaceLayoutName(tree, names.includes(focused) ? focused : names[0], name) : name, kept};
+  return {tree: split || name, kept: setAside(split ? kept.filter(node => node !== split) : kept, tree)};
 }
 
 // Dragging a tab out gives it its own full view; the rest of its split stays.
@@ -73,13 +69,41 @@ export function removeFromWorkspace(workspace, name) {
   return {tree: removeLayoutName(tree, name), kept: keptWithout(kept, name)};
 }
 
-export function layoutRects(node, box = {x: 0, y: 0, width: 1, height: 1}, result = new Map()) {
-  if (!node) return result;
-  if (typeof node === 'string') { result.set(node, box); return result; }
-  const horizontal = node.axis === 'x';
-  const half = {...box, [horizontal ? 'width' : 'height']: box[horizontal ? 'width' : 'height'] / 2};
-  layoutRects(node.first, half, result);
-  layoutRects(node.second, {...half, [horizontal ? 'x' : 'y']: box[horizontal ? 'x' : 'y'] + half[horizontal ? 'width' : 'height']}, result);
+// The two children of a new split must each fit one module. When a window
+// shrinks, reserve room for every nested pane before applying saved ratios.
+export const paneMinimum = {width: 160, height: 120};
+
+export function layoutRects(tree, size, onSplit) {
+  const result = new Map(), minimum = new Map();
+  function measure(node) {
+    if (!isSplit(node)) return paneMinimum;
+    const a = measure(node.first), b = measure(node.second);
+    const bounds = node.axis === 'x'
+      ? {width: a.width + b.width, height: Math.max(a.height, b.height)}
+      : {width: Math.max(a.width, b.width), height: a.height + b.height};
+    minimum.set(node, bounds);
+    return bounds;
+  }
+  function place(node, box) {
+    if (!node) return;
+    if (!isSplit(node)) { result.set(node, box); return; }
+    const axis = node.axis, dim = axis === 'x' ? 'width' : 'height';
+    const span = size ? size[dim] * box[dim] : Infinity;
+    const first = (minimum.get(node.first) || paneMinimum)[dim];
+    const second = (minimum.get(node.second) || paneMinimum)[dim];
+    // In a very small window share the shortage without losing the user's
+    // preferred ratio. Widening it again restores the original proportions.
+    const min = first / Math.max(span, first + second);
+    const max = span <= first + second ? min : 1 - second / span;
+    const saved = Number.isFinite(node.ratio) && node.ratio > 0 && node.ratio < 1 ? node.ratio : .5;
+    const ratio = Math.max(min, Math.min(saved, max));
+    const length = box[dim] * ratio, edge = box[axis] + length;
+    onSplit?.(node, {box, edge, span, ratio, min, max});
+    place(node.first, {...box, [dim]: length});
+    place(node.second, {...box, [axis]: edge, [dim]: box[dim] - length});
+  }
+  measure(tree);
+  place(tree, {x: 0, y: 0, width: 1, height: 1});
   return result;
 }
 

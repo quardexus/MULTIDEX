@@ -35,9 +35,10 @@ Multidex renders all management views and installed web applications inside one 
 
 On desktop viewports, open application tabs can be tiled side-by-side or stacked:
 
-- **Drag docking**: drag any app tab over the workspace area and drop onto the **Left**, **Top**, **Right**, or **Bottom** zone of a visible pane (`Esc` cancels). A split direction is disabled if the resulting pane would be smaller than `320 × 240 px`.
+- **Drag docking**: drag any app tab over the workspace area and drop onto the **Left**, **Top**, **Right**, or **Bottom** zone of a visible pane (`Esc` cancels). A split direction is disabled when the target is under 320 px wide for a vertical divider or 240 px high for a horizontal divider.
 - **Keyboard docking**: with a tab focused, press `Alt+Shift+Arrow` to dock to that side of the focused pane, and `Alt+Shift+Enter` to undock.
-- **Split groups**: dropping a tab onto the tab bar opens it full-screen while keeping the remaining split intact and set aside; clicking any tab in a set-aside split restores the entire layout. Clicking an unsplit tab loads it into the currently focused pane.
+- **Split groups**: dropping a tab onto the tab bar opens it full-screen while keeping the remaining split intact and set aside; clicking any tab in a set-aside split restores the entire layout. An app outside a group opens in its own full tab. Select any tab of the previous group to return to the same split and sizes.
+- **Resize panes** — drag the shared edge, or focus it and use the arrow keys. Press `Esc` during a drag to cancel. Double-click the divider or press `Enter` to return to equal sizes. Layouts last until the page reloads.
 - **Own window** (Windows desktop): dragging a tab out of the main window gives the application a window of its own.
 - **Cross-app drag-and-drop**: applications using the `mdx.dragDrop` SDK can drag typed JSON payloads (up to 64 KiB) directly between visible split panes.
 

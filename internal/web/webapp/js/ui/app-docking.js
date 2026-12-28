@@ -1,4 +1,5 @@
-import {dockLayout, dockSides, dockSideAt, layoutNames, layoutRects, removeLayoutName, paintLayoutRect,
+import {createSplitters} from './app-splitters.js';
+import {paneMinimum, dockLayout, dockSides, dockSideAt, layoutNames, layoutRects, removeLayoutName, paintLayoutRect,
   showInWorkspace, undockInWorkspace, dockInWorkspace, removeFromWorkspace} from './app-layout.js';
 
 export function createAppDocking({container, bar, getEntries, onSelect, onChange, onDragStart, onDetach, label = side => side}) {
@@ -11,8 +12,14 @@ export function createAppDocking({container, bar, getEntries, onSelect, onChange
   const eligible = name => { const entry = entries().get(name); return entry && !entry.background && !entry.closed; };
   const inside = (x, y, rect) => rect.width > 0 && rect.height > 0 && x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
 
+  const splitters = createSplitters(container, render, () => !disposed && !compact() && !drag, onDragStart);
+  const observer = new win.ResizeObserver(() => {
+    if (!disposed && !compact() && tree && typeof tree !== 'string') render();
+  });
+  observer.observe(container);
+
   function syncFrameFocus() {
-    if (disposed || compact() || drag || document.hidden) return;
+    if (disposed || compact() || drag || splitters.active || document.hidden) return;
     for (const [name, entry] of entries()) {
       if (document.activeElement === entry.iframe && layoutNames(tree).includes(name) && focused !== name) {
         onSelect(name);
@@ -38,14 +45,26 @@ export function createAppDocking({container, bar, getEntries, onSelect, onChange
   function render() {
     // Preserve the desktop split tree and the actual iframe nodes. A narrow
     // viewport presents its focused pane, then restores the same split later.
-    const boxes = compact() && focused ? new Map([[focused, {x: 0, y: 0, width: 1, height: 1}]]) : layoutRects(tree);
+    if (disposed) return;
+    const splits = new Map();
+    const visible = compact() ? focused : tree;
+    const size = visible && typeof visible !== 'string' ? container.getBoundingClientRect() : null;
+    const boxes = layoutRects(visible, size, (node, geometry) => splits.set(node, geometry));
+    splitters.paint(splits);
     for (const [name, entry] of entries()) {
       const box = boxes.get(name), active = !!box && !entry.background;
       entry.iframe?.classList.toggle('active', active);
       entry.iframe?.classList.toggle('app-pane-focused', active && name === focused);
       entry.loading?.classList.toggle('active', active && !entry.loaded);
       entry.frozenCover?.classList.toggle('active', active);
-      if (box) { paintLayoutRect(entry.iframe, box); paintLayoutRect(entry.loading, box); paintLayoutRect(entry.frozenCover, box); }
+      if (box) {
+        // Only panes touching the bottom edge have rounded lower corners.
+        for (const layer of [entry.iframe, entry.loading, entry.frozenCover]) {
+          if (!layer) continue;
+          layer.classList.toggle('app-pane-above', box.y + box.height < 1 - 1e-9);
+          paintLayoutRect(layer, box);
+        }
+      }
     }
     container.classList.toggle('app-frames--split', boxes.size > 1);
     refreshFocusWatcher();
@@ -54,10 +73,9 @@ export function createAppDocking({container, bar, getEntries, onSelect, onChange
 
   function select(name) {
     if (disposed || !eligible(name)) return;
-    if (drag) cancel();
-    // A narrow viewport shows the chosen pane over the same desktop layout. On
-    // desktop a tab outside every split takes the focused pane, as before.
-    if (!tree || !compact()) ({tree, kept} = showInWorkspace({tree, kept}, name, focused));
+    if (drag || splitters.active) cancel();
+    // On mobile, leave the desktop groups in place until the viewport widens.
+    if (!tree || !compact()) ({tree, kept} = showInWorkspace({tree, kept}, name));
     focused = name;
     render();
   }
@@ -77,10 +95,10 @@ export function createAppDocking({container, bar, getEntries, onSelect, onChange
       repaintTimer = win.setTimeout(() => { repaintTimer = 0; if (!disposed && !drag) onChange?.(); }, 0);
     } else if (!disposed) onChange?.();
   }
-  function cancel() { finish(); }
+  function cancel() { splitters.cancel(); finish(); }
 
   function remove(name) {
-    if (drag) cancel();
+    if (drag || splitters.active) cancel();
     ({tree, kept} = removeFromWorkspace({tree, kept}, name));
     if (focused === name) focused = layoutNames(tree)[0] || null;
     render();
@@ -89,13 +107,15 @@ export function createAppDocking({container, bar, getEntries, onSelect, onChange
 
   function allowed(source, target, side) {
     if (disposed || compact() || !eligible(source) || !eligible(target) || source === target || !dockSides.includes(side)) return false;
-    const box = layoutRects(removeLayoutName(tree, source)).get(target);
-    if (!box) return false;
     const rect = container.getBoundingClientRect();
-    return side === 'left' || side === 'right' ? rect.width * box.width >= 320 : rect.height * box.height >= 240;
+    const box = layoutRects(removeLayoutName(tree, source), rect).get(target);
+    if (!box) return false;
+    const dim = side === 'left' || side === 'right' ? 'width' : 'height';
+    return rect[dim] * box[dim] >= 2 * paneMinimum[dim];
   }
 
   function dock(source, target, side) {
+    splitters.cancel();
     if (!allowed(source, target, side)) return false;
     ({tree, kept} = dockInWorkspace({tree, kept}, source, target, side));
     focused = source;
@@ -105,6 +125,7 @@ export function createAppDocking({container, bar, getEntries, onSelect, onChange
 
   function undock(name) {
     if (disposed || !eligible(name)) return;
+    splitters.cancel();
     ({tree, kept} = undockInWorkspace({tree, kept}, name)); focused = name;
     cancel(); render(); onSelect(name); onChange?.();
   }
@@ -112,7 +133,7 @@ export function createAppDocking({container, bar, getEntries, onSelect, onChange
   function showTargets() {
     overlay = document.createElement('div'); overlay.className = 'app-dock-overlay';
     const hint = document.createElement('div'); hint.className = 'app-dock-preview'; hint.hidden = true; overlay.append(hint);
-    for (const [target, box] of layoutRects(tree)) {
+    for (const [target, box] of layoutRects(tree, container.getBoundingClientRect())) {
       const pane = document.createElement('div'); pane.className = 'app-dock-target';
       pane.dataset.app = target; paintLayoutRect(pane, box);
       for (const side of dockSides) {
@@ -132,7 +153,7 @@ export function createAppDocking({container, bar, getEntries, onSelect, onChange
     overlay.querySelectorAll('.selected').forEach(item => item.classList.remove('selected'));
     const rect = container.getBoundingClientRect();
     if (!inside(x, y, rect)) return null;
-    for (const [target, box] of layoutRects(tree)) {
+    for (const [target, box] of layoutRects(tree, rect)) {
       const paneRect = {left: rect.left + box.x * rect.width, top: rect.top + box.y * rect.height,
         width: box.width * rect.width, height: box.height * rect.height};
       const side = dockSideAt(x, y, paneRect);
@@ -141,7 +162,7 @@ export function createAppDocking({container, bar, getEntries, onSelect, onChange
       pane?.querySelector(`.app-dock-sector--${side}`)?.classList.add('selected');
       // Use the final layout: moving an existing sibling first expands its
       // former partner, so half of the old pane would be a false preview.
-      paintLayoutRect(hint, layoutRects(dockLayout(tree, drag.name, target, side)).get(drag.name));
+      paintLayoutRect(hint, layoutRects(dockLayout(tree, drag.name, target, side), rect).get(drag.name));
       hint.hidden = false;
       return {target, side};
     }
@@ -155,7 +176,7 @@ export function createAppDocking({container, bar, getEntries, onSelect, onChange
     opener.setAttribute('aria-keyshortcuts', 'Alt+Shift+ArrowLeft Alt+Shift+ArrowRight Alt+Shift+ArrowUp Alt+Shift+ArrowDown Alt+Shift+Enter');
     opener.addEventListener('dragstart', event => event.preventDefault());
     opener.addEventListener('pointerdown', event => {
-      if (disposed || compact() || drag || !eligible(name) || event.button !== 0 || event.isPrimary === false || !Number.isInteger(event.pointerId)) return;
+      if (disposed || compact() || drag || splitters.active || !eligible(name) || event.button !== 0 || event.isPrimary === false || !Number.isInteger(event.pointerId)) return;
       suppressClick = false;
       drag = {name, opener, pointerId: event.pointerId, x: event.clientX, y: event.clientY, started: false};
       try { opener.setPointerCapture(event.pointerId); } catch { drag = null; }
@@ -191,7 +212,7 @@ export function createAppDocking({container, bar, getEntries, onSelect, onChange
       if (drag?.opener === opener && drag.pointerId === event.pointerId) cancel();
     });
     opener.addEventListener('keydown', event => {
-      if (disposed || compact() || drag || !event.altKey || !event.shiftKey) return;
+      if (disposed || compact() || drag || splitters.active || !event.altKey || !event.shiftKey) return;
       const side = {ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'top', ArrowDown: 'bottom'}[event.key];
       if (event.key === 'Enter') { event.preventDefault(); undock(name); }
       else if (side && dock(name, focused, side)) event.preventDefault();
@@ -206,7 +227,7 @@ export function createAppDocking({container, bar, getEntries, onSelect, onChange
   document.addEventListener('click', event => {
     if (suppressClick && event.detail > 0) { suppressClick = false; event.preventDefault(); event.stopImmediatePropagation(); }
   }, {capture: true, signal: listeners.signal});
-  document.addEventListener('keydown', event => { if (event.key === 'Escape' && drag) { event.preventDefault(); cancel(); } }, {signal: listeners.signal});
+  document.addEventListener('keydown', event => { if (event.key === 'Escape' && (drag || splitters.active)) { event.preventDefault(); cancel(); } }, {signal: listeners.signal});
   document.addEventListener('mdx:section-changed', () => { cancel(); refreshFocusWatcher(); }, {signal: listeners.signal});
   document.addEventListener('mdx:layout-mode-changed', () => {
     cancel();
@@ -236,12 +257,13 @@ export function createAppDocking({container, bar, getEntries, onSelect, onChange
       if (!snapshot || disposed) return;
       const names = [snapshot.tree, ...snapshot.kept].flatMap(layoutNames);
       if (!names.every(eligible)) return;
-      tree = snapshot.tree; kept = snapshot.kept; focused = snapshot.focused; render(); onChange?.();
+      cancel();
+      ({tree, kept, focused} = structuredClone(snapshot)); render(); onChange?.();
     },
     // Whether a pane of this name is in the visible layout or a set-aside split.
     holds: name => [tree, ...kept].some(node => layoutNames(node).includes(name)),
     get dragging() { return !!drag; }, get focused() { return focused; },
     get names() { return layoutNames(tree); }, get layout() { return tree; },
-    destroy() { disposed = true; cancel(); win.clearTimeout(repaintTimer); win.clearInterval(focusTimer); focusTimer = 0; listeners.abort(); },
+    destroy() { disposed = true; cancel(); observer.disconnect(); splitters.paint(new Map()); win.clearTimeout(repaintTimer); win.clearInterval(focusTimer); focusTimer = 0; listeners.abort(); },
   };
 }
