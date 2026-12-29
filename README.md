@@ -46,7 +46,7 @@
   - **macOS**: Xcode Command Line Tools (`xcode-select --install`)
   - **Linux**: `build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev`
 
-Go resolves the pinned [Dexus](https://github.com/quardexus/dexus) (`v0.4.2`) and [AgentKit](https://github.com/quardexus/agentkit) (`v0.1.20`) modules directly from [`go.mod`](go.mod) with no local workspace required.
+Go resolves the pinned [Dexus](https://github.com/quardexus/dexus) (`v0.4.2`) and [AgentKit](https://github.com/quardexus/agentkit) (`v0.1.21`) modules directly from [`go.mod`](go.mod) with no local workspace required.
 
 ### Run from Source
 
