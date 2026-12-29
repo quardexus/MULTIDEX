@@ -2648,6 +2648,8 @@ select option { font-weight: 400; }
   display: flex;
   align-items: center;
   gap: 6px;
+  /* Keep long titles inside the card, but allow the raised badge borders above the line. */
+  overflow: clip visible;
 }
 #remote-store-list .remote-installed-state {
   display: inline-flex;

@@ -59,7 +59,7 @@ function letItSnow(menu, footer, season) {
   const sky = air.getContext('2d'), ground = drift.getContext('2d');
   const still = matchMedia('(prefers-reduced-motion: reduce)');
   let seconds = savedSeconds(season), counted = performance.now();
-  let width = 0, height = 0, line = 0, lineStart = 0, scale = 1;
+  let width = 0, height = 0, line = 0, lineStart = 0, floor = 0, scale = 1;
   let flakes = [], images = [], white = '', shade = '';
   let limit = [], fresh = [], heights = []; // px per column: the final drift, what fell lately, what is seen
   let inView = true, drawn = 0, stop = null;
@@ -108,21 +108,40 @@ function letItSnow(menu, footer, season) {
     });
   }
 
+  function fit(canvas, w, h) {
+    // Even assigning the current size clears the bitmap and resets its context.
+    const pixels = Math.round(w * scale), rows = Math.round(h * scale);
+    if (canvas.width !== pixels) canvas.width = pixels;
+    if (canvas.height !== rows) canvas.height = rows;
+  }
+
   function measure() {
-    const before = width;
-    scale = window.devicePixelRatio || 1;
-    width = air.clientWidth; height = air.clientHeight; line = drift.clientWidth; lineStart = drift.offsetLeft - air.offsetLeft;
-    for (const canvas of [air, drift]) {
-      canvas.width = Math.round(canvas.clientWidth * scale); canvas.height = Math.round(canvas.clientHeight * scale);
+    // Read layout before changing either canvas. During the sidebar transition
+    // only the ground changes width. The falling layer stays on its own clock.
+    const w = air.clientWidth, h = air.clientHeight, span = drift.clientWidth, depth = drift.clientHeight;
+    lineStart = drift.offsetLeft - air.offsetLeft;
+    const density = window.devicePixelRatio || 1;
+    const repaint = !images.length || density !== scale;
+    const resizeSky = repaint || w !== width || h !== height;
+    scale = density;
+    if (repaint) paintImages();
+    if (resizeSky) {
+      fit(air, w, h);
+      if (w !== width) flakes = [];
+      width = w; height = h;
+      const wanted = Math.min(90, Math.round(width * height / 3000));
+      flakes.length = Math.min(flakes.length, wanted);
+      while (flakes.length < wanted) flakes.push(flake(Math.random() * height));
     }
-    const columns = Math.floor(line / COLUMN) + 1;
-    limit = Array.from({length: columns}, (_, i) => driftLimit(i * COLUMN, line));
-    fresh = Array.from({length: columns}, (_, i) => fresh[i] || 0);
-    const wanted = Math.min(90, Math.round(width * height / 3000));
-    if (before !== width) flakes = [];
-    flakes.length = Math.min(flakes.length, wanted);
-    while (flakes.length < wanted) flakes.push(flake(Math.random() * height));
-    paintImages(); drawDrift(0); draw();
+    if (repaint || span !== line || depth !== floor) {
+      fit(drift, span, depth);
+      line = span; floor = depth;
+      const columns = Math.floor(line / COLUMN) + 1;
+      limit = Array.from({length: columns}, (_, i) => driftLimit(i * COLUMN, line));
+      fresh = Array.from({length: columns}, (_, i) => fresh[i] || 0);
+      drawDrift(0);
+    }
+    if (resizeSky) draw();
   }
 
   function drawDrift(passed) {
@@ -130,7 +149,7 @@ function letItSnow(menu, footer, season) {
     const level = driftLevel(seconds), fade = Math.exp(-passed / 70), spread = Math.min(0.4, passed * 0.06), old = fresh;
     fresh = old.map((value, i) => (value + ((old[i - 1] ?? value) + (old[i + 1] ?? value) - 2 * value) * spread / 2) * fade);
     heights = limit.map((most, i) => Math.min(most, most * level + fresh[i]));
-    const floor = drift.clientHeight, top = Math.max(1, ...heights);
+    const top = Math.max(1, ...heights);
     const fill = depth => {
       ground.beginPath(); ground.moveTo(0, floor);
       heights.forEach((value, i) => ground.lineTo(i * COLUMN, floor - Math.max(0, value - depth)));
