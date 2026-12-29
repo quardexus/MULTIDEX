@@ -11,6 +11,7 @@ import { initSharingSection, loadSharing } from './ui/sharing.js';
 import { initPlexus, loadPlexus } from './ui/plexus.js';
 import { initConfigEditor } from './ui/config-editor.js';
 import { initUpdates, startUpdateWatch } from './ui/updates.js';
+import { initFooterStage } from './ui/footer-stage.js';
 import { initAppNav } from './ui/app-nav.js';
 import { hasPending, onPendingChange } from './ui/module-state.js';
 import { currentModuleStatus, readModuleStatus } from './ui/module-status.js';
@@ -233,6 +234,7 @@ async function bootstrap() {
   // Register the 401 handler before the first API call: remote (tunneled)
   // access answers 401 until the admin key is entered.
   initAuthGate();
+  initFooterStage();
   let bootstrapReady = false;
   let reconnectPending = false;
   let streamConnections = 0;
