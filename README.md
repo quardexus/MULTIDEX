@@ -64,6 +64,15 @@ go run ./cmd/app --daemon   # alias: -d
 
 ### Build a Native Binary
 
+The default app version lives in [version.go](internal/config/version.go).
+A release tag and its source archive build with the same version, including
+with plain `go build` and `go run`. No Git metadata is required.
+
+GitHub Actions checks formatting, runs `go vet` and compiles the desktop
+app without the optional engine on Windows, Linux and macOS. The desktop
+app includes a local package archive, a client for remote catalogs and
+peer sharing. Hosting a standalone package registry is outside this build.
+
 ```bash
 # Engine-free standalone desktop binary (recommended for building from source)
 node scripts/build-app.js --no-builtin-engine

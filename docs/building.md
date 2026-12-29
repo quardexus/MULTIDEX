@@ -15,6 +15,22 @@ native or Docker delivery targets. Read
 [environment operations](DEVELOPMENT_ENVIRONMENTS.md) for that flow; the host
 build commands below do not install SDKs for application stacks.
 
+## Version and build scope
+
+Check out a release tag to reproduce its source version. For example,
+`git checkout v0.8.17` sets the default version to `0.8.17`. Source ZIPs
+and checkouts without tags use the same tracked value in
+[`internal/config/version.go`](../internal/config/version.go).
+A development commit can already carry the number of an upcoming release.
+This number alone does not certify an official signed download.
+
+For an explicitly versioned build, use
+`node scripts/build-app.js --no-builtin-engine --version 0.8.17`.
+An explicit version applies to that build only. The standard workflow checks
+the engine-free desktop build on Windows, Linux and macOS. The host keeps
+its local QBOX archive and can share published packages with peers. A separate
+registry service is not part of the source distribution.
+
 ## Dependencies
 
 Building from source requires **Go 1.25+** and **Node.js 20+**.
