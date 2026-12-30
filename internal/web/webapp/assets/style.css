@@ -180,6 +180,7 @@ a { color: inherit; text-decoration: none; }
 }
 
 .sidebar {
+  --nav-motion: .25s cubic-bezier(0.4, 0, 0.2, 1);
   width: var(--sidebar-w);
   flex-shrink: 0;
   display: flex;
@@ -353,7 +354,9 @@ a { color: inherit; text-decoration: none; }
 
 .sidebar.side-compact .sidebar-brand { padding: 4px 0 16px; text-align: center; }
 .sidebar.side-compact .brand-profile { display: none; }
-.sidebar.side-compact .nav-item      { padding: 0; justify-content: center; height: 32px; gap: 0; }
+/* 32px row, 1px borders and a 16px icon. Keep the leading edge anchored
+   while the sidebar is still wider than its compact size. */
+.sidebar.side-compact .nav-item      { padding: 0 7px; height: 32px; gap: 0; }
 .sidebar.side-compact .nav-item svg  { transform: none; }
 .sidebar.side-compact .sidebar-footer { justify-content: center; padding-left: 0; padding-right: 0; }
 .sidebar.side-compact .sidebar-toggle { margin-left: 0; }
@@ -514,7 +517,9 @@ a { color: inherit; text-decoration: none; }
   font-size: 13px;
   letter-spacing: .6px;
   text-transform: uppercase;
-  transition: color .08s ease-out, background-color .08s ease-out, border-color .08s ease-out, box-shadow .08s ease-out, text-shadow .08s ease-out;
+  transition: color .08s ease-out, background-color .08s ease-out, border-color .08s ease-out,
+              box-shadow .08s ease-out, text-shadow .08s ease-out,
+              height var(--nav-motion), padding var(--nav-motion), gap var(--nav-motion);
   border: 1px solid transparent;
   user-select: none;
   overflow: hidden;
@@ -536,6 +541,17 @@ a { color: inherit; text-decoration: none; }
 }
 
 .nav-item svg { flex-shrink: 0; width: 16px; height: 16px; transform: translateY(-1px); }
+/* Keep the original 250ms travel after the 50ms compact delay. The wordmark
+   and rows move together, independently of the faster hover feedback. */
+@media (prefers-reduced-motion: no-preference) {
+  .sidebar-brand { transition: padding-bottom var(--nav-motion); }
+  .sidebar .brand-subtitle {
+    max-height: 2em;
+    transition: opacity .2s ease, margin var(--nav-motion), max-height var(--nav-motion);
+  }
+  .sidebar.side-compact .brand-subtitle { height: auto; max-height: 0; }
+  .nav-item svg { transition: transform var(--nav-motion); }
+}
 .nav-item:focus { outline: none; }
 .nav-item:focus-visible {
   outline: 1px solid rgba(var(--mdx-accent), .85);
