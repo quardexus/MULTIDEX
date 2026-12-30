@@ -57,6 +57,12 @@ const securityLdflags = trustedBuildLdflags({ keys: trustedKeys, dexusVersion: e
 const hasVersionLdflag = /github\.com\/quardexus\/multidex\/internal\/config\.AppVersion=/.test(ldflags);
 const versionLdflag = hasVersionLdflag ? '' : appVersionLdflag(path.join(appRoot, 'internal', 'config', 'version.go'), version);
 const effectiveLdflags = [ldflags, versionLdflag, target.appLdflags, securityLdflags].filter(Boolean).join(' ');
+let buildEnv = { ...process.env, GOWORK: releaseGoWork, GOOS: target.goos, GOARCH: target.goarch };
+delete buildEnv.UPDATE_SIGNING_KEY;
+delete buildEnv.AUTHOR_SIGNING_KEY;
+if (target.goos === 'windows') {
+  buildEnv = require('./windows-cgo').windowsDesktopEnv(buildEnv);
+}
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'multidex-app-build-'));
 const tempOutput = path.join(tempDir, path.basename(output));
 let engine, failure;
@@ -85,9 +91,6 @@ try {
   if (tags) args.push('-tags', tags);
   if (effectiveLdflags) args.push(`-ldflags=${effectiveLdflags}`);
   args.push('-o', tempOutput, './cmd/app');
-  const buildEnv = { ...process.env, GOWORK: releaseGoWork, GOOS: target.goos, GOARCH: target.goarch };
-  delete buildEnv.UPDATE_SIGNING_KEY;
-  delete buildEnv.AUTHOR_SIGNING_KEY;
   execFileSync('go', args, {
     cwd: appRoot,
     env: buildEnv,

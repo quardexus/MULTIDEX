@@ -1,7 +1,7 @@
 # Building Multidex
 
 The desktop app (`cmd/app`) embeds a native WebView, which requires CGO on
-macOS and Linux — so the unified GUI/TUI/server binary must be built **natively
+Windows, macOS and Linux — so the unified GUI/TUI/server binary must be built **natively
 on each OS**. Pure Dexus/TUI packages cross-compile with `CGO_ENABLED=0`, while
 full desktop builds include the native WebView.
 
@@ -55,11 +55,34 @@ development without embedding the engine payload.
 
 ## Windows
 
-```bash
-make build          # bin/multidex-app.exe
-# or directly without built-in engine:
+On Windows x64 install MinGW-w64 with both GCC and G++. For MSYS2, run
+`pacman -S --needed mingw-w64-ucrt-x86_64-gcc` in the UCRT64 terminal once.
+From PowerShell in the folder containing `go.mod`, run these commands.
+
+```powershell
 node scripts/build-app.js --no-builtin-engine
+if ($LASTEXITCODE -eq 0) { .\bin\multidex-app.exe }
 ```
+
+The desktop build enables CGO for the compiler process and uses the toolchain on
+`PATH`. If the default compiler pair is missing, the x64 build checks
+`C:\msys64\ucrt64\bin` and then `C:\msys64\mingw64\bin`. Custom compiler
+settings in `CC` and `CXX` take precedence. The script leaves the system
+environment and saved Go settings unchanged.
+
+For a nonstandard installation or direct `go run ./cmd/app`, set up the
+current PowerShell session first. Adjust the path to match your compiler.
+
+```powershell
+$env:Path = "C:\msys64\ucrt64\bin;$env:Path"
+$env:CGO_ENABLED = "1"
+Get-Command gcc, g++ -ErrorAction Stop
+go env CGO_ENABLED CC CXX
+```
+
+If Go reports `undefined: WebView`, check that CGO is enabled. Go skips
+`internal/webview/webview.go` when CGO is off. Building `./cmd/server`
+separately is unnecessary for the desktop app.
 
 Windows builds stamp the executable icon, version info, and
 `consoleAllocationPolicy=detached` manifest using `goversioninfo` (automatically

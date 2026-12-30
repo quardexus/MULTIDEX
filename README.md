@@ -42,7 +42,7 @@
 - **Go 1.25+**
 - **Node.js 20+**
 - Native WebView build prerequisites:
-  - **Windows**: MSVC/MinGW toolchain (`go run` automatically fetches `goversioninfo` when stamping resources)
+  - **Windows**: MinGW-w64 GCC and G++ for the CGO WebView. The [Windows build script](docs/building.md#windows) detects standard MSYS2 UCRT64 and MinGW64 installations on x64.
   - **macOS**: Xcode Command Line Tools (`xcode-select --install`)
   - **Linux**: `build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev`
 
