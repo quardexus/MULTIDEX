@@ -181,6 +181,8 @@ a { color: inherit; text-decoration: none; }
 
 .sidebar {
   --nav-motion: .25s cubic-bezier(0.4, 0, 0.2, 1);
+  /* Vertical travel starts 50ms into collapse. Finish within the 250ms width transition. */
+  --nav-vertical: 200ms cubic-bezier(0.4, 0, 0.2, 1);
   width: var(--sidebar-w);
   flex-shrink: 0;
   display: flex;
@@ -519,7 +521,8 @@ a { color: inherit; text-decoration: none; }
   text-transform: uppercase;
   transition: color .08s ease-out, background-color .08s ease-out, border-color .08s ease-out,
               box-shadow .08s ease-out, text-shadow .08s ease-out,
-              height var(--nav-motion), padding var(--nav-motion), gap var(--nav-motion);
+              height var(--nav-vertical), padding-top var(--nav-vertical), padding-bottom var(--nav-vertical),
+              padding-left var(--nav-motion), padding-right var(--nav-motion), gap var(--nav-motion);
   border: 1px solid transparent;
   user-select: none;
   overflow: hidden;
@@ -541,17 +544,13 @@ a { color: inherit; text-decoration: none; }
 }
 
 .nav-item svg { flex-shrink: 0; width: 16px; height: 16px; transform: translateY(-1px); }
-/* Keep the original 250ms travel after the 50ms compact delay. The wordmark
-   and rows move together, independently of the faster hover feedback. */
-@media (prefers-reduced-motion: no-preference) {
-  .sidebar-brand { transition: padding-bottom var(--nav-motion); }
-  .sidebar .brand-subtitle {
-    max-height: 2em;
-    transition: opacity .2s ease, margin var(--nav-motion), max-height var(--nav-motion);
-  }
-  .sidebar.side-compact .brand-subtitle { height: auto; max-height: 0; }
-  .nav-item svg { transition: transform var(--nav-motion); }
+.sidebar-brand { transition: padding-bottom var(--nav-vertical); }
+.sidebar .brand-subtitle {
+  max-height: 2em;
+  transition: opacity .2s ease, margin var(--nav-vertical), max-height var(--nav-vertical);
 }
+.sidebar.side-compact .brand-subtitle { height: auto; max-height: 0; }
+.nav-item svg { transition: transform var(--nav-vertical); }
 .nav-item:focus { outline: none; }
 .nav-item:focus-visible {
   outline: 1px solid rgba(var(--mdx-accent), .85);
@@ -875,7 +874,10 @@ html[data-mdx-theme='light'] .menu-drift { --menu-snow-shade: rgba(120, 150, 190
 }
 @media (prefers-reduced-motion: reduce) {
   .btn,
-  .nav-item {
+  html:not([data-mdx-rdp]) .nav-item,
+  html:not([data-mdx-rdp]) .nav-item svg,
+  html:not([data-mdx-rdp]) .sidebar-brand,
+  html:not([data-mdx-rdp]) .sidebar .brand-subtitle {
     transition: none;
   }
 }

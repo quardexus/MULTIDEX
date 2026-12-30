@@ -40,6 +40,9 @@ import (
 
 // ── Main ─────────────────────────────────────────────────────────────────────
 
+// Only Windows supplies the session transport probe.
+var desktopRDP func() bool
+
 func main() {
 	os.Exit(run())
 }
@@ -831,6 +834,9 @@ func run() int {
 			labels.Application = windowTitle
 			return webview.SetDesktopMenuLabels(w, labels)
 		})
+	}
+	if desktopRDP != nil {
+		_ = w.Bind("nativeRemoteDesktop", desktopRDP)
 	}
 	_ = w.Bind("nativeQuit", trayPolicy.requestQuit)
 	_ = w.Bind("nativeSetTrayLabels", func(show, quit string) {

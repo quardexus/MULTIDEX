@@ -12,6 +12,7 @@ import { initPlexus, loadPlexus } from './ui/plexus.js';
 import { initConfigEditor } from './ui/config-editor.js';
 import { initUpdates, startUpdateWatch } from './ui/updates.js';
 import { initFooterStage } from './ui/footer-stage.js';
+import { initSidebarMotion } from './ui/sidebar-motion.js';
 import { initAppNav } from './ui/app-nav.js';
 import { hasPending, onPendingChange } from './ui/module-state.js';
 import { currentModuleStatus, readModuleStatus } from './ui/module-status.js';
@@ -314,6 +315,7 @@ async function bootstrap() {
   try { new Worker(new URL('./font-lookup.js', import.meta.url)).onerror = event => event.preventDefault(); } catch (_) { /* no workers here */ }
   handoffConversationPresentation(initConversationPanel());
   wireNav();
+  initSidebarMotion();
   initSidebarToggle();
   initMobileLayout();
   initProfile();

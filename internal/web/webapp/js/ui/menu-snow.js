@@ -57,7 +57,8 @@ function letItSnow(menu, footer, season) {
   };
   const air = layer('menu-snow'), drift = layer('menu-drift');
   const sky = air.getContext('2d'), ground = drift.getContext('2d');
-  const still = matchMedia('(prefers-reduced-motion: reduce)');
+  const preference = matchMedia('(prefers-reduced-motion: reduce)');
+  const still = () => preference.matches && !document.documentElement.hasAttribute('data-mdx-rdp');
   let seconds = savedSeconds(season), counted = performance.now();
   let width = 0, height = 0, line = 0, lineStart = 0, floor = 0, scale = 1;
   let flakes = [], images = [], white = '', shade = '';
@@ -186,7 +187,7 @@ function letItSnow(menu, footer, season) {
 
   function draw() {
     sky.setTransform(scale, 0, 0, scale, 0, 0); sky.clearRect(0, 0, width, height);
-    if (still.matches) return;
+    if (still()) return;
     for (const one of flakes) {
       if (one.left === undefined) continue;
       const image = images[one.image], along = one.left - lineStart, beside = along < 0 || along > line;
@@ -198,7 +199,7 @@ function letItSnow(menu, footer, season) {
     sky.globalAlpha = 1;
   }
 
-  const moving = () => inView && !document.hidden && !still.matches;
+  const moving = () => inView && !document.hidden && !still();
   const pause = () => { stop?.(); stop = null; };
   const play = () => { if (moving()) stop ??= onSlowClock(next); };
   function next(passed, now) {
@@ -221,7 +222,8 @@ function letItSnow(menu, footer, season) {
   document.addEventListener('visibilitychange', visibility, {signal});
   document.addEventListener('mdx:theme-changed', theme, {signal});
   window.addEventListener('pagehide', save, {signal});
-  still.addEventListener('change', motion, {signal});
+  preference.addEventListener('change', motion, {signal});
+  document.addEventListener('mdx:sidebar-motion', motion, {signal});
   play();
 
   return {season, end() {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026 Quardexus
 
-// 0.8.18 only. Subsequent releases keep the static [beta] in index.html.
+// Until January 1, 2027 UTC. Later releases keep the static [beta] in index.html.
 // This describes the application, not the signed-in account's title.
 export function initFooterStage() {
   const label = document.querySelector('#sidebarVersionButton .footer-stage');
