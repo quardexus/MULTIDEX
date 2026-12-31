@@ -1719,7 +1719,11 @@ function createAppEntry(name, port, background = false, waitForStart = false, la
       requireCurrentAppEntry(name, entry);
       if (launchOptions.reconcile) await launchOptions.reconcile();
       requireCurrentAppEntry(name, entry);
-      const source = await mintAppFrameSource(entry, {ifUnowned: !!launchOptions.ifUnowned && entry.background});
+      const source = await mintAppFrameSource(entry, {ifUnowned: !!launchOptions.ifUnowned && entry.background}).catch(error => {
+        // Opened on purpose while the background request was on its way: take the app.
+        if (error?.code !== 'frame_owned' || entry.background) throw error;
+        return mintAppFrameSource(entry);
+      });
       if (launchOptions.reconcile) await launchOptions.reconcile();
       requireCurrentAppEntry(name, entry);
       entry.sourceAssigned = true;
