@@ -7,12 +7,20 @@ export function profileMessage(key, fallback, params = null) {
   return { key, fallback, params };
 }
 
-export function profileMessageText(message, translate) {
+export function profileMessageText(message, translate, lang = 'en') {
   if (!message) return '';
   if (typeof message === 'string') return message;
   let text = translate(message.key, message.fallback);
-  for (const [name, value] of Object.entries(message.params || {})) text = text.replace(`{${name}}`, String(value ?? ''));
+  for (const [name, value] of Object.entries(message.params || {})) {
+    text = text.replace(`{${name}}`, name === 'wait' ? waitText(value, lang) : String(value ?? ''));
+  }
   return text;
+}
+
+// "40 seconds", "15 minutes", "24 hours", never shorter than the wait.
+function waitText(seconds, lang) {
+  const [size, unit] = seconds < 60 ? [1, 'second'] : seconds < 3600 ? [60, 'minute'] : [3600, 'hour'];
+  return new Intl.NumberFormat(lang, { style: 'unit', unit, unitDisplay: 'long' }).format(Math.ceil(seconds / size));
 }
 
 // IAM failures said in the user's language rather than in the service's English text.
@@ -36,6 +44,10 @@ export function isProfileUnreachable(err) {
 export function profileErrorMessage(err, fallbackKey, fallbackText) {
   const known = KNOWN_ERRORS[err?.code];
   if (known) return profileMessage(known[0], known[1]);
+  const wait = Number(err?.details?.retry_after);
+  if (err?.code === 'too_many_attempts' && wait > 0) {
+    return profileMessage('profile.err_too_many_attempts', 'Too many attempts. Try again in {wait}.', { wait });
+  }
   const text = typeof err?.message === 'string' ? err.message.trim() : '';
   return text || profileMessage(fallbackKey, fallbackText);
 }

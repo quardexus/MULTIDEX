@@ -207,6 +207,7 @@
   "profile.err_logout_failed": "Çıkış yapılamadı.",
   "profile.err_oauth_failed": "OAuth girişi başarısız.",
   "profile.err_code_not_sent": "Kod gönderilemedi. Daha sonra tekrar deneyin.",
+  "profile.err_too_many_attempts": "Çok fazla deneme yapıldı. Kalan bekleme süresi: {wait}.",
   "profile.err_account_exists": "Bu e-posta adresiyle kayıtlı bir hesap zaten var. O hesabın parolasıyla giriş yapın.",
   "profile.err_token_unverifiable": "Kimlik doğrulama hizmetinin yanıtı doğrulanamadı. Hizmet adresini kontrol edin veya daha sonra tekrar deneyin.",
   "profile.err_session_not_saved": "Giriş yapıldı, ancak oturum bu bilgisayara kaydedilemedi: yeniden başlattıktan sonra tekrar giriş yapmanız gerekecek.",

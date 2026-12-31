@@ -153,25 +153,32 @@ func (s *Store) ExportArchiveDescriptor(path, name, version, channel string) err
 // identity/metadata afterwards. A partial/concurrent publisher cannot pair a
 // manifest from one generation with the bytes of another generation.
 func inspectStableCatalogArchive(path string) (*Manifest, int64, string, error) {
-	return inspectStableArchive(path, true)
-}
-
-func inspectStableArchive(path string, parseManifest bool) (*Manifest, int64, string, error) {
-	before, err := os.Lstat(path)
+	found, err := readWholeArchive(path)
+	if err == nil {
+		err = found.invalid
+	}
 	if err != nil {
 		return nil, 0, "", err
 	}
+	return found.manifest, found.file.Size(), found.digest, nil
+}
+
+func readWholeArchive(path string) (verifiedArchive, error) {
+	before, err := os.Lstat(path)
+	if err != nil {
+		return verifiedArchive{}, err
+	}
 	if !before.Mode().IsRegular() || before.Mode()&os.ModeSymlink != 0 {
-		return nil, 0, "", errors.New("archive must be a real regular file")
+		return verifiedArchive{}, errors.New("archive must be a real regular file")
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, 0, "", err
+		return verifiedArchive{}, err
 	}
 	defer f.Close()
 	opened, err := f.Stat()
 	if err != nil || !os.SameFile(before, opened) {
-		return nil, 0, "", errors.New("archive changed while opening")
+		return verifiedArchive{}, errors.New("archive changed while opening")
 	}
 	hash := func() (string, error) {
 		h := sha256.New()
@@ -180,30 +187,24 @@ func inspectStableArchive(path string, parseManifest bool) (*Manifest, int64, st
 	}
 	digest, err := hash()
 	if err != nil {
-		return nil, 0, "", err
+		return verifiedArchive{}, err
 	}
-	var manifest *Manifest
-	if parseManifest {
-		manifest, err = readCatalogManifest(f, before.Size())
-		if err != nil {
-			return nil, 0, "", err
-		}
-	}
+	manifest, invalid := readCatalogManifest(f, before.Size())
 	afterDigest, err := hash()
 	if err != nil {
-		return nil, 0, "", err
+		return verifiedArchive{}, err
 	}
 	after, err := os.Lstat(path)
 	if err != nil || !os.SameFile(before, after) || before.Size() != after.Size() || !before.ModTime().Equal(after.ModTime()) || digest != afterDigest {
-		return nil, 0, "", errors.New("archive changed during catalog export")
+		return verifiedArchive{}, errors.New("archive changed during catalog export")
 	}
-	return manifest, before.Size(), digest, nil
+	return verifiedArchive{file: before, digest: digest, manifest: manifest, invalid: invalid}, nil
 }
 
 // inspectStableLocalArchive validates archive file identity, manifest structure,
 // and stability without hashing the full archive when a local caller already
 // holds the recorded checksum sidecar (or only needs version identity).
-// Public/P2P catalogs and descriptor exports still use inspectStableCatalogArchive.
+// Public/P2P catalogs (Store.verified) and descriptor exports hash the bytes.
 func inspectStableLocalArchive(path string, verifyArtifacts bool) (*Manifest, int64, error) {
 	before, err := os.Lstat(path)
 	if err != nil {

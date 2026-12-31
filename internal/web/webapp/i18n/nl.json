@@ -207,6 +207,7 @@
   "profile.err_logout_failed": "Uitloggen mislukt.",
   "profile.err_oauth_failed": "OAuth-inloggen mislukt.",
   "profile.err_code_not_sent": "De code kon niet worden verzonden. Probeer het later opnieuw.",
+  "profile.err_too_many_attempts": "Te veel pogingen. Probeer het over {wait} opnieuw.",
   "profile.err_account_exists": "Er bestaat al een account met dit e-mailadres. Log in met het wachtwoord daarvan.",
   "profile.err_token_unverifiable": "Het antwoord van de authenticatiedienst kon niet worden gecontroleerd. Controleer het adres van de dienst of probeer het later opnieuw.",
   "profile.err_session_not_saved": "Ingelogd, maar de sessie kon niet op deze computer worden opgeslagen: na een herstart moet u opnieuw inloggen.",

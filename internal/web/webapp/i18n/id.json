@@ -207,6 +207,7 @@
   "profile.err_logout_failed": "Gagal keluar.",
   "profile.err_oauth_failed": "Login OAuth gagal.",
   "profile.err_code_not_sent": "Kode tidak dapat dikirim. Coba lagi nanti.",
+  "profile.err_too_many_attempts": "Terlalu banyak percobaan. Coba lagi dalam {wait}.",
   "profile.err_account_exists": "Akun dengan email ini sudah ada. Masuk dengan kata sandi akun tersebut.",
   "profile.err_token_unverifiable": "Jawaban layanan autentikasi tidak dapat diverifikasi. Periksa alamat layanan atau coba lagi nanti.",
   "profile.err_session_not_saved": "Berhasil masuk, tetapi sesi tidak dapat disimpan di komputer ini: setelah dimulai ulang, Anda perlu masuk lagi.",

@@ -206,6 +206,7 @@
   "profile.err_logout_failed": "Could not sign out.",
   "profile.err_oauth_failed": "OAuth sign-in failed.",
   "profile.err_code_not_sent": "Couldn't send the code. Try again later.",
+  "profile.err_too_many_attempts": "Too many attempts. Try again in {wait}.",
   "profile.err_account_exists": "An account with this email already exists. Sign in with its password.",
   "profile.err_token_unverifiable": "Couldn't verify the response from the authentication service. Check the service address or try again later.",
   "profile.err_session_not_saved": "Signed in, but the session couldn't be saved on this computer: after a restart you will need to sign in again.",

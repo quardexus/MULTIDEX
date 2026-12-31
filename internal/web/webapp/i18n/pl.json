@@ -207,6 +207,7 @@
   "profile.err_logout_failed": "Nie udało się wylogować.",
   "profile.err_oauth_failed": "Logowanie OAuth nie powiodło się.",
   "profile.err_code_not_sent": "Nie udało się wysłać kodu. Spróbuj ponownie później.",
+  "profile.err_too_many_attempts": "Zbyt wiele prób. Pozostały czas oczekiwania: {wait}.",
   "profile.err_account_exists": "Konto z tym adresem email już istnieje. Zaloguj się jego hasłem.",
   "profile.err_token_unverifiable": "Nie udało się zweryfikować odpowiedzi usługi uwierzytelniania. Sprawdź adres usługi lub spróbuj ponownie później.",
   "profile.err_session_not_saved": "Zalogowano, ale nie udało się zapisać sesji na tym komputerze: po ponownym uruchomieniu trzeba będzie zalogować się ponownie.",

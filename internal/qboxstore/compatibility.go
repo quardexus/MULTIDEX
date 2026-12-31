@@ -6,6 +6,7 @@ package qboxstore
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/url"
 	"regexp"
 	"sort"
@@ -283,9 +284,7 @@ func (s *Store) CompatibleProducts(publicOnly bool, c ClientCapabilities) ([]Pro
 	return result, nil
 }
 
-// One response scans each visible product exactly once. Product summaries and
-// P2P release details derive from the same snapshot, without a persistent cache
-// that could mistake file timestamps for content integrity.
+// One response scans each visible product exactly once: product summaries and P2P release details agree.
 func (s *Store) compatibleInventory(publicOnly bool, c ClientCapabilities, scan func(string, string, string) ([]Release, error)) ([]CatalogProduct, error) {
 	if c.Channel != "" && !ValidChannel(c.Channel) {
 		return nil, fmt.Errorf("invalid channel")
@@ -300,6 +299,7 @@ func (s *Store) compatibleInventory(publicOnly bool, c ClientCapabilities, scan 
 	}
 	sort.Strings(names)
 	result := make([]CatalogProduct, 0, len(names))
+	var unreadable error
 	for _, name := range names {
 		app := md.Apps[name]
 		if publicOnly && !app.Shared {
@@ -307,7 +307,9 @@ func (s *Store) compatibleInventory(publicOnly bool, c ClientCapabilities, scan 
 		}
 		releases, err := scan(name, c.scanChannel(), "")
 		if err != nil {
-			return nil, err
+			log.Printf("package store: %s is left out: %v", name, err)
+			unreadable = err
+			continue
 		}
 		scanned := releases
 		releases = selectCompatible(scanned, c)
@@ -330,6 +332,9 @@ func (s *Store) compatibleInventory(publicOnly bool, c ClientCapabilities, scan 
 		}
 		sort.Strings(selected.Channels)
 		result = append(result, CatalogProduct{Product: *selected, Releases: releases})
+	}
+	if len(result) == 0 && unreadable != nil {
+		return nil, unreadable // a broken disk must not look like an empty store
 	}
 	return result, nil
 }

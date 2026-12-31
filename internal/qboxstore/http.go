@@ -6,8 +6,11 @@ package qboxstore
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/quardexus/multidex/internal/qdex"
+	"io/fs"
+	"log"
 	"mime"
 	"net/http"
 	"net/url"
@@ -37,7 +40,7 @@ func requestCapabilities(r *http.Request) (ClientCapabilities, error) {
 func (s *Store) serveCompatibleProducts(w http.ResponseWriter, publicOnly bool, c ClientCapabilities) {
 	products, err := s.CompatibleProducts(publicOnly, c)
 	if err != nil {
-		writeJSONError(w, err.Error(), http.StatusInternalServerError)
+		writeStoreError(w, err, http.StatusInternalServerError)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{"products": products})
@@ -60,7 +63,7 @@ func (s *Store) ServeReleases(w http.ResponseWriter, r *http.Request, name strin
 	}
 	releases, err := s.CompatibleReleases(name, publicOnly, baseURL, c)
 	if err != nil {
-		writeJSONError(w, err.Error(), http.StatusBadRequest)
+		writeStoreError(w, err, http.StatusBadRequest)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{"product": name, "releases": releases})
@@ -71,7 +74,7 @@ func (s *Store) ServeReleases(w http.ResponseWriter, r *http.Request, name strin
 func (s *Store) ServeDownload(w http.ResponseWriter, r *http.Request, name, version, filename string, publicOnly bool) {
 	path, err := s.downloadPath(name, version, filename, publicOnly, r.URL.Query().Get("channel"))
 	if err != nil {
-		writeJSONError(w, err.Error(), http.StatusBadRequest)
+		writeStoreError(w, err, http.StatusBadRequest)
 		return
 	}
 	downloadName := strings.TrimSuffix(filename, filepath.Ext(filename)) + qdex.Extension
@@ -105,6 +108,17 @@ func writeJSON(w http.ResponseWriter, status int, v interface{}) {
 
 func writeJSONError(w http.ResponseWriter, msg string, status int) {
 	writeJSON(w, status, map[string]string{"error": msg})
+}
+
+// writeStoreError keeps what the file system said in the log: it names the folders of this computer.
+func writeStoreError(w http.ResponseWriter, err error, status int) {
+	var path *fs.PathError
+	var rename *os.LinkError
+	if status >= 500 || errors.As(err, &path) || errors.As(err, &rename) {
+		log.Printf("package store: %v", err)
+		err = errors.New("the package store could not read its files")
+	}
+	writeJSONError(w, err.Error(), status)
 }
 
 // Reopen relative to a directory handle so a raced ancestor cannot redirect

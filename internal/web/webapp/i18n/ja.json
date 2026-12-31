@@ -207,6 +207,7 @@
   "profile.err_logout_failed": "サインアウトできませんでした。",
   "profile.err_oauth_failed": "OAuth サインインに失敗しました。",
   "profile.err_code_not_sent": "コードを送信できませんでした。後でもう一度お試しください。",
+  "profile.err_too_many_attempts": "試行回数が多すぎます。残りの待ち時間: {wait}。",
   "profile.err_account_exists": "このメールアドレスのアカウントは既に存在します。そのアカウントのパスワードでサインインしてください。",
   "profile.err_token_unverifiable": "認証サービスの応答を検証できませんでした。サービスのアドレスを確認するか、後でもう一度お試しください。",
   "profile.err_session_not_saved": "サインインしましたが、このコンピューターにセッションを保存できませんでした。再起動後は再度サインインが必要です。",

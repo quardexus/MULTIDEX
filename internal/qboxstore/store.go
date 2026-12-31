@@ -33,6 +33,7 @@ type Store struct {
 	productSeq   map[string]uint64
 	inspectedMu  sync.Mutex
 	inspected    map[string]inspectedArchive
+	archives     verifiedArchives
 }
 
 // inspectedArchive is what the last look into a saved package found.
@@ -829,16 +830,14 @@ func (s *Store) releaseFromDir(name, channel, version, versionDir, baseURL strin
 			}
 		}
 		if manifest == nil {
-			var actualDigest string
-			var err error
-			manifest, size, actualDigest, err = inspectStableCatalogArchive(archivePath)
-			if err != nil || manifest.Name != name || manifest.Version != version {
+			found, err := s.verified(archivePath)
+			if err != nil || found.invalid != nil || found.manifest.Name != name || found.manifest.Version != version {
 				// Unknown/malformed packages are not evidence of legacy compatibility.
 				return Release{}, false, nil
 			}
-			digest = actualDigest
+			manifest, size, digest = found.manifest, found.file.Size(), found.digest
 			if recorded, ok := readChecksumSidecar(archivePath); ok {
-				if recorded != actualDigest {
+				if recorded != digest {
 					if excludeDigestMismatch {
 						// Public catalogs must never advertise an archive whose
 						// bytes disagree with its recorded checksum.
@@ -849,7 +848,7 @@ func (s *Store) releaseFromDir(name, channel, version, versionDir, baseURL strin
 					digest = recorded
 				}
 			} else {
-				backfillChecksumSidecar(archivePath, actualDigest)
+				backfillChecksumSidecar(archivePath, digest)
 			}
 		}
 		rel := Release{
@@ -877,9 +876,7 @@ func (s *Store) releaseFromDir(name, channel, version, versionDir, baseURL strin
 			BasedOn:       manifest.BasedOn,
 			manifest:      manifest,
 		}
-		// Read notes.md if present
-		notesPath := filepath.Join(versionDir, "notes.md")
-		if data, err := os.ReadFile(notesPath); err == nil {
+		if data, ok := readBeside(filepath.Join(versionDir, "notes.md"), maxReleaseNotesBytes); ok {
 			rel.Notes = string(data)
 		}
 		if baseURL != "" {

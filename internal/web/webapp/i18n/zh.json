@@ -207,6 +207,7 @@
   "profile.err_logout_failed": "无法退出登录。",
   "profile.err_oauth_failed": "OAuth 登录失败。",
   "profile.err_code_not_sent": "无法发送验证码，请稍后重试。",
+  "profile.err_too_many_attempts": "尝试次数过多。剩余等待时间：{wait}。",
   "profile.err_account_exists": "使用此邮箱的账号已存在。请使用该账号的密码登录。",
   "profile.err_token_unverifiable": "无法验证身份认证服务的响应。请检查服务地址或稍后重试。",
   "profile.err_session_not_saved": "已登录，但无法在本机上保存会话。重新启动后需要再次登录。",

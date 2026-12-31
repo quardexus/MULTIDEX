@@ -207,6 +207,7 @@
   "profile.err_logout_failed": "Не вдалося вийти.",
   "profile.err_oauth_failed": "Не вдалося увійти через OAuth.",
   "profile.err_code_not_sent": "Не вдалося надіслати код. Спробуйте пізніше.",
+  "profile.err_too_many_attempts": "Забагато спроб. Залишилося зачекати: {wait}.",
   "profile.err_account_exists": "Акаунт із цим email уже існує. Увійдіть із його паролем.",
   "profile.err_token_unverifiable": "Не вдалося перевірити відповідь сервісу авторизації. Перевірте адресу сервісу або спробуйте пізніше.",
   "profile.err_session_not_saved": "Вхід виконано, але сесію не вдалося зберегти на цьому комп'ютері: після перезапуску увійдіть знову.",

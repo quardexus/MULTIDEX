@@ -207,6 +207,7 @@
   "profile.err_logout_failed": "No se pudo cerrar sesión.",
   "profile.err_oauth_failed": "Error en el inicio de sesión OAuth.",
   "profile.err_code_not_sent": "No se pudo enviar el código. Inténtalo más tarde.",
+  "profile.err_too_many_attempts": "Demasiados intentos. Vuelve a intentarlo en {wait}.",
   "profile.err_account_exists": "Ya existe una cuenta con este correo. Inicia sesión con su contraseña.",
   "profile.err_token_unverifiable": "No se pudo verificar la respuesta del servicio de autenticación. Comprueba la dirección del servicio o inténtalo más tarde.",
   "profile.err_session_not_saved": "Sesión iniciada, pero no se pudo guardar en este equipo: después de reiniciar tendrás que iniciar sesión de nuevo.",

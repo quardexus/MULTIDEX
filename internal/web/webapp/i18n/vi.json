@@ -207,6 +207,7 @@
   "profile.err_logout_failed": "Không thể đăng xuất.",
   "profile.err_oauth_failed": "Đăng nhập OAuth thất bại.",
   "profile.err_code_not_sent": "Không gửi được mã. Hãy thử lại sau.",
+  "profile.err_too_many_attempts": "Quá nhiều lần thử. Thời gian chờ còn lại: {wait}.",
   "profile.err_account_exists": "Đã có tài khoản dùng email này. Hãy đăng nhập bằng mật khẩu của tài khoản đó.",
   "profile.err_token_unverifiable": "Không xác minh được phản hồi của dịch vụ xác thực. Hãy kiểm tra địa chỉ dịch vụ hoặc thử lại sau.",
   "profile.err_session_not_saved": "Đã đăng nhập nhưng không lưu được phiên trên máy tính này: sau khi khởi động lại, bạn sẽ phải đăng nhập lại.",

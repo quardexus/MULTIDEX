@@ -105,11 +105,11 @@ func (s *Store) FindBlobBySHA256(sha string, publicOnly bool) (string, error) {
 		}
 		// Content-addressed reads are exact bytes, not a compatibility claim.
 		// This also permits fetching an unknown envelope for manual inspection.
-		_, _, digest, err := inspectStableArchive(path, false)
+		archive, err := s.verified(path)
 		if err != nil {
 			return nil
 		}
-		if digest == sha {
+		if archive.digest == sha {
 			found = path
 			return fs.SkipAll
 		}
@@ -144,7 +144,7 @@ func (s *Store) ServeP2PCatalog(w http.ResponseWriter, r *http.Request, publicOn
 	c.Channel = channel
 	catalog, err := s.CompatibleCatalog(publicOnly, base, c)
 	if err != nil {
-		writeJSONError(w, err.Error(), http.StatusInternalServerError)
+		writeStoreError(w, err, http.StatusInternalServerError)
 		return
 	}
 	response := map[string]interface{}{
@@ -216,7 +216,7 @@ func (s *Store) ServeP2PSnapshot(w http.ResponseWriter, r *http.Request, publicO
 	}
 	snap, err := s.BuildCompatibleSnapshot(publicOnly, time.Now(), c)
 	if err != nil {
-		writeJSONError(w, err.Error(), http.StatusInternalServerError)
+		writeStoreError(w, err, http.StatusInternalServerError)
 		return
 	}
 	writeSignedJSON(w, r, signer, snap)
@@ -250,7 +250,7 @@ func (s *Store) BuildCompatibleSnapshot(publicOnly bool, now time.Time, c Client
 func (s *Store) ServeP2PBlob(w http.ResponseWriter, r *http.Request, sha string, publicOnly bool) {
 	path, err := s.FindBlobBySHA256(sha, publicOnly)
 	if err != nil {
-		writeJSONError(w, err.Error(), http.StatusNotFound)
+		writeStoreError(w, err, http.StatusNotFound)
 		return
 	}
 	downloadName := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)) + qdex.Extension

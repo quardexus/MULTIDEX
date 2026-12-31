@@ -24,6 +24,9 @@ var (
 
 const metadataFile = "metadata.json"
 
+// maxReleaseNotesBytes bounds the notes.md of a release.
+const maxReleaseNotesBytes = 64 << 10
+
 const (
 	ChannelStable  = "stable"
 	ChannelBeta    = "beta"
@@ -145,26 +148,30 @@ func fileSHA256(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
+// readBeside returns at most limit bytes of a file beside a package, but follows no link: it could lead to a private file.
+func readBeside(path string, limit int64) ([]byte, bool) {
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, false
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, false
+	}
+	defer f.Close()
+	opened, err := f.Stat()
+	if err != nil || !os.SameFile(info, opened) {
+		return nil, false
+	}
+	data, err := io.ReadAll(io.LimitReader(f, limit))
+	return data, err == nil
+}
+
 // readChecksumSidecar returns a valid 64-hex recorded digest from <archive>.sha256,
 // or ("", false) when the sidecar is absent, not a regular non-symlink file, empty or malformed.
 func readChecksumSidecar(archivePath string) (string, bool) {
-	sidecarPath := archivePath + ".sha256"
-	info, err := os.Lstat(sidecarPath)
-	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
-		return "", false
-	}
-	f, err := os.Open(sidecarPath)
-	if err != nil {
-		return "", false
-	}
-	opened, statErr := f.Stat()
-	if statErr != nil || !os.SameFile(info, opened) || !opened.Mode().IsRegular() {
-		_ = f.Close()
-		return "", false
-	}
-	data, readErr := io.ReadAll(io.LimitReader(f, 1024))
-	_ = f.Close()
-	if readErr != nil {
+	data, ok := readBeside(archivePath+".sha256", 1024)
+	if !ok {
 		return "", false
 	}
 	fields := strings.Fields(string(data))

@@ -207,6 +207,7 @@
   "profile.err_logout_failed": "Impossible de se déconnecter.",
   "profile.err_oauth_failed": "Échec de la connexion OAuth.",
   "profile.err_code_not_sent": "Impossible d'envoyer le code. Réessayez plus tard.",
+  "profile.err_too_many_attempts": "Trop de tentatives. Réessayez dans {wait}.",
   "profile.err_account_exists": "Un compte avec cet e-mail existe déjà. Connectez-vous avec son mot de passe.",
   "profile.err_token_unverifiable": "Impossible de vérifier la réponse du service d'authentification. Vérifiez l'adresse du service ou réessayez plus tard.",
   "profile.err_session_not_saved": "Connecté, mais la session n'a pas pu être enregistrée sur cet ordinateur : après un redémarrage, vous devrez vous reconnecter.",

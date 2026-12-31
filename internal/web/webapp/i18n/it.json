@@ -207,6 +207,7 @@
   "profile.err_logout_failed": "Impossibile uscire.",
   "profile.err_oauth_failed": "Accesso OAuth non riuscito.",
   "profile.err_code_not_sent": "Impossibile inviare il codice. Riprova più tardi.",
+  "profile.err_too_many_attempts": "Troppi tentativi. Riprova tra {wait}.",
   "profile.err_account_exists": "Esiste già un account con questa email. Accedi con la sua password.",
   "profile.err_token_unverifiable": "Impossibile verificare la risposta del servizio di autenticazione. Controlla l’indirizzo del servizio o riprova più tardi.",
   "profile.err_session_not_saved": "Accesso eseguito, ma non è stato possibile salvare la sessione su questo computer: dopo un riavvio dovrai accedere di nuovo.",

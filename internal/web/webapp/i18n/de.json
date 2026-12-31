@@ -207,6 +207,7 @@
   "profile.err_logout_failed": "Abmeldung fehlgeschlagen.",
   "profile.err_oauth_failed": "OAuth-Anmeldung fehlgeschlagen.",
   "profile.err_code_not_sent": "Der Code konnte nicht gesendet werden. Versuchen Sie es später erneut.",
+  "profile.err_too_many_attempts": "Zu viele Versuche. Verbleibende Wartezeit: {wait}.",
   "profile.err_account_exists": "Ein Konto mit dieser E-Mail-Adresse existiert bereits. Melden Sie sich mit dessen Passwort an.",
   "profile.err_token_unverifiable": "Die Antwort des Authentifizierungsdienstes konnte nicht überprüft werden. Prüfen Sie die Adresse des Dienstes oder versuchen Sie es später erneut.",
   "profile.err_session_not_saved": "Angemeldet, aber die Sitzung konnte auf diesem Computer nicht gespeichert werden: Nach einem Neustart müssen Sie sich erneut anmelden.",

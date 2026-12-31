@@ -207,6 +207,7 @@
   "profile.err_logout_failed": "साइन आउट नहीं हो सका।",
   "profile.err_oauth_failed": "OAuth साइन इन विफल रहा।",
   "profile.err_code_not_sent": "कोड नहीं भेजा जा सका। बाद में फिर प्रयास करें।",
+  "profile.err_too_many_attempts": "बहुत अधिक प्रयास। शेष प्रतीक्षा समय: {wait}।",
   "profile.err_account_exists": "इस ईमेल वाला एक खाता पहले से मौजूद है। उसके पासवर्ड से साइन इन करें।",
   "profile.err_token_unverifiable": "प्रमाणीकरण सेवा के उत्तर की पुष्टि नहीं हो सकी। सेवा का पता जाँचें या बाद में फिर प्रयास करें।",
   "profile.err_session_not_saved": "साइन इन हो गया, लेकिन सत्र इस कंप्यूटर पर सहेजा नहीं जा सका: पुनः आरंभ के बाद आपको फिर से साइन इन करना होगा।",

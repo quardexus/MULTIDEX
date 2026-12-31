@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import { api, listen } from '../api.js';
-import { t } from '../i18n.js';
+import { currentLang, t } from '../i18n.js';
 import { showToast } from '../components/toast.js';
 import { createProfilePresentation, profileEffect } from './profile-presentation.js';
 import { createProfileActionGate } from './profile-form-state.js';
@@ -3044,7 +3044,7 @@ function renderDialog() {
   if (pendingError) {
     const errorText = pendingError?.minLength
       ? profileMessageText(pendingError, t).replace(/8/g, String(pendingError.minLength))
-      : profileMessageText(pendingError, t);
+      : profileMessageText(pendingError, t, currentLang());
     bodyChildren.push(el('div', { className: 'mdx-profile-alert mdx-profile-alert--error', role: 'alert', textContent: errorText }));
   }
   if (pendingNotice) {

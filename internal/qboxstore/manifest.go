@@ -24,6 +24,12 @@ const MaxCatalogArchiveEntries = 100000
 const maxCatalogDirectoryBytes = 64 << 20
 const MaxContainerCatalogBytes int64 = (32 << 30) + (512 << 20)
 
+// Every answer repeats these texts for every release, so a listing keeps no more of them.
+const (
+	maxCatalogText = 16 << 10
+	maxCatalogIcon = 64 << 10
+)
+
 // ReadManifest reads the bounded catalog envelope. When a full package block
 // is present, its structure and actual artifact bytes are verified before
 // deriving source availability. This does not authorize installation.
@@ -288,6 +294,14 @@ func validateManifest(m *Manifest) error {
 }
 
 func normalizeManifest(m *Manifest) {
+	for _, text := range []*string{&m.DisplayName, &m.Description, &m.Category} {
+		if len(*text) > maxCatalogText {
+			*text = strings.Clone(strings.ToValidUTF8((*text)[:maxCatalogText], ""))
+		}
+	}
+	if len(m.Icon) > maxCatalogIcon {
+		m.Icon = ""
+	}
 	m.Platforms = normalizePlatforms(m.Platforms, m.Executable, m.Command)
 	m.Runtime.Dependencies = normalizeDependencies(m.Runtime.Dependencies)
 }
